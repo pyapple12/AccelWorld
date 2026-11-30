@@ -24,14 +24,14 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 
 - cargo workspace 双 crate，依赖单向 `app → core`（CI 关卡 4 机器强制 core 零 egui/eframe）：
   - `rs/crates/accel-core`：纯业务（时间膨胀 / 农历干支节气 / 天气 / 闹钟 / 配置 / 数据表 / 通用工具 / 接口契约），零 GUI 依赖
-  - `rs/crates/accel-app`：egui 前端（实心主题窗口装配 / 星盘主仪 + 悬浮仪器坞 + 抽屉页（PageHeader/Scroll/Footer）+ 设置抽屉 / 自绘控件（field/switch/primary_button 等）/ Tabler 图标字族 / 反馈动效 / 系统集成 / 首帧门控显示）
+  - `rs/crates/accel-app`：egui 前端（实心主题窗口装配 / 星盘主仪 + 悬浮仪器坞 + 抽屉页（PageHeader + 内容 + 可选滚动/页脚；正文统一裁到内容区）+ 设置抽屉 / 自绘控件（field/switch/primary_button 等）/ Tabler 图标字族 / 反馈动效 / 系统集成 / 首帧门控显示）
 - **分层与镜像**（Python → Rust，完整对应见 z.plan 镜像映射表）：`interface.rs` 七域契约 + `FrontendCommand`/`BackendEvent` 命令事件总线是 UI **写操作**后端的唯一入口（UI 不直改业务状态）；app 经 `bus.rs` 每帧 drain 事件、按需发命令，core 不感知 egui。**契约边界（A005 #12 明确）**：只读访问允许直取——`static_config::Static`（渲染 token）、`types` 与纯常量 DTO（`alarm::PresetSound`、`settings::CountdownTarget`）、`data::world_cities` 与 `config/static/continents.json` 只读检索、`audio`（平台侧播放封装）；判定口径：**改变后端状态**才必须走总线，纯读取再经 interface 转一层属无价值间接
 - **代码零硬编码**：业务参数（倍率范围/默认值/周期/窗口几何/颜色/日志路径等）全部从 `rs/config/static/*.json` 读取（`static_config.rs` 单例经 `include_str!` 编译期嵌入）；运行期文件一律 exe 同目录相对（FIX007.15）：用户配置 `config/user_config.json`、日志 `.logs/`（每日独立文件）
 - **注释房规**：`///` 中文文档注释（函数/方法，1-3 行，说明用途与核心逻辑）；模块头 `//!` 一行职责；每个 `.rs` 文件末尾保留 `// ===== 说明区 =====`（输入输出 / 逻辑步骤 / 设计理由 / 异常处理 / 关联配置）
 - **视觉走查门**：UI 观感改动经 `ACCELWORLD_UI_SHOT` 截图探针（真窗逐页 PNG）自检再进用户桌面走查——功能探针抓不住纯视觉缺陷（UIR 前的玻璃时代为 render_probe 离屏断言，管线已废）
 - **布局定位染色规则**：同一布局连续几轮调整仍对不上时，停止盲调；先临时给对应排版盒染色 + 描边（蓝=块、黄=文字盒、红=图标盒/关键盒），真窗或截图确认盒边界与中线，定位后再删除临时色，不得把染色留在正式构建
 - **平台集成降级纪律**：托盘 / 全局热键 / 通知等系统能力构造失败一律降级日志不崩（行为无损），非 Windows 平台编译期桩化
-- **天气网络策略**：用户设置优先（设置 → 网络：代理开关 + 地址；关=仅直连，开+空=系统探测，开+地址=指定代理）；允许代理时直连与代理**并发竞速**，先成功者胜出、落败侧取消；每次拉取前重读策略，开关/改地址无需重启；两通道都网络失败由 `interface` 按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 `weather_fail_retry_delay_s`（默认 600s）长周期；主动刷新/切城开启新链，旧链作废。冷启动先读磁盘缓存上屏，首帧后才发起网络强制首拉（不得阻塞启动）。相关 token 全在 `base.json`（`weather_timeout_s` / `weather_connect_timeout_s` / `weather_retries` / `weather_retry_ladder_s` / `weather_fail_retry_delay_s` / `weather_auto_refresh_s` / `default_weather_use_proxy` / `default_weather_proxy`），不得在代码写死
+- **天气网络策略**：用户设置优先（设置 → 使用代理服务器：代理开关 + 地址；关=仅直连，开+空=系统探测，开+地址=指定代理）；允许代理时直连与代理**并发竞速**，先成功者胜出、落败侧取消；每次拉取前重读策略，开关/改地址无需重启；两通道都网络失败由 `interface` 按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 `weather_fail_retry_delay_s`（默认 600s）长周期；主动刷新/切城开启新链，旧链作废。冷启动先读磁盘缓存上屏，首帧后才发起网络强制首拉（不得阻塞启动）。相关 token 全在 `base.json`（`weather_timeout_s` / `weather_connect_timeout_s` / `weather_retries` / `weather_retry_ladder_s` / `weather_fail_retry_delay_s` / `weather_auto_refresh_s` / `default_weather_use_proxy` / `default_weather_proxy`），不得在代码写死
 - **世界时钟**：单 hero（城市名 + 大号 24h + 日期周几 + 时区偏移）+ 下方滚动列表；hero 城市不在列表重复，hero 不能直接删，先 pin 新城市；291 城 SQLite 主表（预置 world_cache.sqlite）中文/英文/拼音/首字母索引（12 中国 + 279 境外）；国内表外城市走 Open-Meteo geocoding（英文名用拼音），境外只用本地城市表；城市主表、搜索结果与自定义城市均落 exe 同目录 `world_cache.sqlite`；`SetBaseTimezone`/`last_timezone`/`default_timezone` 已退役，不再新增“基准”状态
 - **天气城市**：无独立城市下拉/刷新——天气城市 = 世界页 hero；`default_city`（上海）只作无 hero 时兜底，启动读到 hero 后立即替换并强制拉取；运行期 hero 变更即切城拉取；程序打开期间每 `weather_auto_refresh_s`（1800s）自动刷新。旧 17 城天气坐标表与 `SetWeatherCity` 已退役，天气坐标从 SQLite `city` 表/自定义城市条目解析
 - **视觉设计不得向测试环境妥协**：offscreen / 无头探针仅作功能与结构参考；视觉与材质的最终实测以用户桌面走查为准

@@ -661,6 +661,11 @@ impl AppHandle {
         }
         self.ui_shot_last = std::time::Instant::now();
         let step = self.ui_shot_step;
+        // 探针页序期间强制关闭设置抽屉，避免上一次操作/用户手开设置污染五页截图；
+        // 最后一步（step == PAGE_ORDER.len()）才单独开设置页。
+        if step < PAGE_ORDER.len() {
+            self.state.settings_open = false;
+        }
 
         // 退出步（step 6）：不出图，直接走退出序列
         if step > PAGE_ORDER.len() {
@@ -1516,7 +1521,7 @@ mod tests {
     #[test]
     fn window_title_reads_version() {
         // FIX013.30：标题版本单一来源，不再固定写死
-        assert_eq!(window_title("0.6.6.6"), "天宫时计 · V0.6.6.6");
+        assert_eq!(window_title("0.6.7.0"), "天宫时计 · V0.6.7.0");
     }
 
     #[test]

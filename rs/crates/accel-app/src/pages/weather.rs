@@ -1,4 +1,4 @@
-//! 天气页（PL029）：整页 ScrollArea；天气城市跟随世界页 hero，无城市下拉/刷新。
+//! 天气页（PL029/PL032）：取消整页滚动；天气城市跟随世界页 hero，无城市下拉/刷新。
 //! 第一块三列（城市/温度/图标）、三列指标、24 小时折线（3 小时标注）、七日范围条。
 
 use crate::widgets::text_ink::{self, InkKind};
@@ -81,84 +81,81 @@ impl crate::pages::Page for crate::pages::WeatherPage {
         let stack_gap = plan.map_or(block_gap, |p| p.gap);
         let error_gap = layout_metrics.week_gap;
 
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                // 内容区顶已有 drawer_content_pad_top；补足 plan.gap 后，
-                // 第一个块距页头正好 gap
-                ui.add_space(top_extra);
-                let mut stack = crate::widgets::box_stack::BoxStack::with_gap(ui, stack_gap);
+        // PL032：取消整页滚动。错误行/加载/空态/极端高度溢出不另做处理，
+        // 等真窗走查暴露后再修。
+        // 内容区顶已有 drawer_content_pad_top；补足 plan.gap 后，
+        // 第一个块距页头正好 gap
+        ui.add_space(top_extra);
+        let mut stack = crate::widgets::box_stack::BoxStack::with_gap(ui, stack_gap);
 
-                if let Some(err) = &error {
-                    let rect = stack.next_with_gap(ui, error_h, error_gap);
-                    let font = crate::theme::font_regular(crate::theme::font_size("meta"));
-                    let mut full = format!("更新失败：{err}");
-                    if let Some(w) = &data {
-                        full.push_str(&format!(" · 显示上次数据 {:.1}°", w.temperature));
-                    }
-                    let (text, truncated) =
-                        crate::widgets::text_fit::fit(ui, &full, &font, rect.width());
-                    let text_ink = text_ink::measure(ui, &text, &font, InkKind::Cjk);
-                    let painter = ui.painter().with_clip_rect(rect);
-                    painter.text(
-                        egui::pos2(rect.left(), text_ink.top_for_bottom(rect.bottom())),
-                        egui::Align2::LEFT_TOP,
-                        text,
-                        font,
-                        ink.danger,
-                    );
-                    // PL030：单行截断时 hover 显示完整 reason（自动重试信息前置）
-                    if truncated {
-                        let _ = ui
-                            .interact(
-                                rect,
-                                ui.scope_id().with("weather_error"),
-                                egui::Sense::hover(),
-                            )
-                            .on_hover_text(full.as_str());
-                    }
-                }
+        if let Some(err) = &error {
+            let rect = stack.next_with_gap(ui, error_h, error_gap);
+            let font = crate::theme::font_regular(crate::theme::font_size("meta"));
+            let mut full = format!("更新失败：{err}");
+            if let Some(w) = &data {
+                full.push_str(&format!(" · 显示上次数据 {:.1}°", w.temperature));
+            }
+            let (text, truncated) = crate::widgets::text_fit::fit(ui, &full, &font, rect.width());
+            let text_ink = text_ink::measure(ui, &text, &font, InkKind::Cjk);
+            let painter = ui.painter().with_clip_rect(rect);
+            painter.text(
+                egui::pos2(rect.left(), text_ink.top_for_bottom(rect.bottom())),
+                egui::Align2::LEFT_TOP,
+                text,
+                font,
+                ink.danger,
+            );
+            // PL030：单行截断时 hover 显示完整 reason（自动重试信息前置）
+            if truncated {
+                let _ = ui
+                    .interact(
+                        rect,
+                        ui.scope_id().with("weather_error"),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_text(full.as_str());
+            }
+        }
 
-                let Some(w) = data else {
-                    let rect = stack.next(ui, empty_h);
-                    if loading {
-                        crate::widgets::empty::card_at(
-                            ui,
-                            rect,
-                            "天气获取中…",
-                            "正在拉取 hero 城市天气；已有数据会保留到新数据到达",
-                        );
-                    } else {
-                        crate::widgets::empty::card_at(
-                            ui,
-                            rect,
-                            "还没有天气数据",
-                            "世界页选中的 hero 城市会在此自动显示天气",
-                        );
-                    }
-                    return;
-                };
+        let Some(w) = data else {
+            let rect = stack.next(ui, empty_h);
+            if loading {
+                crate::widgets::empty::card_at(
+                    ui,
+                    rect,
+                    "天气获取中…",
+                    "正在拉取 hero 城市天气；已有数据会保留到新数据到达",
+                );
+            } else {
+                crate::widgets::empty::card_at(
+                    ui,
+                    rect,
+                    "还没有天气数据",
+                    "世界页选中的 hero 城市会在此自动显示天气",
+                );
+            }
+            return;
+        };
 
-                let plan = plan.expect("data 存在时布局计划必已生成");
-                // 第一块：城市 / 温度 / 图标（三列均分）
-                let hero = stack.next_with_gap(ui, hero_h, plan.gap);
-                draw_weather_hero(ui, hero, &city, &city_en, &w, &ink);
+        let plan = plan.expect("data 存在时布局计划必已生成");
+        // 第一块：城市 / 温度 / 图标（三列均分）
+        let hero = stack.next_with_gap(ui, hero_h, plan.gap);
+        draw_weather_hero(ui, hero, &city, &city_en, &w, &ink);
 
-                // 第二块：体感 / 湿度 / 风力（三列均分）
-                let metrics = stack.next_with_gap(ui, metric_h, plan.gap);
-                draw_metrics(ui, metrics, &w, &ink);
+        // 第二块：体感 / 湿度 / 风力（三列均分）
+        let metrics = stack.next_with_gap(ui, metric_h, plan.gap);
+        draw_metrics(ui, metrics, &w, &ink);
 
-                // 第三块：24 小时折线（高度由求解器给出，最低 weather_plot_min_h）
-                let chart = stack.next_with_gap(ui, plan.chart_h, layout_metrics.week_gap);
-                draw_hourly(ui, chart, &w.hourly, &ink);
+        // 第三块：24 小时折线（高度由求解器给出，最低 weather_plot_min_h）
+        let chart = stack.next_with_gap(ui, plan.chart_h, layout_metrics.week_gap);
+        draw_hourly(ui, chart, &w.hourly, &ink);
 
-                // 第四块：周范围条（天数与是否显示由求解器决定）
-                if plan.show_week {
-                    let week_h = layout_metrics.week_h(plan.days);
-                    let rect = stack.next(ui, week_h);
-                    draw_week(ui, rect, &w.daily, plan.days, &ink);
-                }
-            });
+        // 第四块：周范围条（天数与是否显示由求解器决定）
+        if plan.show_week {
+            let week_h = layout_metrics.week_h(plan.days);
+            let rect = stack.next(ui, week_h);
+            draw_week(ui, rect, &w.daily, plan.days, &ink);
+        }
     }
 }
 
@@ -823,13 +820,14 @@ fn draw_week(
 // 逻辑步骤：hero 城市（last_city 只作回退）→ 错误行（无重试按钮）→ 数据/空态 →
 //   求解器按可用高现算 days/gap/周块开关/chart_h → 第一块 hero → 第二块指标 →
 //   第三块折线 → 第四块周范围条（3..7 行）；顶部与块间距由求解器给出
-// 设计理由（PL029/PL031）：天气城市跟随世界页 hero，删除城市下拉/刷新/17 城表/
+// 设计理由（PL029/PL031/PL032）：天气城市跟随世界页 hero，删除城市下拉/刷新/17 城表/
 //   SetWeatherCity；第一行 title 28（温度 Barlow）、第二行 body 16（英文 Barlow/
 //   描述 MiSans）；图标 36 盒垂直居中整块；三列等宽、内容水平居中；折线每小时圆点，
 //   温度每 3 小时标在圆点上方 5px；周块标题/范围同 meta 档，标题下 token 间隔；
 //   日期固定 4 数字 + 连字符槽、左对齐；日期后 token 图标盒（边长=行高）；剩余
 //   宽度按 1:8:1 分给左右空隙与横线；温度固定“负号+2 数字+°+/+负号+2 数字+°”槽、右对齐；
-//   PL031 高度不足先减周块天数，再压三处 gap，最后关闭周块；hero 与指标不压缩
+//   PL031 高度不足先减周块天数，再压三处 gap，最后关闭周块；hero 与指标不压缩；
+//   PL032 取消整页 ScrollArea，错误行/加载/空态/极端高度溢出不另做处理
 // 异常处理：无数据分加载/空态；失败保留旧值并显示错误行；<2 个逐小时点跳过
 // 关联配置：ui.json page_box_gap/drawer_content_pad_top/weather_* /
 //   weather_week_min_days/weather_degrade_gap_min/weather_degrade_gap_step；

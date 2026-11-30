@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.6.9</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.0</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -1241,6 +1241,21 @@
         min-height: 34px;
         position: relative;
       }
+      .setting-row.settings-group {
+        margin-top: 10px;
+      }
+      .settings-title {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--ink);
+        margin-top: 10px;
+        position: relative;
+      }
+      .settings-rule {
+        height: 2px;
+        background: var(--border);
+        margin: 10px 0;
+      }
       .setting-row .slabel {
         font-size: 11px;
         color: var(--body);
@@ -1261,7 +1276,8 @@
       .settings-sign {
         font-size: 9.5px;
         color: var(--meta);
-        margin-top: 10px;
+        margin-top: auto;
+        text-align: right;
         position: relative;
       }
 
@@ -1812,8 +1828,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.6.9</span>
-        <span class="badge">V0.6.6.9</span>
+        <span class="badge gold">基线 V0.6.7.0</span>
+        <span class="badge">V0.6.7.0</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -2675,7 +2691,8 @@
           <div>
             <h2>天气页</h2>
             <p>
-              抽屉页。整页 ScrollArea，没有固定页脚，也没有城市下拉/刷新按钮。
+              抽屉页。无
+              ScrollArea、整页不滚动；正文超出抽屉内容区即裁掉；没有固定页脚，也没有城市下拉/刷新按钮。
               天气城市跟随世界页 hero；下面是错误、三列首块、三列指标、 24
               小时折线（3 小时温度标注）、周范围条（3–7 日按高度跌落）。
             </p>
@@ -3316,103 +3333,62 @@
                     <div class="drawer-head">
                       <span class="tag" style="left: 6px; top: 6px">D2</span>
                       <span class="drawer-title">设置</span>
-                      <span class="drawer-sub">外观 · 动效 · 网络 · 关于</span>
                       <span class="close"
                         ><svg class="ico"><use href="#i-close" /></svg
                       ></span>
                     </div>
                     <div class="drawer-body">
-                      <div class="settings-section">
+                      <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I2</span>
-                        <h4>外观</h4>
-                        <p class="sdesc">当前主题</p>
-                        <div class="setting-row">
-                          <span class="tag" style="left: 8px; top: -8px"
-                            >I3</span
-                          >
-                          <span class="slabel">主题</span>
-                          <span class="svalue">子夜星图（深色）</span>
-                        </div>
+                        <span class="slabel">主题</span>
+                        <span class="svalue">子夜星图（深色）</span>
                       </div>
 
-                      <div class="settings-section">
-                        <span class="tag" style="left: 8px; top: -8px">I4</span>
-                        <h4>动效</h4>
-                        <p class="sdesc">
-                          关闭抽屉、悬停、按压与闹钟脉冲的过渡
-                        </p>
-                        <div class="setting-row">
-                          <span class="tag" style="left: 8px; top: -8px"
-                            >I5</span
-                          >
-                          <div>
-                            <div class="slabel">减少动效</div>
-                            <div class="sdesc2">直取终态，不做过渡</div>
-                          </div>
-                          <span
-                            class="tag"
-                            style="left: calc(100% - 52px); top: -8px"
-                            >I6</span
-                          >
-                          <span class="switch on"></span>
-                        </div>
-                      </div>
-
-                      <div class="settings-section">
-                        <span class="tag" style="left: 8px; top: -8px"
-                          >I12</span
+                      <div class="setting-row settings-group">
+                        <span class="tag" style="left: 8px; top: -8px">I3</span>
+                        <span class="slabel">减少动效</span>
+                        <span
+                          class="tag"
+                          style="left: calc(100% - 52px); top: -8px"
+                          >I4</span
                         >
-                        <h4>网络</h4>
-                        <p class="sdesc">天气拉取与代理</p>
-                        <div class="setting-row">
-                          <span class="tag" style="left: 8px; top: -8px"
-                            >I13</span
-                          >
-                          <div>
-                            <div class="slabel">使用代理服务器</div>
-                            <div class="sdesc2">
-                              关闭后仅直连；打开后直连与代理并发
-                            </div>
-                          </div>
-                          <span class="switch on"></span>
-                        </div>
-                        <div class="setting-row">
-                          <span class="tag" style="left: 8px; top: -8px"
-                            >I14</span
-                          >
-                          <span class="slabel">代理服务器</span>
-                          <span class="svalue" style="font-size: 9.5px"
-                            >留空=跟随系统代理</span
-                          >
-                        </div>
+                        <span class="switch on"></span>
                       </div>
 
-                      <div class="settings-section">
-                        <span class="tag" style="left: 8px; top: -8px">I7</span>
-                        <h4>关于</h4>
-                        <p class="sdesc">版本与数据来源</p>
-                        <div class="setting-row">
-                          <span class="tag" style="left: 8px; top: -8px"
-                            >I8</span
-                          ><span class="slabel">版本</span
-                          ><span class="svalue">0.6.6.2</span>
-                        </div>
-                        <div class="setting-row">
-                          <span class="tag" style="left: 8px; top: -8px"
-                            >I9</span
-                          ><span class="slabel">数据来源</span
-                          ><span class="svalue"
-                            >Open-Meteo（免费天气接口）</span
-                          >
-                        </div>
-                        <div class="setting-row">
-                          <span class="tag" style="left: 8px; top: -8px"
-                            >I10</span
-                          ><span class="slabel">字体</span
-                          ><span class="svalue" style="font-size: 9.5px"
-                            >MiSans / Barlow Medium（OFL）</span
-                          >
-                        </div>
+                      <div class="setting-row settings-group">
+                        <span class="tag" style="left: 8px; top: -8px">I5</span>
+                        <span class="slabel">使用代理服务器</span>
+                        <span class="switch on"></span>
+                      </div>
+                      <div class="setting-row">
+                        <span class="tag" style="left: 8px; top: -8px">I6</span>
+                        <span class="slabel">代理服务器</span>
+                        <span class="svalue" style="font-size: 9.5px"
+                          >留空=跟随系统代理</span
+                        >
+                      </div>
+
+                      <div class="settings-title">
+                        <span class="tag" style="left: 8px; top: -8px">I7</span
+                        >关于
+                      </div>
+                      <div class="settings-rule"></div>
+                      <div class="setting-row">
+                        <span class="tag" style="left: 8px; top: -8px">I8</span
+                        ><span class="slabel">版本</span
+                        ><span class="svalue">0.6.7.0</span>
+                      </div>
+                      <div class="setting-row">
+                        <span class="tag" style="left: 8px; top: -8px">I9</span
+                        ><span class="slabel">数据来源</span
+                        ><span class="svalue">Open-Meteo</span>
+                      </div>
+                      <div class="setting-row">
+                        <span class="tag" style="left: 8px; top: -8px">I10</span
+                        ><span class="slabel">字体</span
+                        ><span class="svalue" style="font-size: 9.5px"
+                          >MiSans / Barlow Medium (OFL)</span
+                        >
                       </div>
 
                       <div class="settings-sign">
@@ -3449,8 +3425,9 @@
               </div>
             </div>
             <figcaption>
-              设置页。分区标题 20/600 + 说明 12 muted；只读行右值
-              muted；动效开关与闹钟共用同一组件；网络分区管天气代理开关与地址。
+              设置页。无分组标题/说明/横线；主题单行、两个开关、代理字段、关于标题
+              + 2px 横线 + 三行；行高取最高盒、盒中线对齐；组内 10、组间 20；
+              开关行只有开关本体可点；正文超出抽屉内容区即裁掉。
             </figcaption>
           </figure>
           <aside class="legend-panel">
@@ -3459,80 +3436,88 @@
               <tr>
                 <td class="id">I1</td>
                 <td class="nm">设置抽屉</td>
-                <td class="ds">标题“设置”；无副标题；不是浮窗</td>
+                <td class="ds">
+                  标题“设置”；无副标题；无 ScrollArea；不是浮窗
+                </td>
               </tr>
               <tr>
                 <td class="id">I2</td>
-                <td class="nm">外观分区</td>
-                <td class="ds">20/600 + 12 muted + 1px 发丝</td>
+                <td class="nm">主题行</td>
+                <td class="ds">
+                  只读；子夜星图（深色）；行高取最高盒，盒中线对齐
+                </td>
               </tr>
               <tr>
                 <td class="id">I3</td>
-                <td class="nm">主题行</td>
-                <td class="ds">只读；子夜星图（深色）</td>
+                <td class="nm">减少动效行</td>
+                <td class="ds">左标签，右开关；整行不可点</td>
               </tr>
               <tr>
                 <td class="id">I4</td>
-                <td class="nm">动效分区</td>
-                <td class="ds">说明过渡范围</td>
+                <td class="nm">减少动效开关</td>
+                <td class="ds">36×20；on=success 绿；旋钮 14</td>
               </tr>
               <tr>
                 <td class="id">I5</td>
-                <td class="nm">减少动效行</td>
-                <td class="ds">左标签 + 说明；右开关</td>
-              </tr>
-              <tr>
-                <td class="id">I6</td>
-                <td class="nm">减少动效开关</td>
-                <td class="ds">layout.switch_w/h；on=success 绿</td>
-              </tr>
-              <tr>
-                <td class="id">I12</td>
-                <td class="nm">网络分区</td>
-                <td class="ds">天气拉取与代理</td>
-              </tr>
-              <tr>
-                <td class="id">I13</td>
                 <td class="nm">使用代理行</td>
                 <td class="ds">关=仅直连；开+空=系统；开+地址=指定</td>
               </tr>
               <tr>
-                <td class="id">I14</td>
+                <td class="id">I6</td>
                 <td class="nm">代理服务器字段</td>
-                <td class="ds">空=系统代理；失焦/Enter 保存</td>
+                <td class="ds">开关下 10px；空=系统代理；开关关时置灰</td>
               </tr>
               <tr>
                 <td class="id">I7</td>
-                <td class="nm">关于分区</td>
-                <td class="ds">版本 / 数据来源 / 字体</td>
+                <td class="nm">关于标题</td>
+                <td class="ds">20/600 + 10 + 2px 横线 + 10</td>
               </tr>
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.6.2</td>
+                <td class="ds">只读；当前 0.6.7.0</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
                 <td class="nm">数据来源行</td>
-                <td class="ds">右端 Cloud 14px 轻提示</td>
+                <td class="ds">Open-Meteo；无图标、无括号说明</td>
               </tr>
               <tr>
                 <td class="id">I10</td>
                 <td class="nm">字体行</td>
-                <td class="ds">MiSans / Barlow Medium（OFL）</td>
+                <td class="ds">MiSans / Barlow Medium (OFL)</td>
               </tr>
               <tr>
                 <td class="id">I11</td>
                 <td class="nm">设置页尾签</td>
-                <td class="ds">“天宫时计 · 子夜星图”</td>
+                <td class="ds">右对齐；距抽屉内容底 20px；超出即裁掉</td>
+              </tr>
+              <tr>
+                <td class="id">I12</td>
+                <td class="nm">分组节律</td>
+                <td class="ds">组内 10、组间 20；页头横线到主题 20</td>
+              </tr>
+              <tr>
+                <td class="id">I13</td>
+                <td class="nm">正文裁剪</td>
+                <td class="ds">
+                  所有抽屉页共用；Foreground 弹层/背光/tooltip 除外
+                </td>
+              </tr>
+              <tr>
+                <td class="id">I14</td>
+                <td class="nm">开关语义</td>
+                <td class="ds">整行不可点；代理关闭时字段置灰、地址保留</td>
               </tr>
             </table>
             <h3>目测检查点</h3>
             <ul class="checklist">
               <li>设置打开时，抽屉替换当前页内容，不叠在右下角。</li>
-              <li>版本号只在“关于”里，不在窗口标题栏。</li>
-              <li>“减少动效”关掉后，hover/列表脉冲/toast 直取终态。</li>
-              <li>没有“深色主题（实心桌面）”这类实现说明。</li>
+              <li>
+                设置页无分区标题/说明/横线；关于仅保留 20/600 + 2px 横线。
+              </li>
+              <li>代理关闭时字段置灰；开关行只有开关本体可点。</li>
+              <li>正文超出抽屉内容区即裁掉；尾签右对齐、距底 20px。</li>
             </ul>
           </aside>
         </div>
@@ -4327,7 +4312,7 @@
 天气页 &gt; 温度折线 [常态]：每小时圆点，温度只标 3/6/9/12/15/18/21，圆点上方 5px
 天气页 &gt; 七日 &gt; 低/高值 [常态]：值在 card_bg 上，不压金条
 闹钟页 &gt; 闹钟行 &gt; 开关 [开]：绿色 + 旋钮在右；位置是主信号
-设置页 &gt; 动效 &gt; 减少动效 [开]：hover/列表脉冲/toast 直取终态</pre>
+设置页 &gt; 减少动效 [开]：hover/列表脉冲/toast 直取终态</pre>
 
         <div class="rule-list">
           <div class="rule">
@@ -4370,7 +4355,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.6.9</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.0</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span

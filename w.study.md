@@ -19,7 +19,7 @@ cargo workspace 双 crate 桌面应用：基于加速倍率的时间膨胀时钟
 
 - **时间膨胀**：`TimeDilation { rate, day_hours }`，标准一天总秒数 × rate = 加速一天总秒数，整数运算拆分时分秒；`now` 全参数化（无内部时钟，测试可注入）
 - **中华元素**：lunar-rust 农历/干支/生肖/节气 + holidays.json 法定节假日 + 财神方位本地表
-- **天气**：Open-Meteo 免费 API，天气城市跟随世界页 hero（291 城 SQLite/自定义城市坐标），WMO 天气代码映射，TTL 缓存 + 直连/代理并发竞速（设置可关代理/指定地址）+ 冷启动缓存首屏 + 打开程序强制刷新 + 每 30 分钟自动刷新 + 失败 5 次快速重试（5/15/30/60/120s）后转 10 分钟长周期
+- **天气**：Open-Meteo 免费 API，天气城市跟随世界页 hero（291 城 SQLite/自定义城市坐标），WMO 天气代码映射，TTL 缓存 + 直连/代理并发竞速（设置 → 使用代理服务器：可关代理/指定地址）+ 冷启动缓存首屏 + 打开程序强制刷新 + 每 30 分钟自动刷新 + 失败 5 次快速重试（5/15/30/60/120s）后转 10 分钟长周期；天气页无 ScrollArea，内容超出抽屉内容区即裁掉
 - **闹钟**：多闹钟（上限 max_alarms）、预设/自定义铃声、系统通知、去重键触发 + `Clock` 抽象（VirtualClock 可拨钟测试）
 - **系统集成**：tray-icon 托盘菜单树、global-hotkey 全局热键、WinRT toast 通知（失败一律降级不崩）
 
@@ -52,7 +52,7 @@ rs/                              # cargo workspace 根
     src/bus.rs                   # 信号总线（UiState 快照 + drain/apply + 命令出口）
     src/theme.rs                 # 设计系统（ui.json colors 实心色板 → Visuals 深色单板，仅深色定案）
     src/logging.rs               # tracing 本地日期滚动 + 本地时间戳 + panic hook 崩溃栈
-    src/pages/                   # 五页（clock/countdown/world/weather/alarm）+ 设置抽屉（外观/动效/网络/关于）
+    src/pages/                   # 五页（clock/countdown/world/weather/alarm）+ 设置抽屉（主题/开关/代理/关于）
     src/widgets/                 # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/empty/rate_strip/slider/toast/text_fit）
     src/tools/                   # 展示运算纯函数（clock/countdown/alarm_text）
     src/platform/                # 系统集成（tray/notify/hotkey，非 Windows 桩化）
@@ -117,9 +117,10 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 - PL029：天气页无独立城市下拉/刷新——天气城市 = 世界页 hero；`default_city`（上海）只作无 hero 时兜底，启动读到 hero 后立即替换并强制拉取；hero 变更即切城；程序打开期间每 `weather_auto_refresh_s`（1800s）自动刷新；旧 17 城天气坐标表与 `SetWeatherCity` 退役
 - PL029：daily 新增 `weather_code` 供周块行图标；标题“七日天气预测”，标题下 10px，日期后 10px 接图标盒（边长=行高），剩余宽度按 1:8:1 分给空隙与横线；温度负号槽/十位槽按本周是否出现负数/两位数动态生效；首块/指标三列内容水平居中
 - PL031：周块按高度跌落——先 7→6→5→4→3 天，标题/范围跟随；3 日仍不足只压页头→hero、hero→体感、体感→折线三处 gap（`weather_degrade_gap_min`/`weather_degrade_gap_step` 控制，逐像素）；仍不足隐藏三日周块；hero 与体感三项不压缩，折线始终吃剩余高度
+- PL032：天气页删除整页 ScrollArea；天气/设置等所有抽屉正文由 `Pages` 统一裁到抽屉内容区，超出即消失；Foreground 搜索弹层、背光、tooltip 属独立层，不在正文裁剪内
 - `WeatherClient`：reqwest(rustls，禁重定向) + 按城缓存（仅存成功）+ `force` 清该城键 + 失败不缓存
 - 解析层逐字段校验（存在→非 null→类型对→范围对），对 null/缺字段/错型整包 `Err`；hourly/daily 键缺失向后兼容空序列
-- 网络策略（PL025/PL027/PL030）：用户设置优先（设置 → 网络：关=仅直连；开+空=系统探测；开+地址=指定代理）；有代理时直连与代理**并发竞速**，先成功的 JSON 立即采用、落败侧 future drop；先失败则继续等另一侧；每次拉取前重读策略（URL 变化重建 client），开关/改地址无需重启；无代理时直连按 `weather_retries` 跑满（有代理时竞速轮每侧只发一次）；两通道都网络失败 → `interface` 按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 `weather_fail_retry_delay_s`（600s）长周期；主动刷新/切城开启新链（epoch），旧链作废；成功清零阶梯
+- 网络策略（PL025/PL027/PL030）：用户设置优先（设置 → 使用代理服务器：关=仅直连；开+空=系统探测；开+地址=指定代理）；有代理时直连与代理**并发竞速**，先成功的 JSON 立即采用、落败侧 future drop；先失败则继续等另一侧；每次拉取前重读策略（URL 变化重建 client），开关/改地址无需重启；无代理时直连按 `weather_retries` 跑满（有代理时竞速轮每侧只发一次）；两通道都网络失败 → `interface` 按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 `weather_fail_retry_delay_s`（600s）长周期；主动刷新/切城开启新链（epoch），旧链作废；成功清零阶梯
 - 冷启动（PL027/PL029）：`fill_startup_snapshot` 先按 hero 读 `weather_cache/` 磁盘快照上屏；`window::weather_tick` 在首帧后发强制首拉，天气不占启动关键路径；缓存缺失时首帧空白，等异步首拉
 - 超时：`weather_timeout_s=15` + `weather_connect_timeout_s=5`；失败日志展开 `Error::source` 链，区分超时/连接重置；竞速落败侧失败降为 debug，双失败才保留 WARN
 - `trait IsRetryable` 区分网络类（可重试）与解析类（立即返回）；httpmock 五路径 + 竞速胜出/双通道失败集成断言
@@ -134,11 +135,12 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 ### 3.7 界面装配 — 星盘主仪 + 悬浮仪器坞 + 抽屉页（PL017 现役，PL023 盒模型定案）
 
 - `window.rs`：`AppHandle`（logic：drain/探针/退出序列（Close 丢失自愈） + ui：首帧窗口几何夹取 → 首帧门控显示 → 悬浮仪器坞 → 页总装 → toast）；设置不再是浮窗，而是抽屉页；标题「天宫时计 · V{version}」（版本读 base.json）
-- `pages/mod.rs`：总装配——页面区/底部坞显式分带；抽屉固定 350 宽，<760 全宽左扩（≥760 舞台 = 页宽 − 350，最小 410）；抽屉弹簧开合；ESC 关设置/回时钟
+- `pages/mod.rs`：总装配——页面区/底部坞显式分带；抽屉固定 350 宽，<760 全宽左扩（≥760 舞台 = 页宽 − 350，最小 410）；抽屉弹簧开合；ESC 关设置/回时钟；所有抽屉正文统一 `set_clip_rect(clip ∩ max_rect)`，超出抽屉内容区即裁掉（Foreground 弹层/背光/tooltip 另属独立层）
 - `clock.rs`：单环 12h 四针表盘（60 刻度 + 12/3/6/9 内侧；时/分/秒走现实，黄针走加速 12h；AM/PM 胶囊当前半日文字金色、填充仍橙红/淡蓝；金圈=加速日进度色谱，2–10×scale，跨日 1s 平滑）；盘内以 320 为母版严格等比（scale = dial_d / 320；指针固定 60/90/110/100；刻度/字号/线宽/光晕/尾长全乘 scale；胶囊固定）；盘下 readout 铺满页面宽、竖线居中；整数 1–365 倍率条 + 量化行（365 档显示 1 年）；页头盒子模型（高 560 + 右栏实测宽决定行数；日期盒与右栏实测宽决定完整/精简；日期盒 15.5 与农历块 26.0/11.5 按盒中线对齐）；星盘盒边长 = min(剩余高, 页宽 − 2×82)，下限 120、无上限；82 = 内容边→药丸 10 + 药丸 52 + 药丸→盘盒 20；可见盘 = 盒 − 20
 - 抽屉页统一盒模型（PL021/PL023）：页头 20 + 标题盒 27.5 + 10 = 57.5；内容上边距 10；区域用 `BoxStack` 固定盒高 + 10 间距；盒高与基线按 `ui.json font_profile` 查表：`trim_grids = size / grid − cjk_ink_grids`，`h_cjk = size − step × trim_grids`（`step = grid − top_ratio − bottom_ratio`），`top = top_ratio × trim_grids`，`bottom = bottom_ratio × trim_grids`，`B = 盒底 − bottom`，`P = B − dy`；默认盒底对盒底，混排不拿基线做外部对齐；盒子位置不由字墨反推；滚动行用 `next` 登记整行高度
 - 字体组合参数表（PL023.36–44）：`font_profile` 按“中文字体 + 数字字体”索引，每档存 `size / cjk_ink_grids / latin_ink_grids / digit_ink_grids / dy_cjk_grids / dy_latin_grids / dy_digit_grids / trim_grids`；三个写死常量 `grid 0.8 / top_ratio 0.2 / bottom_ratio 0.1`，四个实测值 `m_cjk`（中文上缘 + 下探）、`m_latin`（`a–z A–Z` 剔除 `g/j/p/q/y` 后的最大墨迹）、`m_digit`（`0–9` 最大墨迹）、`dy`（中文基线下最大下探）；`trim_grids = size / grid − cjk_ink_grids`，`h_cjk = size − (grid − top_ratio − bottom_ratio) × trim_grids`，`step = grid − top_ratio − bottom_ratio`；英文/数字按各自最大墨迹 `m_latin / m_digit` 走 `raw = m + 0.2 + 0.1`、`h = ceil(raw / step) × step`，`pad = h − raw` 按 0.1 单位分配（0.1 补下、0.2/0.4 均分、0.3 上 0.1 下 0.2），`bottom_latin / bottom_digit` 随之下移；英文/数字/混排 `dy = 0`，中文保留 `dy_cjk`，基线 = 盒底 − bottom；读数 10 档独立建档（hero 56/48/44/40/36，real 36/32/28/28/24），横向按表内档位跌落（≤基准、≥24，取最大可装档），不连续缩放；换字体只换表，不改公式；仅换数字字形且 `latin_ink` 仍由 MiSans 决定、`digit_ink` 仍按同一 `0–9` 口径、最大 advance 差 <0.5% 时可保留原表（PL026 Barlow Medium 已登记）；测量用 `ACCELWORLD_TEXT_MATRIX=1`，`t96` 为上缘、`a96` 为下探
 - 倒计时：E2 hero 与 E7 近期节日固定为页头，不参与滚动；只有 E9 目标卡列表独立滚动（卡片右缘 +8px 的 4px 金色浮钮 + 上下 16px 渐隐 + 滚动时呼吸的小三角），列表视口高不足一张卡 56.0 时整块隐藏；E9 目标卡 56.0（10 + 15.5 + 5 + 15.5 + 10）；E15 页脚 101.5（标签 11.5 + 5 + 输入 19.5 + 10 + 按钮 35.5 + 20）；空态两行盒 15.5 + 5 + 11.5 整体居中，最小 54.0；目标时刻支持 `YYYY` / `YYYY-M` / `YYYY-M-D` / `M-D` / 完整时分，回车与添加等价
+- 设置：无 ScrollArea；主题单行、减少动效/代理开关、代理字段、关于标题 20/600 + 10 + 2px 横线 + 10、版本/数据来源/字体三行 10；行高取最高盒、盒中线对齐；组内 10、组间 20；数据来源 `Open-Meteo`（无图标），字体 `MiSans / Barlow Medium (OFL)`；尾签右对齐、距抽屉内容底 20；正文超出抽屉底裁掉
 - `theme.rs`：ui.json `colors.*` 深色实心单板（仅深色定案）→ egui Visuals + 语义色（strong/body/muted/meta/success 五层，对比度全矩阵 ≥4.5:1 实测）/input_border/border_strong/字号/间距/圆角访问器；MiSans Regular/Medium/Semibold 三档字重 + Barlow Medium 数字族（内嵌）+ Tabler 图标族；选中底 `selection` #2A3552 + `ink.strong` 文字
 - `widgets/`：digits（等宽数字位）/ icons（Tabler 子集字体绘制）/ dock（悬浮带标签）/ page_header / field（show_fixed）/ switch / empty / rate_strip / slider（仅倍率映射）/ toast / primary_button / text_fit / motion / box_stack / scroll_kit（列表浮杆/渐隐/三角）
 - 高 DPI 纪律：面/文本坐标一律逻辑点；标题栏底色经 DWMWA_CAPTION_COLOR 恒钉深色；默认 960×720、最小 560×420、无上限；启动任一方向超屏 → 560×420；位置夹进可见区

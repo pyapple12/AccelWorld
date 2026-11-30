@@ -195,6 +195,8 @@ impl Pages {
                         // 抽屉开合动画早期宽度不足：内容不画，避免负宽度触发 egui panic
                         if drawer_w > 2.0 * content_pad_x + content_min_w {
                             content.show(area, |body| {
+                                // 所有抽屉页正文共用：只在抽屉内容区内绘制
+                                body.set_clip_rect(body.clip_rect().intersect(body.max_rect()));
                                 if self.drawer_settings {
                                     settings::ui(body, state, bus);
                                 } else {
@@ -297,8 +299,9 @@ mod tests {
 // 输入：UiState（current_page/settings_open 等）+ 各页自持临时输入态；输出：装配
 // 逻辑步骤：ESC 关设置/回时钟 → 设置关闭沿提交代理 → current 镜像 →
 //   非 Clock/设置右抽屉（PageHeader + ScrollArea + Footer；固定 350；<760 全宽）→
-//   页面区星盘主仪恒驻
-// 设计理由（PL017）：时钟是「住在里面」的仪表——主仪永不下场，抽屉页是「查阅」
-//   用的临时面板；三段式让页脚添加控件永远可达；设置与四页同构，不再是三行浮窗
+//   正文统一裁到抽屉内容区 → 页面区星盘主仪恒驻
+// 设计理由（PL017/PL032）：时钟是「住在里面」的仪表——主仪永不下场，抽屉页是「查阅」
+//   用的临时面板；三段式让页脚添加控件永远可达；设置与四页同构，不再是三行浮窗；
+//   PL032 把正文裁剪收口到 Pages，所有抽屉页共用同一越界规则
 // 异常处理：无 panic 面（页 id 固定五档，match 穷尽）
 // 关联依赖：crate::bus（Bus/PageId/UiState）/widgets::page_header；消费方：window.rs
