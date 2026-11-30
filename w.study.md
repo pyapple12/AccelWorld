@@ -115,7 +115,8 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 ```
 
 - PL029：天气页无独立城市下拉/刷新——天气城市 = 世界页 hero；`default_city`（上海）只作无 hero 时兜底，启动读到 hero 后立即替换并强制拉取；hero 变更即切城；程序打开期间每 `weather_auto_refresh_s`（1800s）自动刷新；旧 17 城天气坐标表与 `SetWeatherCity` 退役
-- PL029：daily 新增 `weather_code` 供七日行图标；标题“七日天气预测”，标题下 10px，日期后 10px 接图标盒（边长=行高），剩余宽度按 1:8:1 分给空隙与横线；温度负号槽/十位槽按本周是否出现负数/两位数动态生效；首块/指标三列内容水平居中
+- PL029：daily 新增 `weather_code` 供周块行图标；标题“七日天气预测”，标题下 10px，日期后 10px 接图标盒（边长=行高），剩余宽度按 1:8:1 分给空隙与横线；温度负号槽/十位槽按本周是否出现负数/两位数动态生效；首块/指标三列内容水平居中
+- PL031：周块按高度跌落——先 7→6→5→4→3 天，标题/范围跟随；3 日仍不足只压页头→hero、hero→体感、体感→折线三处 gap（`weather_degrade_gap_min`/`weather_degrade_gap_step` 控制，逐像素）；仍不足隐藏三日周块；hero 与体感三项不压缩，折线始终吃剩余高度
 - `WeatherClient`：reqwest(rustls，禁重定向) + 按城缓存（仅存成功）+ `force` 清该城键 + 失败不缓存
 - 解析层逐字段校验（存在→非 null→类型对→范围对），对 null/缺字段/错型整包 `Err`；hourly/daily 键缺失向后兼容空序列
 - 网络策略（PL025/PL027/PL030）：用户设置优先（设置 → 网络：关=仅直连；开+空=系统探测；开+地址=指定代理）；有代理时直连与代理**并发竞速**，先成功的 JSON 立即采用、落败侧 future drop；先失败则继续等另一侧；每次拉取前重读策略（URL 变化重建 client），开关/改地址无需重启；无代理时直连按 `weather_retries` 跑满（有代理时竞速轮每侧只发一次）；两通道都网络失败 → `interface` 按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 `weather_fail_retry_delay_s`（600s）长周期；主动刷新/切城开启新链（epoch），旧链作废；成功清零阶梯
