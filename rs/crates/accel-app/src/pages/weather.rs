@@ -90,11 +90,12 @@ impl crate::pages::Page for crate::pages::WeatherPage {
                 if let Some(err) = &error {
                     let rect = stack.next(ui, error_h);
                     let font = crate::theme::font_regular(crate::theme::font_size("meta"));
-                    let mut text = format!("更新失败：{err}");
+                    let mut full = format!("更新失败：{err}");
                     if let Some(w) = &data {
-                        text.push_str(&format!(" · 显示上次数据 {:.1}°", w.temperature));
+                        full.push_str(&format!(" · 显示上次数据 {:.1}°", w.temperature));
                     }
-                    let text = crate::widgets::text_fit::fit(ui, &text, &font, rect.width()).0;
+                    let (text, truncated) =
+                        crate::widgets::text_fit::fit(ui, &full, &font, rect.width());
                     let text_ink = text_ink::measure(ui, &text, &font, InkKind::Cjk);
                     let painter = ui.painter().with_clip_rect(rect);
                     painter.text(
@@ -104,6 +105,16 @@ impl crate::pages::Page for crate::pages::WeatherPage {
                         font,
                         ink.danger,
                     );
+                    // PL030：单行截断时 hover 显示完整 reason（自动重试信息前置）
+                    if truncated {
+                        let _ = ui
+                            .interact(
+                                rect,
+                                ui.scope_id().with("weather_error"),
+                                egui::Sense::hover(),
+                            )
+                            .on_hover_text(full.as_str());
+                    }
                 }
 
                 let Some(w) = data else {

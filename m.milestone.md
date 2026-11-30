@@ -7,6 +7,14 @@
 
 ---
 
+## 版本 0.6.6.8 的 MileStone（天气双通道并发、快速重试阶梯与失败文案，2026-11-30 发布）
+
+1. 有代理时直连与代理**并发竞速**：先成功的 JSON 立即采用，落败侧 future drop；先失败继续等另一侧；双失败合并短 Network；无代理保持直连内层重试 ✅
+2. 网络失败按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 600s 长周期；成功清零阶梯；启动/30 分钟/hero 变更开启新链（epoch），旧链作废；同城重试沿用；实机断网在 60s 档自动恢复 ✅
+3. 失败文案：可重试 reason 以“稍后自动重试；”开头，StaleServed 带缓存年龄；天气页错误行截断时 hover 全文；删除“点刷新重试” ✅
+4. 设置 → 网络代理说明改“关闭后仅直连；打开后直连与代理并发”；竞速落败侧失败降为 debug，避免假失败 WARN ✅
+5. 新增 `weather_retry_ladder_s` token 与 `Static::base_i64_list` 访问器；测试 249 通过（app 105 + bin 1 + core 143）；clippy `-D warnings`；`cargo fmt --check` ✅
+
 ## 版本 0.6.6.6 的 MileStone（FIX013 审计修复收口，2026-11-23 发布）
 
 1. 最小化后 logic 心跳保活（200ms 仅限不可见态）+ 托盘恢复补 `Minimized(false)`；关闭/退出先 `CancelClose`，无托盘时关闭直接保存退出 ✅
@@ -22,7 +30,7 @@
 11. UI 收口：倒计时名称省略+hover、双侧 trim 空名、世界行改 hover、hero/admin1 省略、GPU alpha、键盘倍率 400ms 落盘、drawer_box_gap/footer_gap 单源 ✅
 12. 测试 243 通过（app 105 + bin 1 + core 137）；clippy `-D warnings`；`cargo fmt --check` ✅
 
-## 待发布（启动几何预留清理，V0.6.6.7，2026-11-23）
+## 版本 0.6.6.7 的 MileStone（启动几何预留清理，2026-11-23 发布）
 
 1. 删除启动几何夹取的 48/110 尺寸预留与 24/48 位置预留，按 Win32 `rcWork` 直接夹取；默认 960×720 不再被误判超屏回落 560×420；补 960×720 直通测试 ✅
 2. 测试 243 通过（app 105 + bin 1 + core 137）；clippy `-D warnings`；`cargo fmt --check` ✅

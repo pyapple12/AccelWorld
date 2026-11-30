@@ -1,9 +1,9 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.6.7（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；FIX013.01–38 审计修复收口）
+> 当前版本：0.6.6.8（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；FIX013.01–38 审计修复收口）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
-> 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**
+> 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
 > 执行原则：每阶段完成后运行验证命令确认无回归，再进入下一阶段
 
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：705 项已完成；A013/FIX013 余 20 项待修复（P3×19 + 收尾；见文末 FIX013）。
+> 当前状态：734 项全部完成，无未勾选项。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：功能/修复任务组 `T{NNN}` 递增；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成
@@ -1090,3 +1090,17 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] FIX013.36 [P3] 焦点可见性 —— 按用户定案条件豁免，登记 z.plan 2026-11-23（2026-11-23）。
 - [x] FIX013.37 收尾 —— `pwsh rs/ci.ps1` ALL_GREEN（fmt/clippy/test/依赖树）；app 105 + bin 1 + core 137 = 243 全绿；`ACCELWORLD_UI_SHOT` 560×420 与 1100×560 各六帧全 `ok`、哈希全异；token 死键对账零命中（`lume_dim/scale.hero/card_pad/slider_track/field_pad_y/select_pad_y/xxl/hover_ms/press_ms/card_press_ms/alarm_pulse_ms/card_focus_inset`）；版本 0.6.6.5 → 0.6.6.6（HEAD 基准仅 +1）；反向验收 `.temp/verify_fix013_accept.md`；文档连带完成（2026-11-23）。
 - [x] FIX013.38 [P2] 启动尺寸预留误判 —— 删除 `clamp_geometry_to_monitor` 的 48/110 尺寸预留与 24/48 位置预留，按 Win32 `rcWork` 直接夹取；默认 960×720 不再被误判超屏回落 560×420；补 960×720 直通测试；四关卡 ALL_GREEN（2026-11-23）。
+
+### PL030: 天气更新可靠性——双通道并发、快速重试阶梯与失败文案 [plan#PL030]（2026-11-30 立项/实施）
+
+> 方案：`z.plan.md` 附录 PL030；直连/代理并发竞速取先成功者；网络失败后 5s/15s/30s/1m/2m 五次快速重试，再回落 600s 长周期；主动刷新（force=true 或 hero 变更）重置阶梯并作废旧链；失败文案改“稍后自动重试”。
+> 本组状态：8/8 收口（2026-11-30）。
+
+- [x] PL030.01 [P1] 双通道并发竞速 —— `WeatherClient::fetch_json_with_fallback` 有代理时同时发出直连与代理请求，先成功的 JSON 立即返回，落败 future 直接 drop（取消在途请求）；先完成者失败则继续等另一侧；双失败合并（任一侧 Network → Network，否则直连错误）；有代理时每通道每轮只发一次（不再叠加 `weather_retries`），单通道模式保持原重试；天气与 geocoding 共用；竞速落败侧失败降 debug、双失败保留 warn。验证：`race_takes_fast_proxy_over_slow_direct` / `race_takes_fast_direct_over_slow_proxy` / `both_channels_fail_returns_compact_network_error` 通过（2026-11-30）。
+- [x] PL030.02 [P1] 快速重试阶梯 —— base.json 新增 `weather_retry_ladder_s=[5,15,30,60,120]`；仅网络类失败按 5s→15s→30s→1m→2m 五次重试，耗尽回落 `weather_fail_retry_delay_s=600`；成功清零；启动首拉与 30 分钟自动刷新（force=true）、hero 变更（force=false 但城市变化）均开启新链并重置阶梯，同城重试（force=false）延续当前阶梯；发送前复核 hero（FIX013.09 保留）。验证：`retry_ladder_then_long_cycle` 通过（2026-11-30）。
+- [x] PL030.03 [P1] 重试链身份 —— `AppInterface` 增加单城 `{city, stage, epoch}`：`force=true` 或城市与当前链不同（hero 变更）时 `epoch+=1` 且 `stage=0`；同城 `force=false` 重试沿用；失败任务仅在 epoch 匹配时排下一次；成功且 epoch 匹配清零。验证：`retry_chain_epoch_resets_on_refresh_and_city_switch` 通过（2026-11-30）。
+- [x] PL030.04 [P1] 文案修正（失败行 + 设置代理说明） —— 可重试失败 reason 以“稍后自动重试；”开头（单行截断后仍先看到动作），`StaleServed` 后接“显示{age}缓存；{source}”；解析类错误不追加；天气页错误行用 `text_fit` 第二返回值在截断时 hover 全文；`pages/settings.rs` 代理开关描述改为“关闭后仅直连；打开后直连与代理并发”。验证：`retryable_failure_reason_frontloads_action` 通过；设置页文案核对（2026-11-30）。
+- [x] PL030.05 [P1] token 访问器 —— `Static::base_i64_list`（缺键/错型 panic 带键名）+ base 域 token 测试断言阶梯数组；`static_config.rs` 说明区访问器清单同步；零硬编码核对。验证：`base_i64_list_token` 通过（2026-11-30）。
+- [x] PL030.06 [P1] 文档与源码注释同步 —— README 特性/使用说明/常见问题 Q3 + 项目结构核对；w.study 总览/文件树/3.5 节；AGENTS 天气网络策略段（token 清单补 `weather_retry_ladder_s`）；u.UI_GLOSSARY G9/I13；u.UI_MAP I13 代理说明与 G9/J1 toast 示例；y.problems #18 追加 PL030 升级注记（原根治描述保留）；weather.rs 构造/`fetch_by_coords`/`fetch_json_with_fallback` 注释与说明区、interface.rs 重试注释与说明区；历史附录 PL025/PL027/PL029 不改写（2026-11-30）。
+- [x] PL030.07 [P1] 版本与基线同步 —— `base.json` → 0.6.6.8；README 徽章；u.UI_GLOSSARY 基线（头部/版本行示例/页脚）；u.UI_MAP（title/两处 badge/页脚）；m.milestone 顶部新增 0.6.6.8 节并标记 0.6.6.7 已发布；z.plan 顶部状态行；x.progress 头部版本/状态行；Cargo 前三段 0.6.6 与 base 对齐（2026-11-30）。
+- [x] PL030.08 [P1] 真机验证 —— 实机断网断代理：23:33 双通道失败后 5s/15s/30s/60s 阶梯重试，60s 档网络恢复并自动更新成功；随后冷启动首拉 <1s 完成；断网期间显示旧缓存 + “稍后自动重试”；`cargo test --workspace` 249 通过、clippy `-D warnings`、fmt 通过（2026-11-30）。

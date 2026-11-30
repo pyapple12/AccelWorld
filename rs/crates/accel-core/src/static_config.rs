@@ -75,6 +75,20 @@ impl Static {
         }
     }
 
+    /// base 域取整数数组（天气快速重试阶梯等列表 token）
+    pub fn base_i64_list(&self, key: &str) -> Vec<i64> {
+        match self.base.get(key).and_then(Value::as_array) {
+            Some(arr) => arr
+                .iter()
+                .map(|v| {
+                    v.as_i64()
+                        .unwrap_or_else(|| panic!("base.json {key} 含非整数元素"))
+                })
+                .collect(),
+            None => panic!("base.json 缺键或非数组: {key}"),
+        }
+    }
+
     // base 域取 bool / ui 域取 i64 / ui 嵌套取串（A005 #15：生产零调用，已删除——
     // 需要时用 `base`/`ui` 字段经 pointer 直取，勿再长出双轨访问器）
     // ===== ui 域类型化访问器 =====
@@ -120,8 +134,8 @@ impl Static {
 // ===== src/static_config.rs 说明区 =====
 // 输入：rs/config/static/{base,ui}.json（结构承自 Python 原文件——PL011 时点
 //   sha256 一致，此后独立演进）
-// 输出：Static 单例 + base 域全型访问器（f64/i64/str/str_list——A009 #11：bool
-//   访问器已随 A005 #15 删除，此处清单订正）+ ui 域
+// 输出：Static 单例 + base 域全型访问器（f64/i64/str/str_list/i64_list——A009 #11：
+//   bool 访问器已随 A005 #15 删除，此处清单订正）+ ui 域
 //   str/ui_nested_i64/ui_nested_f64（FIX007.10 曾删零调用 f64 族；PL024 恢复嵌套浮点入口）
 // 逻辑步骤：include_str 编译期嵌入 → OnceLock get_or_init 首用解析 → 访问器按键取值
 // 设计理由：token 零硬编码原则的 Rust 承接——业务参数不进代码；访问器 panic 带键名
@@ -189,6 +203,13 @@ mod tests {
         assert_eq!(pins.len(), 8);
         assert_eq!(pins[0], "北京");
         assert_eq!(pins[7], "首尔");
+    }
+
+    #[test]
+    fn base_i64_list_token() {
+        // PL030：天气快速重试阶梯（5s/15s/30s/1m/2m）整数数组单源
+        let ladder = Static::get().base_i64_list("weather_retry_ladder_s");
+        assert_eq!(ladder, vec![5, 15, 30, 60, 120]);
     }
 
     #[test]

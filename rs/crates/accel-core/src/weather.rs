@@ -497,8 +497,9 @@ impl WeatherClient {
     /// 生产构造：base 固定官方接口，TTL/超时/重试/采样参数全部取 base.json token
     /// （FIX007.9：TTL 单源于 token——原 DEFAULT_CACHE_TTL 字面量双源已删；
     /// A009 #10：采样参数同 token 化）
-    /// 网络策略：先直连（no_proxy），直连网络失败且探测到系统代理时改走代理；
-    /// 两通道都失败由 interface 层按 weather_fail_retry_delay_s 排自动重试
+    /// 网络策略：探测到系统代理时直连与代理并发竞速（先成功者胜出，落败侧取消）；
+    /// 两通道都失败由 interface 按 weather_retry_ladder_s 快速重试，耗尽回落
+    /// weather_fail_retry_delay_s 长周期
     pub fn new() -> Self {
         let base = Static::get();
         let mut client = WeatherClient::from_config(WeatherClientConfig {
@@ -805,8 +806,8 @@ impl WeatherClient {
         Some((age, data))
     }
 
-    /// 经纬度查询：定义域校验 → URL 派生 → 统一双通道 JSON → 解析
-    /// 两通道 Network/Parse 均允许换代理一次；网络失败合并为短错误交给 interface 重试
+    /// 经纬度查询：定义域校验 → URL 派生 → 双通道并发 JSON → 解析
+    /// 有代理时直连与代理同时发出取先成功者；网络失败合并为短错误交给 interface 阶梯重试
     pub async fn fetch_by_coords(&self, lat: f64, lon: f64) -> Result<WeatherData, FetchErr> {
         if !(LAT_RANGE.0..=LAT_RANGE.1).contains(&lat)
             || !(LON_RANGE.0..=LON_RANGE.1).contains(&lon)
@@ -828,67 +829,69 @@ impl WeatherClient {
     }
 
     /// 通用 JSON GET（直连/代理与天气共用；PL028 geocoding 复用）
+    /// `warn=false` 供竞速通道使用：落败侧失败降为 debug，避免最终成功时留下假失败 WARN
     async fn fetch_json_once(
         client: &reqwest::Client,
         url: &str,
         label: &str,
         via: &str,
+        warn: bool,
     ) -> Result<Value, FetchErr> {
         let resp = client.get(url).send().await.map_err(|e| {
-            tracing::warn!("{label}{via}请求失败: {}", error_chain(&e));
-            FetchErr::Network(e.to_string())
+            let chain = error_chain(&e);
+            log_channel_failure(warn, format!("{label}{via}请求失败: {chain}"));
+            // 竞速模式把原因链带进错误，供最终双失败 WARN 留档；单通道仍用短文案
+            FetchErr::Network(if warn { e.to_string() } else { chain })
         })?;
         let resp = resp.error_for_status().map_err(|e| {
-            tracing::warn!("{label}{via}响应状态异常: {}", error_chain(&e));
-            FetchErr::Network(e.to_string())
+            let chain = error_chain(&e);
+            log_channel_failure(warn, format!("{label}{via}响应状态异常: {chain}"));
+            FetchErr::Network(if warn { e.to_string() } else { chain })
         })?;
         resp.json().await.map_err(|e| {
-            tracing::warn!("{label}{via}响应解析失败: {}", error_chain(&e));
-            FetchErr::Parse(e.to_string())
+            let chain = error_chain(&e);
+            log_channel_failure(warn, format!("{label}{via}响应解析失败: {chain}"));
+            FetchErr::Parse(if warn { e.to_string() } else { chain })
         })
     }
 
-    /// 双通道 JSON 拉取（天气/geocoding 单源）：直连优先，Network/Parse 均允许
-    /// 换代理一次；两通道都失败时，任一侧是 Network 则合并为 Network（保留重试语义）
+    /// 双通道 JSON 拉取（天气/geocoding 单源）：有代理时直连与代理并发竞速，
+    /// 先成功的 JSON 立即采用，另一侧 future 直接 drop（取消在途请求）；
+    /// 先完成者失败则继续等另一侧；两侧都失败时，任一侧是 Network 则合并为
+    /// Network（保留重试语义），否则返回直连错误。无代理时保持直连内层重试。
     async fn fetch_json_with_fallback(&self, url: &str, label: &str) -> Result<Value, FetchErr> {
         self.refresh_proxy();
         let proxy_client = self.proxy.lock().expect("天气代理锁中毒").client.clone();
-        let direct_spec = if proxy_client.is_some() {
-            RetrySpec {
-                retries: 1,
-                delay: self.retry_spec.delay,
-            }
-        } else {
-            self.retry_spec
-        };
-        let direct_err = match retry(direct_spec, || {
-            Self::fetch_json_once(&self.direct, url, label, "直连")
-        })
-        .await
-        {
-            Ok(v) => return Ok(v),
-            Err(e) => e,
-        };
         let Some(proxy) = proxy_client.as_ref() else {
-            return Err(direct_err);
+            return retry(self.retry_spec, || {
+                Self::fetch_json_once(&self.direct, url, label, "直连", true)
+            })
+            .await;
         };
-        tracing::warn!("{label}直连失败，改走系统代理重试: {direct_err}");
-        match retry(self.retry_spec, || {
-            Self::fetch_json_once(proxy, url, label, "系统代理")
-        })
-        .await
-        {
+        // 竞速轮每通道只发一次；重试交给 interface 的快速阶梯
+        let direct_fut = Self::fetch_json_once(&self.direct, url, label, "直连", false);
+        let proxy_fut = Self::fetch_json_once(proxy, url, label, "系统代理", false);
+        tokio::pin!(direct_fut, proxy_fut);
+        let (direct_first, first) = tokio::select! {
+            r = &mut direct_fut => (true, r),
+            r = &mut proxy_fut => (false, r),
+        };
+        match first {
             Ok(v) => Ok(v),
-            Err(proxy_err) => {
-                tracing::warn!("{label}直连与系统代理均失败: 直连={direct_err}; 代理={proxy_err}");
-                if matches!(direct_err, FetchErr::Network(_))
-                    || matches!(proxy_err, FetchErr::Network(_))
-                {
-                    Err(FetchErr::Network("直连与系统代理均失败".to_string()))
-                } else {
-                    Err(direct_err)
+            Err(first_err) if direct_first => match proxy_fut.await {
+                Ok(v) => {
+                    tracing::debug!("{label}竞速：直连失败后系统代理胜出（{first_err}）");
+                    Ok(v)
                 }
-            }
+                Err(proxy_err) => Err(merge_channel_err(first_err, proxy_err, label)),
+            },
+            Err(first_err) => match direct_fut.await {
+                Ok(v) => {
+                    tracing::debug!("{label}竞速：系统代理失败后直连胜出（{first_err}）");
+                    Ok(v)
+                }
+                Err(direct_err) => Err(merge_channel_err(direct_err, first_err, label)),
+            },
         }
     }
 
@@ -910,6 +913,27 @@ fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
     out
 }
 
+/// 通道失败日志级别：单通道/最终失败用 warn，竞速落败侧用 debug
+/// （避免直连被墙时每次更新都留一条假失败 WARN）
+fn log_channel_failure(warn: bool, message: String) {
+    if warn {
+        tracing::warn!("{message}");
+    } else {
+        tracing::debug!("{message}");
+    }
+}
+
+/// 双通道都失败时合并错误：任一侧 Network → 短 Network（保留重试语义）；
+/// 两侧都不是网络错则返回直连错误（响应结构问题换代理也不会自愈）
+fn merge_channel_err(direct: FetchErr, proxy: FetchErr, label: &str) -> FetchErr {
+    tracing::warn!("{label}直连与系统代理均失败: 直连={direct}; 代理={proxy}");
+    if matches!(&direct, FetchErr::Network(_)) || matches!(&proxy, FetchErr::Network(_)) {
+        FetchErr::Network("直连与系统代理均失败".to_string())
+    } else {
+        direct
+    }
+}
+
 // ===== src/weather.rs 说明区 =====
 // 解析层（PL011.11）：输入 Open-Meteo JSON 响应（&Value）；输出 WeatherData 或
 //   结构化 WeatherErr；判定顺序（根对象 → current → 字段缺失/null → 数值类型 →
@@ -922,14 +946,14 @@ fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
 //   内存缓存仅存成功、命中未过 TTL 直返、force 清键穿透、失败可立即重试；磁盘缓存
 //   （exe 旁 weather_cache/，年龄上限读 token）成功落盘、失败尽力回退静默降级——
 //   Python 缓存语义逐条对齐
-// 网络策略（PL025/PL027）：用户设置优先（WeatherProxyPolicy：关=仅直连；
-//   开+空=系统探测；开+地址=指定代理）；直连通道显式 no_proxy 先尝试；
-//   允许代理时直连只探一次，失败后代理通道按 weather_retries 重试；每次拉取前
-//   重读策略（URL 变化才重建 client），开关/改地址无需重启；无代理时直连按
-//   weather_retries 跑满。两通道都网络失败合并为短 Network 错误，由 interface 排
-//   weather_fail_retry_delay_s（默认 600s）后的自动重试；解析类错误不自动重试
-//   （换时间不会改变响应结构）。冷启动由 UI 先读 cached_by_city 磁盘快照上屏，
-//   首帧后才发起网络首拉
+// 网络策略（PL025/PL027/PL030）：用户设置优先（WeatherProxyPolicy：关=仅直连；
+//   开+空=系统探测；开+地址=指定代理）；有代理时直连与代理并发竞速，先成功者胜出、
+//   落败侧请求取消；先失败则继续等另一侧；每次拉取前重读策略（URL 变化才重建
+//   client），开关/改地址无需重启；无代理时直连按 weather_retries 跑满（有代理时
+//   竞速轮每侧只发一次）。两通道都网络失败合并为短 Network 错误，由 interface 按
+//   weather_retry_ladder_s（5/15/30/60/120s）快速重试五次，耗尽回落
+//   weather_fail_retry_delay_s（600s）长周期；解析类错误不自动重试（换时间不会
+//   改变响应结构）。冷启动由 UI 先读 cached_by_city 磁盘快照上屏，首帧后才发起网络首拉
 // 设计理由：Python 把全部失败降级 None + 日志；Rust 以 Result 保留拒绝原因供
 //   传输层/UI 层决策。SSRF 防线结构性强化：base 构造期固定（生产 https 常量），
 //   URL 全由 base + 已过定义域校验的坐标派生，用户输入永不进入 host——Python 的
@@ -947,9 +971,9 @@ fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
 //   （socks 需 reqwest socks 特性，本客户端不启用，配置为 socks 时仅直连）
 // 关联配置：weather_cache_ttl/weather_disk_cache_max_age_s（FIX012.02 token 化）/
 //   weather_timeout_s/weather_connect_timeout_s/weather_retries/weather_retry_delay/
-//   weather_fail_retry_delay_s/weather_forecast_days/weather_forecast_hours
-//   （base.json）；城市坐标由 interface 从 SQLite city 表解析；重试 util::retry；
-//   消费方：interface（.13）
+//   weather_retry_ladder_s/weather_fail_retry_delay_s/weather_forecast_days/
+//   weather_forecast_hours（base.json）；城市坐标由 interface 从 SQLite city 表解析；
+//   重试 util::retry（无代理单通道）；消费方：interface（.13）
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1071,6 +1095,13 @@ mod tests {
                 "sunrise": ["2026-10-17T06:20", "2026-10-18T06:21"],
                 "sunset": ["2026-10-17T17:45", "2026-10-18T17:44"] }
         })
+    }
+
+    /// 带唯一温度的全量样本（竞速测试判胜出侧用）
+    fn body_with_temp(temp: f64) -> serde_json::Value {
+        let mut body = full_body(0);
+        body["current"]["temperature_2m"] = json!(temp);
+        body
     }
 
     fn stub(server: &MockServer) -> httpmock::Mock<'_> {
@@ -1409,6 +1440,54 @@ mod tests {
             .expect("代理通道应成功");
         assert_eq!(data.weather, "晴");
         assert_eq!(proxy_mock.calls(), 1, "代理通道应恰被调用一次");
+    }
+
+    #[tokio::test]
+    async fn race_takes_fast_proxy_over_slow_direct() {
+        // PL030：直连慢（300ms）、代理快 → 代理先成功即采用，不等直连
+        let direct = MockServer::start();
+        let proxy = MockServer::start();
+        direct.mock(|when, then| {
+            when.method(Method::GET).path("/v1/forecast");
+            then.status(200)
+                .delay(Duration::from_millis(300))
+                .json_body(body_with_temp(11.0));
+        });
+        let proxy_mock = proxy.mock(|when, then| {
+            when.method(Method::GET).path("/v1/forecast");
+            then.status(200).json_body(body_with_temp(33.0));
+        });
+        let client = one_shot_client(direct.base_url()).with_proxy(&proxy.base_url());
+        let data = client
+            .fetch_by_coords(39.9042, 116.4074)
+            .await
+            .expect("代理应先成功");
+        assert_eq!(data.temperature, 33.0, "先返回的代理侧应胜出");
+        assert!(proxy_mock.calls() >= 1, "代理侧应被请求");
+    }
+
+    #[tokio::test]
+    async fn race_takes_fast_direct_over_slow_proxy() {
+        // PL030：代理慢（300ms）、直连快 → 直连先成功即采用，不等代理
+        let direct = MockServer::start();
+        let proxy = MockServer::start();
+        direct.mock(|when, then| {
+            when.method(Method::GET).path("/v1/forecast");
+            then.status(200).json_body(body_with_temp(22.0));
+        });
+        let proxy_mock = proxy.mock(|when, then| {
+            when.method(Method::GET).path("/v1/forecast");
+            then.status(200)
+                .delay(Duration::from_millis(300))
+                .json_body(body_with_temp(11.0));
+        });
+        let client = one_shot_client(direct.base_url()).with_proxy(&proxy.base_url());
+        let data = client
+            .fetch_by_coords(39.9042, 116.4074)
+            .await
+            .expect("直连应先成功");
+        assert_eq!(data.temperature, 22.0, "先返回的直连侧应胜出");
+        assert!(proxy_mock.calls() >= 1, "代理侧应被请求");
     }
 
     #[tokio::test]

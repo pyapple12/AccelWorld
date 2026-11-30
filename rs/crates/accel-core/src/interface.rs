@@ -29,6 +29,8 @@ pub struct AppInterface {
     config_path: PathBuf,
     /// 天气在飞任务表（FIX006.9：同城去抖 + Quit 统一 abort；键 = 城市名）
     weather_inflight: Arc<Mutex<WeatherInflight>>,
+    /// 天气重试链（PL030：城市 + 阶梯阶段 + 链身份；hero 只有一个天气城市）
+    weather_retry: Arc<Mutex<WeatherRetryChain>>,
     /// 世界城市搜索缓存（PL028；SQLite 城市主表 291 城 + geocoding 缓存）
     world_search: Arc<WorldSearch>,
     /// 世界城市搜索在飞任务（FIX013.26：新搜索/Quit/通道关闭统一 abort）
@@ -95,6 +97,7 @@ impl AppInterface {
             alarms: Arc::new(Mutex::new(manager)),
             config_path,
             weather_inflight: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            weather_retry: Arc::new(Mutex::new(WeatherRetryChain::default())),
             world_search,
             search_task: Mutex::new(None),
         }
@@ -642,10 +645,22 @@ impl AppInterface {
                                     let inflight_map = Arc::clone(&self.weather_inflight);
                                     let city_task = city.clone();
                                     let superseded_flag = Arc::clone(&superseded);
-                                    // 两通道都失败后的自动重试节拍（base.json token，默认 600s）
-                                    let retry_delay_s = Static::get()
+                                    // PL030：快速重试阶梯（5/15/30/60/120s）+ 长周期回落
+                                    let ladder: Vec<u64> = Static::get()
+                                        .base_i64_list("weather_retry_ladder_s")
+                                        .into_iter()
+                                        .map(|v| v.max(0) as u64)
+                                        .collect();
+                                    let long_retry_s = Static::get()
                                         .base_i64("weather_fail_retry_delay_s")
                                         .max(1) as u64;
+                                    // 主动刷新（force=true）或切城开启新链；同城重试沿用当前链
+                                    let epoch = self
+                                        .weather_retry
+                                        .lock()
+                                        .expect("天气重试链锁中毒")
+                                        .begin(&city, force);
+                                    let retry_chain = Arc::clone(&self.weather_retry);
                                     let cmd_tx_retry = cmd_tx_main.clone();
                                     // FIX013.09：重试任务需在发送前复核 hero，先克隆接口
                                     let itf_retry = Arc::clone(&self);
@@ -656,7 +671,7 @@ impl AppInterface {
                                             .fetch_by_city(&city_task, lat, lon, force)
                                             .await;
                                         // 仅网络类失败（含磁盘缓存回退包裹的网络失败）值得
-                                        // 按 token 间隔自动重试；解析类错误换时间也不会自愈
+                                        // 按阶梯自动重试；解析类错误换时间也不会自愈
                                         let retryable = match &result {
                                             Err(FetchErr::Network(_)) => true,
                                             Err(FetchErr::StaleServed { source, .. }) => {
@@ -664,6 +679,7 @@ impl AppInterface {
                                             }
                                             _ => false,
                                         };
+                                        let succeeded = result.is_ok();
                                         // PL016.03（审核 #2）：StaleServed = 失败但磁盘缓存
                                         // 有历史——先发 Updated（旧值上屏）再发 Failed（角标），
                                         // bus 侧不再清旧数据
@@ -685,15 +701,16 @@ impl AppInterface {
                                                     .await;
                                                 BackendEvent::WeatherFailed {
                                                     city: city_task.clone(),
-                                                    reason: format!(
-                                                        "{source}；正在显示{}的缓存，点刷新重试",
-                                                        crate::weather::humanize_age(age_secs)
-                                                    ),
+                                                    reason: stale_failure_reason(&source, age_secs),
                                                 }
                                             }
                                             Err(e) => BackendEvent::WeatherFailed {
                                                 city: city_task.clone(),
-                                                reason: e.to_string(),
+                                                reason: if retryable {
+                                                    retryable_failure_reason(&e)
+                                                } else {
+                                                    e.to_string()
+                                                },
                                             },
                                         };
                                         match &evt {
@@ -707,34 +724,67 @@ impl AppInterface {
                                         }
                                         // UI 已关闭/事件通道断开时不再排自动重试
                                         let delivered = evt_tx.send(evt).await.is_ok();
-                                        // 两通道均网络失败：按 token 间隔自动再拉（force=false，
-                                        // 命中内存/磁盘缓存时零网络；失败会再排下一轮）
-                                        if retryable && delivered {
-                                            let city_retry = city_task.clone();
-                                            tracing::info!(
-                                                "天气将在 {retry_delay_s}s 后自动重试: {city_retry}"
-                                            );
-                                            tokio::spawn(async move {
-                                                tokio::time::sleep(Duration::from_secs(
-                                                    retry_delay_s,
-                                                ))
-                                                .await;
-                                                // FIX013.09：hero 已切走则丢弃旧链，避免离线时
-                                                // 每切一次城市多一条后台请求/旧城失败 toast
-                                                let current = itf_retry.current_weather_city();
-                                                if current != city_retry {
-                                                    tracing::info!(
-                                                        "天气重试跳过（hero 已切换）: {city_retry} → {current}"
-                                                    );
-                                                    return;
+                                        if succeeded {
+                                            // 成功清零阶梯（被新链替换时不碰新链状态）
+                                            let mut chain =
+                                                retry_chain.lock().expect("天气重试链锁中毒");
+                                            if chain.is_current(epoch) {
+                                                chain.reset_stage();
+                                            }
+                                        } else if retryable && delivered {
+                                            // PL030：当前链才推进阶梯；主动刷新/切城后的旧链作废
+                                            let next = {
+                                                let mut chain = retry_chain
+                                                    .lock()
+                                                    .expect("天气重试链锁中毒");
+                                                if chain.is_current(epoch) {
+                                                    Some(chain.next_delay(&ladder, long_retry_s))
+                                                } else {
+                                                    None
                                                 }
-                                                let _ = cmd_tx_retry
-                                                    .send(FrontendCommand::RefreshWeather {
-                                                        city: city_retry,
-                                                        force: false,
-                                                    })
-                                                    .await;
-                                            });
+                                            };
+                                            if let Some((delay, attempt)) = next {
+                                                let stage_label = if attempt <= ladder.len() {
+                                                    format!("第 {attempt}/{} 次", ladder.len())
+                                                } else {
+                                                    "长周期".to_string()
+                                                };
+                                                tracing::info!(
+                                                    "天气将在 {delay}s 后自动重试（{stage_label}）: {city_task}"
+                                                );
+                                                let city_retry = city_task.clone();
+                                                let chain_retry = Arc::clone(&retry_chain);
+                                                tokio::spawn(async move {
+                                                    tokio::time::sleep(Duration::from_secs(delay))
+                                                        .await;
+                                                    // PL030：主动刷新/切城后旧链作废
+                                                    if !chain_retry
+                                                        .lock()
+                                                        .expect("天气重试链锁中毒")
+                                                        .is_current(epoch)
+                                                    {
+                                                        tracing::info!(
+                                                            "天气重试跳过（链已被新刷新替换）: {city_retry}"
+                                                        );
+                                                        return;
+                                                    }
+                                                    // FIX013.09：hero 已切走则丢弃旧链，避免离线时
+                                                    // 每切一次城市多一条后台请求/旧城失败 toast
+                                                    let current = itf_retry.current_weather_city();
+                                                    if current != city_retry {
+                                                        tracing::info!(
+                                                            "天气重试跳过（hero 已切换）: {city_retry} → {current}"
+                                                        );
+                                                        return;
+                                                    }
+                                                    let _ = cmd_tx_retry
+                                                        .send(FrontendCommand::RefreshWeather {
+                                                            city: city_retry,
+                                                            force: false,
+                                                        })
+                                                        .await;
+                                                });
+                                            }
                                         }
                                         let mut map =
                                             inflight_map.lock().expect("天气在飞表锁中毒");
@@ -970,6 +1020,66 @@ type WeatherInflight = std::collections::HashMap<
     ),
 >;
 
+/// 天气重试链（PL030）：单城阶梯阶段 + epoch 链身份
+#[derive(Debug, Default)]
+struct WeatherRetryChain {
+    city: String,
+    stage: usize,
+    epoch: u64,
+}
+
+/// 阶梯延迟（纯函数）：stage 在阶梯内取对应秒数，耗尽回落长周期
+fn retry_delay(stage: usize, ladder: &[u64], long_delay: u64) -> u64 {
+    ladder
+        .get(stage)
+        .copied()
+        .filter(|v| *v > 0)
+        .unwrap_or(long_delay)
+        .max(1)
+}
+
+impl WeatherRetryChain {
+    /// 主动刷新（force=true）或切城开启新链；同城 force=false 重试沿用当前链
+    fn begin(&mut self, city: &str, force: bool) -> u64 {
+        if force || self.city != city {
+            self.city = city.to_string();
+            self.stage = 0;
+            self.epoch = self.epoch.wrapping_add(1);
+        }
+        self.epoch
+    }
+
+    /// 链身份校验（旧链在主动刷新/切城后自动作废）
+    fn is_current(&self, epoch: u64) -> bool {
+        self.epoch == epoch
+    }
+
+    /// 下一次重试延迟与 1-based 次数（仅当前链调用）
+    fn next_delay(&mut self, ladder: &[u64], long_delay: u64) -> (u64, usize) {
+        let stage = self.stage;
+        self.stage = self.stage.saturating_add(1);
+        (retry_delay(stage, ladder, long_delay), stage + 1)
+    }
+
+    /// 成功清零阶梯（保留 city/epoch）
+    fn reset_stage(&mut self) {
+        self.stage = 0;
+    }
+}
+
+/// 可重试失败文案：动作前置，避免天气页单行截断吞掉“自动重试”
+fn retryable_failure_reason(err: &FetchErr) -> String {
+    format!("稍后自动重试；{err}")
+}
+
+/// 有缓存回退的失败文案：动作前置 + 缓存年龄 + 底层原因
+fn stale_failure_reason(source: &FetchErr, age_secs: u64) -> String {
+    format!(
+        "稍后自动重试；显示{}缓存；{source}",
+        crate::weather::humanize_age(age_secs)
+    )
+}
+
 /// 天气去抖判定（FIX006.9 纯逻辑）：同城在飞且非强制刷新 → 跳过重复触发
 fn weather_should_skip(inflight: &WeatherInflight, city: &str, force: bool) -> bool {
     !force && inflight.contains_key(city)
@@ -1052,8 +1162,9 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 //   每轮重建 sleep（A008 #1：命令快于 tick 周期时 sleep 重建会被饿死，
 //   截止时间与命令节奏解耦，倍率变化经比较后 reset 即刻重排）；天气拉取独立
 //   tokio 任务（重试/超时最长秒级，不得阻塞命令通道）；两通道（直连/系统代理）
-//   均网络失败后按 weather_fail_retry_delay_s 再排一次 force=false 的 RefreshWeather，
-//   形成 token 间隔自动重试环（成功即停；解析类错误不排）
+//   均网络失败后按 weather_retry_ladder_s 快速重试五次（5/15/30/60/120s），耗尽按
+//   weather_fail_retry_delay_s 长周期续排；主动刷新/切城开启新链（epoch），旧链作废；
+//   成功清零阶梯；解析类错误不排
 // 异常处理：倍率非法回退默认（构造期）/拒绝 false（set/apply）；天气失败降级
 //   None + 日志（Python 对等），总线事件则回推 WeatherFailed 供 UI 提示；
 //   事件通道关闭（UI 已死）时退出主循环
@@ -1726,6 +1837,60 @@ mod tests {
             !weather_should_skip(&inflight, "北京", false),
             "无在飞任务不得跳过"
         );
+    }
+
+    #[test]
+    fn retry_ladder_then_long_cycle() {
+        // PL030：5 次阶梯后回落 600s 长周期；空表/0 值防御
+        let ladder = [5u64, 15, 30, 60, 120];
+        assert_eq!(retry_delay(0, &ladder, 600), 5);
+        assert_eq!(retry_delay(1, &ladder, 600), 15);
+        assert_eq!(retry_delay(2, &ladder, 600), 30);
+        assert_eq!(retry_delay(3, &ladder, 600), 60);
+        assert_eq!(retry_delay(4, &ladder, 600), 120);
+        assert_eq!(retry_delay(5, &ladder, 600), 600);
+        assert_eq!(retry_delay(99, &ladder, 600), 600);
+        assert_eq!(retry_delay(0, &[], 600), 600);
+        assert_eq!(retry_delay(0, &[0], 600), 600);
+    }
+
+    #[test]
+    fn retry_chain_epoch_resets_on_refresh_and_city_switch() {
+        // PL030：同城重试沿用链；主动刷新/切城开新链；成功清零阶梯
+        let mut chain = WeatherRetryChain::default();
+        let first = chain.begin("上海", true);
+        assert_eq!(chain.next_delay(&[5, 15], 600), (5, 1));
+        assert_eq!(chain.next_delay(&[5, 15], 600), (15, 2));
+        assert_eq!(chain.next_delay(&[5, 15], 600), (600, 3));
+        // 同城 force=false 重试不重置
+        assert_eq!(chain.begin("上海", false), first);
+        assert!(chain.is_current(first));
+        assert_eq!(chain.next_delay(&[5, 15], 600), (600, 4));
+        // hero 变更（force=false 但城市变化）开启新链
+        let switched = chain.begin("东京", false);
+        assert_ne!(switched, first);
+        assert!(!chain.is_current(first));
+        assert_eq!(chain.next_delay(&[5, 15], 600), (5, 1));
+        // 主动刷新同样开启新链
+        let refreshed = chain.begin("东京", true);
+        assert_ne!(refreshed, switched);
+        assert!(!chain.is_current(switched));
+        // 成功清零
+        chain.reset_stage();
+        assert_eq!(chain.next_delay(&[5, 15], 600), (5, 1));
+    }
+
+    #[test]
+    fn retryable_failure_reason_frontloads_action() {
+        // PL030：动作前置，天气页单行截断也先显示“稍后自动重试”
+        let err = FetchErr::Network("直连与系统代理均失败".into());
+        let reason = retryable_failure_reason(&err);
+        assert!(reason.starts_with("稍后自动重试；"), "{reason}");
+        assert!(!reason.contains("点刷新"), "{reason}");
+        let stale = stale_failure_reason(&err, 7 * 24 * 3600);
+        assert!(stale.starts_with("稍后自动重试；"), "{stale}");
+        assert!(stale.contains("7 天前"), "{stale}");
+        assert!(!stale.contains("点刷新"), "{stale}");
     }
 
     #[tokio::test]

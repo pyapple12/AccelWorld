@@ -85,7 +85,7 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
                         ui,
                         rect,
                         "使用代理服务器",
-                        "关闭后天气只直连；打开后直连失败走代理",
+                        "关闭后仅直连；打开后直连与代理并发",
                         "settings_weather_use_proxy",
                         state.prefs.weather_use_proxy,
                         &ink,
