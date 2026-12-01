@@ -168,6 +168,12 @@ pub enum FrontendCommand {
     RemoveAlarm(String),
     ReplaceAlarm(Alarm),
     ToggleAlarm(String),
+    /// 启动/覆盖一次性快速闹钟（PL033：仅内存倒计时，不生成闹钟卡）
+    StartQuickAlarm {
+        duration_secs: i64,
+    },
+    /// 取消一次性快速闹钟（PL033.09：Hero 重置图标；不响铃、不通知）
+    CancelQuickAlarm,
     AddCountdownTarget {
         name: String,
         at: DateTime<Local>,
@@ -209,6 +215,16 @@ pub enum BackendEvent {
         error: Option<String>,
     },
     AlarmTriggered(Alarm),
+    /// 一次性快速闹钟已启动（PL033：UI 据此显示倒计时）
+    QuickAlarmStarted {
+        target: DateTime<Local>,
+    },
+    /// 一次性快速闹钟到点（只发一次；UI 清空目标并恢复空态）
+    QuickAlarmTriggered {
+        target: DateTime<Local>,
+    },
+    /// 一次性快速闹钟被用户重置（不响铃、不通知；UI 清空目标）
+    QuickAlarmCancelled,
     /// 列表变更后回推全量（UI 无状态重建）
     AlarmsChanged(Vec<Alarm>),
     ConfigSaved(bool),
@@ -233,6 +249,10 @@ pub enum BackendEvent {
 //   几何记忆契约，17 变体——「协议 v1 定死」自本条起为「演进须登记」口径）
 // 协议 v1.2（2026-11-20，PL027）：FrontendCommand 扩 SetWeatherProxy（18 变体）
 // 协议 v1.3（2026-11-22，PL029）：退役 SetWeatherCity（19 变体——PL028 已扩三变体）
+// 协议 v1.4（2026-12-02，PL033）：FrontendCommand 扩 StartQuickAlarm；BackendEvent
+//   扩 QuickAlarmStarted / QuickAlarmTriggered（一次性快速闹钟，仅内存不持久化）
+// 协议 v1.5（2026-12-02，PL033.09）：FrontendCommand 扩 CancelQuickAlarm；
+//   BackendEvent 扩 QuickAlarmCancelled（Hero 重置图标清空目标，不响铃）
 // 关联依赖：serde/chrono/alarm（数据形状）；消费方：interface（分发）/ app bus
 #[cfg(test)]
 mod tests {

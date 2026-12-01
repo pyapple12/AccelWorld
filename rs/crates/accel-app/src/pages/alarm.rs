@@ -1,9 +1,10 @@
-//! 闹钟页（PL017 重排）：可滚列表 + 固定 Footer；快捷添加为有边界 chip；
-//! 行卡 64px（开关/24px 时刻/标签·重复/Trash），开关走语义绿。纯函数可测。
+//! 闹钟页（PL033）：固定头（一次性快速闹钟 hero + 快捷添加）+ 独立滚动列表 +
+//! 固定 Footer；快捷添加只启动内存倒计时，不生成闹钟卡。纯函数可测。
+//! Hero 激活行 = “还剩” + digits 等宽数字串，行盒高按原三行几何固定。
 
 use crate::tools::alarm_text::format_repeat_display;
 use crate::widgets::{digits, field, icons, switch};
-use accel_core::alarm::{default_sound_type, default_sound_value, quick_target};
+use accel_core::alarm::{default_sound_type, default_sound_value};
 use accel_core::types::FrontendCommand;
 use chrono::Local;
 
@@ -14,6 +15,53 @@ pub fn quick_label(minutes: i64) -> String {
         120 => "2小时".to_string(),
         _ => format!("{minutes}分钟"),
     }
+}
+
+/// 剩余秒数（纯函数可测）：向上取整，点击瞬间即显示完整时长；已过期 = 0
+pub fn remaining_secs(target: chrono::DateTime<Local>, now: chrono::DateTime<Local>) -> i64 {
+    let ms = (target - now).num_milliseconds();
+    if ms <= 0 { 0 } else { (ms + 999) / 1000 }
+}
+
+/// 倒计时文案（纯函数可测）：HH:MM:SS；小时位超过两位自然扩展，不截断
+pub fn format_countdown(total_secs: i64) -> String {
+    let secs = total_secs.max(0);
+    format!(
+        "{:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
+/// Hero 内容区左右分栏（纯函数可测）：扣掉左右 pad_x 后按 left:right 分宽；
+/// 列矩形取 Hero 全高，供右列图标居中
+pub fn hero_columns(
+    hero: egui::Rect,
+    pad_x: f32,
+    left: f32,
+    right: f32,
+) -> (egui::Rect, egui::Rect) {
+    let total = (left + right).max(1.0);
+    let content_left = hero.left() + pad_x;
+    let content_right = hero.right() - pad_x;
+    let content_w = (content_right - content_left).max(0.0);
+    let left_w = content_w * left / total;
+    let split = content_left + left_w;
+    let left_col = egui::Rect::from_min_max(
+        egui::pos2(content_left, hero.top()),
+        egui::pos2(split, hero.bottom()),
+    );
+    let right_col = egui::Rect::from_min_max(
+        egui::pos2(split, hero.top()),
+        egui::pos2(content_right, hero.bottom()),
+    );
+    (left_col, right_col)
+}
+
+/// 图标盒在列内水平垂直居中（纯函数可测）
+pub fn reset_box(column: egui::Rect, size: f32) -> egui::Rect {
+    egui::Rect::from_center_size(column.center(), egui::vec2(size, size))
 }
 
 /// HH:MM 合法性（纯函数可测，A008 #13）：两位小时(00-23)+冒号+两位分钟(00-59)
@@ -70,12 +118,13 @@ impl crate::pages::Page for crate::pages::AlarmPage {
             body_rect.max,
         );
 
+        let quick_target = state.quick_alarm_target;
         if header_h > crate::theme::layout_f64("list_visible_eps") {
             ui.scope_builder(egui::UiBuilder::new().max_rect(header_rect), |ui| {
                 ui.set_clip_rect(header_rect);
                 let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
                 let hero = stack.next(ui, hero_h);
-                draw_hero_placeholder(ui, hero, &ink);
+                draw_hero(ui, hero, quick_target, bus, &ink);
                 let quick = stack.next(ui, quick_h);
                 draw_quick_row(ui, quick, bus, &ink);
             });
@@ -83,12 +132,7 @@ impl crate::pages::Page for crate::pages::AlarmPage {
 
         if state.alarms.is_empty() {
             if list_rect.height() >= crate::widgets::empty::min_height(ui) {
-                crate::widgets::empty::card_at(
-                    ui,
-                    list_rect,
-                    "还没有闹钟",
-                    "用下方表单新建，或点上方快捷添加",
-                );
+                crate::widgets::empty::card_at(ui, list_rect, "还没有闹钟", "用下方表单新建闹钟");
             }
         } else if list_rect.height() > crate::theme::layout_f64("list_visible_eps") {
             crate::widgets::list_scroll::show(
@@ -149,8 +193,16 @@ fn hero_height(ui: &egui::Ui) -> f32 {
         + line3
 }
 
-/// hero 占位：真实“下一个快捷闹钟”接线前，先固定显示空状态
-fn draw_hero_placeholder(ui: &egui::Ui, rect: egui::Rect, ink: &crate::theme::Ink) {
+/// hero：无目标时固定空态；有目标时同一行显示“还剩” + 等宽 HH:MM:SS，
+/// 响铃行显示本地目标；行盒高始终按三行几何固定，不按数字字体重算。
+/// 右侧 48×48 重置图标盒（7:3 右列内居中）：点击发 CancelQuickAlarm，hover 灰→金
+fn draw_hero(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    target: Option<chrono::DateTime<Local>>,
+    bus: &crate::bus::Bus,
+    ink: &crate::theme::Ink,
+) {
     let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
     let big_font = crate::theme::font_semibold(crate::theme::font_size("title"));
     let date_font = crate::theme::font_regular(crate::theme::font_size("meta"));
@@ -187,7 +239,7 @@ fn draw_hero_placeholder(ui: &egui::Ui, rect: egui::Rect, ink: &crate::theme::In
         ),
         egui::StrokeKind::Inside,
     );
-    let label = "下一个闹钟";
+    let label = "一次性快速闹钟";
     let label_ink = crate::widgets::text_ink::measure(
         ui,
         label,
@@ -204,47 +256,122 @@ fn draw_hero_placeholder(ui: &egui::Ui, rect: egui::Rect, ink: &crate::theme::In
         ink.muted,
     );
     let line2_bottom = line1_bottom + line_gap + line2;
-    let empty = "没有快捷闹钟";
-    let empty_ink = crate::widgets::text_ink::measure(
-        ui,
-        empty,
-        &big_font,
-        crate::widgets::text_ink::InkKind::Cjk,
-    );
-    painter.text(
-        egui::pos2(rect.left() + pad_x, empty_ink.top_for_bottom(line2_bottom)),
-        egui::Align2::LEFT_TOP,
-        empty,
-        big_font,
-        ink.muted,
-    );
+    let line2_center = line2_bottom - line2 / 2.0;
+    match target {
+        Some(target) => {
+            // PL033：抄倒计时 hero 的等宽公式——前缀“还剩”走中文族，
+            // 数字走 digits 固定槽宽（不随 0/1 变化），行盒高仍按 line2 固定
+            let prefix = "还剩";
+            let prefix_font = crate::theme::font_regular(crate::theme::font_size("title"));
+            let digit_font = digits::digit_font(crate::theme::font_size("title"));
+            let countdown = format_countdown(remaining_secs(target, Local::now()));
+            let prefix_w = ui
+                .painter()
+                .layout_no_wrap(prefix.to_string(), prefix_font.clone(), ink.strong)
+                .rect
+                .width();
+            let countdown_w = digits::text_width(ui.painter(), &countdown, &digit_font);
+            let x = rect.left() + pad_x;
+            let prefix_y = crate::widgets::text_ink::top_for_center(
+                ui,
+                prefix,
+                &prefix_font,
+                crate::widgets::text_ink::InkKind::Cjk,
+                line2_center,
+            );
+            painter.text(
+                egui::pos2(x, prefix_y),
+                egui::Align2::LEFT_TOP,
+                prefix,
+                prefix_font,
+                crate::theme::accent_color(),
+            );
+            digits::draw_center(
+                &painter,
+                line2_center,
+                x + prefix_w + crate::theme::layout_f32("hero_box_gap") + countdown_w / 2.0,
+                &countdown,
+                &digit_font,
+                ink.strong,
+            );
+        }
+        None => {
+            let empty = "没有快捷闹钟";
+            let empty_ink = crate::widgets::text_ink::measure(
+                ui,
+                empty,
+                &big_font,
+                crate::widgets::text_ink::InkKind::Cjk,
+            );
+            painter.text(
+                egui::pos2(rect.left() + pad_x, empty_ink.top_for_bottom(line2_bottom)),
+                egui::Align2::LEFT_TOP,
+                empty,
+                big_font,
+                ink.muted,
+            );
+        }
+    }
     let line3_bottom = line2_bottom + line_gap + line3;
-    let date = "响铃时间：—";
+    let date = match target {
+        Some(target) => format!("响铃时间：{}", target.format("%Y-%m-%d %H:%M:%S")),
+        None => "响铃时间：—".to_string(),
+    };
     let date_ink = crate::widgets::text_ink::measure(
         ui,
-        date,
+        &date,
         &date_font,
         crate::widgets::text_ink::InkKind::Cjk,
     );
     painter.text(
         egui::pos2(rect.left() + pad_x, date_ink.top_for_bottom(line3_bottom)),
         egui::Align2::LEFT_TOP,
-        date,
+        &date,
         date_font,
         ink.meta,
     );
-    let icon_size = crate::theme::layout_f32("hero_icon_size");
-    let icon_center = egui::pos2(
-        rect.right() - pad_x - icon_size / 2.0,
-        line1_bottom - line1 / 2.0,
+    // 右列：内容区 7:3 分栏，48×48 重置图标在右列内水平垂直居中
+    let split_left = crate::theme::layout_f32("alarm_quick_hero_split_left");
+    let split_right = crate::theme::layout_f32("alarm_quick_hero_split_right");
+    let (_, right_col) = hero_columns(rect, pad_x, split_left, split_right);
+    let reset_size = crate::theme::layout_f32("hero_reset_size");
+    let reset_rect = reset_box(right_col, reset_size);
+    let enabled = target.is_some();
+    let reset_resp = ui.interact(
+        reset_rect,
+        egui::Id::unique("quick_alarm_reset"),
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
     );
+    let reset_resp = if enabled {
+        reset_resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        reset_resp
+    };
+    let hover = if enabled {
+        crate::widgets::motion::hover_t(
+            ui.ctx(),
+            egui::Id::unique("quick_alarm_reset_hover"),
+            reset_resp.hovered(),
+            crate::theme::motion_ms("card_hover_ms"),
+        )
+    } else {
+        0.0
+    };
+    let base_color = if enabled { ink.meta } else { ink.muted };
     icons::draw(
         &painter,
-        icon_center,
-        icon_size,
-        icons::Icon::Bell,
-        ink.meta,
+        reset_rect.center(),
+        reset_size,
+        icons::Icon::Refresh,
+        crate::widgets::motion::lerp_color(base_color, crate::theme::accent_color(), hover),
     );
+    if enabled && reset_resp.clicked() {
+        bus.send(FrontendCommand::CancelQuickAlarm);
+    }
 }
 
 /// 快捷添加行高：meta 文字盒 + 上下 chip padding
@@ -363,8 +490,9 @@ fn draw_quick_row(
         let keyboard = resp.has_focus()
             && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
         if resp.clicked() || keyboard {
-            let draft = quick_target(minutes, Local::now());
-            bus.send(FrontendCommand::AddAlarm(draft));
+            bus.send(FrontendCommand::StartQuickAlarm {
+                duration_secs: minutes * 60,
+            });
         }
         x += btn_w + gap;
     }
@@ -660,18 +788,25 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
 }
 
 // ===== src/pages/alarm.rs 说明区 =====
-// 输入：UiState.alarms + 草稿；输出：快捷添加/列表行（开关/时刻/标签/Trash）/Footer
-// 逻辑步骤：ScrollArea（快捷 chip + 空态/行卡）→ 固定 Footer（标签/时间/添加，
-//   错误恒占位）→ quick_target/AddAlarm、ToggleAlarm、RemoveAlarm
-// 设计理由（PL017）：原快捷 chips 是裸文本 + 金底 hover、开关 on=品牌金、添加行
-//   只有 placeholder 且随列表滚走；本版 chip 有边界、开关语义绿、Footer 常驻、
-//   字段 label 上置；行 64px 在 280 抽屉仍可读
-// 异常处理：HH:MM 非法红字但不发送；空列表给虚线空态；标签超宽省略 + tooltip
-// 关联依赖：core::alarm/tools::alarm_text/widgets(field/switch/digits/empty)；
+// 输入：UiState.alarms + quick_alarm_target + 草稿；输出：快速 hero / 快捷添加 /
+//   列表行（开关/时刻/标签/Trash）/ Footer
+// 逻辑步骤：固定头（hero + 快捷行 + 间隔）→ list_scroll（空态/行卡）→ 固定 Footer
+//   （标签/时间/添加，错误内联）→ StartQuickAlarm、AddAlarm、ToggleAlarm、RemoveAlarm
+// 设计理由（PL033）：快捷添加只启动后端内存倒计时，不生成闹钟卡、不进列表；hero
+//   三行盒高固定，激活行 = “还剩” + digits 等宽槽数字串（0/1 同槽，秒跳不抖），
+//   行盒高仍按原 line2 固定，不按数字字体重算；PL033.10 内容区 7:3 分栏，
+//   48×48 重置图标在右列居中，点击 Cancel 清空目标；倒计时到点由后端调度触发，
+//   前端只显示 Started/Triggered/Cancelled 回推
+// 异常处理：HH:MM 非法红字但不发送；空列表给虚线空态；倒计时已过期显示 00:00:00
+//   等待后端触发；标签超宽省略 + tooltip
+// 关联依赖：core::alarm/types/widgets(field/switch/digits/empty/text_ink)；
 //   消费方：pages::Pages 抽屉
 #[cfg(test)]
 mod tests {
-    use super::{alarm_add_error, quick_label, truncate_chars, valid_hhmm};
+    use super::{
+        alarm_add_error, format_countdown, hero_columns, quick_label, remaining_secs, reset_box,
+        truncate_chars, valid_hhmm,
+    };
 
     #[test]
     fn quick_label_format() {
@@ -679,6 +814,83 @@ mod tests {
         assert_eq!(quick_label(30), "30分钟");
         assert_eq!(quick_label(60), "1小时");
         assert_eq!(quick_label(120), "2小时");
+    }
+
+    #[test]
+    fn quick_countdown_formats_hms() {
+        assert_eq!(format_countdown(15 * 60), "00:15:00");
+        assert_eq!(format_countdown(14 * 60 + 59), "00:14:59");
+        assert_eq!(format_countdown(61), "00:01:01");
+        assert_eq!(format_countdown(3661), "01:01:01");
+        assert_eq!(format_countdown(0), "00:00:00");
+        assert_eq!(format_countdown(-5), "00:00:00");
+    }
+
+    #[test]
+    fn quick_countdown_digits_are_fixed_width() {
+        // PL033：Hero 数字走 digits 固定槽——1 与 0 同槽宽，秒跳不改变整串宽度
+        let ctx = egui::Context::default();
+        crate::window::install_fonts(&ctx);
+        ctx.begin_pass(egui::RawInput::default());
+        let painter = egui::Painter::new(
+            ctx,
+            egui::LayerId::background(),
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 100.0)),
+        );
+        let font = crate::widgets::digits::digit_font(crate::theme::font_size("title"));
+        let cell = crate::widgets::digits::cell_width(&painter, &font);
+        let expected = cell * 6.9; // 6 位数字满槽 + 2 个冒号 0.45 槽
+        for sample in ["00:00:00", "01:11:11", "12:34:56", "19:59:59"] {
+            let w = crate::widgets::digits::text_width(&painter, sample, &font);
+            assert!(
+                (w - expected).abs() < 1e-4,
+                "{sample} 宽度应固定为 {expected}，实际 {w}"
+            );
+        }
+    }
+
+    #[test]
+    fn reset_box_is_centered_in_seven_three_columns() {
+        // PL033.10：内容区 7:3 分栏，48×48 图标在右列中心
+        let hero = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(350.0, 90.5));
+        let content_w = hero.width() - 20.0;
+        let (left, right) = hero_columns(hero, 10.0, 7.0, 3.0);
+        assert!((left.width() - content_w * 0.7).abs() < 1e-4);
+        assert!((right.width() - content_w * 0.3).abs() < 1e-4);
+        assert!((left.right() - right.left()).abs() < 1e-4);
+        assert!((right.right() - (hero.right() - 10.0)).abs() < 1e-4);
+        let reset = reset_box(right, 48.0);
+        assert!((reset.center() - right.center()).length() < 1e-4);
+        assert!((reset.width() - 48.0).abs() < 1e-4);
+        assert!((reset.height() - 48.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn quick_remaining_rounds_up_and_clamps() {
+        use chrono::TimeZone;
+        let now = chrono::Local
+            .with_ymd_and_hms(2026, 12, 2, 0, 0, 0)
+            .single()
+            .expect("本地时间无歧义");
+        assert_eq!(
+            remaining_secs(now + chrono::Duration::seconds(900), now),
+            900,
+            "点击瞬间应显示完整时长"
+        );
+        assert_eq!(
+            remaining_secs(now + chrono::Duration::milliseconds(899_001), now),
+            900,
+            "不足一秒按一秒进位"
+        );
+        assert_eq!(
+            remaining_secs(now + chrono::Duration::milliseconds(899_000), now),
+            899
+        );
+        assert_eq!(
+            remaining_secs(now - chrono::Duration::seconds(1), now),
+            0,
+            "过期不得显示负数"
+        );
     }
 
     #[test]

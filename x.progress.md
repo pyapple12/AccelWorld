@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.7.2（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时布局；FIX013.01–38 审计修复收口）
+> 当前版本：0.6.7.3（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；FIX013.01–38 审计修复收口）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 布局已实施（闹钟页对齐倒计时，接线待后续）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：756 项已完成，2 项待后续（PL033.05 接线 / PL033.06 文档与版本；PL033 布局 4/4 已完成）。
+> 当前状态：762 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：功能/修复任务组 `T{NNN}` 递增；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成
@@ -1136,14 +1136,18 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PL032.10 [P1] 天气 UI 错误行退役 —— 删除 `更新失败：{err}`、上次数据提示、截断 hover 与整段错误行；求解器移除 `has_error` / `error_h`，删除错误行固定增量测试；失败只保留 `interface.rs` 日志与旧值。版本 → 0.6.7.1；测试 254 通过（app 110 + bin 1 + core 143）。验证：`pwsh rs/ci.ps1` ALL_GREEN。
 - [x] PL032.11 [P1] 设置页高度跌落 —— 按实测块高与 token 现算：完整 → 撤关于标题（保留 2px 横线）→ 撤字体 → 撤数据来源 → 只剩横线 + 版本 + 尾签；第 0–3 档尾签间隔最小 20，第 4 档按 `settings_degrade_gap_step` 从 20→10；版本/横线/尾签不撤。删关于后横线顶部按物理相位修正：`natural = 标题盒 + 10`，`offset = (frac(natural×ppp) − round(...)) / ppp`，不新增 0.5 token、不改块高。验证：三档 planner 单测 + 960×720/520/480/420 与 560×420 截图；测试 257 通过（app 113 + bin 1 + core 143）。
 
-### PL033: 闹钟页对齐倒计时布局（布局阶段）[plan#PL033]（2026-12-02 立项）
+### PL033: 闹钟页对齐倒计时与一次性快速闹钟 [plan#PL033]（2026-12-02 立项）
 
-> 方案：`z.plan.md` 附录 PL033；把闹钟页改成固定头（hero + 快捷添加）+ 独立滚动列表 + 固定 Footer；hero 本轮只做占位空态，快捷来源/真实数据显示待接线。
-> 本组状态：布局 4/4 完成；接线与文档版本待后续（PL033.05–06）。
+> 方案：`z.plan.md` 附录 PL033；闹钟页固定头（hero + 快捷添加）+ 独立滚动列表 + 固定 Footer；快捷添加改为后端一次性快速倒计时，不生成闹钟卡，不影响下方列表。
+> 本组状态：布局 4/4 + 接线 3/3 全部完成（PL033.01–07）。
 
-- [x] PL033.01 [P1] 页面骨架 —— 闹钟页改为固定头（hero + 快捷行 + 快捷行后 10px）+ 独立 `list_scroll` + 固定 Footer；固定头不随列表滚动；空态占列表矩形；Footer 高度 101.5（字段 + 10 + 按钮 + 20）。
-- [x] PL033.02 [P1] Hero 占位 —— 高度与倒计时 hero 同三行几何；显示“下一个闹钟 / 没有快捷闹钟 / 响铃时间：—”，右上 Bell；不接真实闹钟数据。
-- [x] PL033.03 [P1] 快捷添加行 —— 左侧“快捷添加”，右侧 4 个固定宽度胶囊 `15分钟 / 30分钟 / 1小时 / 2小时`；宽按最宽文案 + 2×`spacing.sm` 现算，高 meta 盒 + 2×`chip_pad_y`，间距 8px；`quick_alarm_minutes` 改 `[15,30,60,120]`；点击仍走 `quick_target` + AddAlarm。
+- [x] PL033.01 [P1] 页面骨架 —— 闹钟页改为固定头（hero + 快捷行 + 快捷行后 10px）+ 独立 `list_scroll` + 固定 Footer；固定头不随列表滚动；空态占列表矩形；Footer 高度由字段、按钮与间距 token 现算。
+- [x] PL033.02 [P1] Hero —— 高度与倒计时 hero 同三行几何；标题“一次性快速闹钟”；空态“没有快捷闹钟 / 响铃时间：—”，右上 Bell；有目标显示“还剩” + `HH:MM:SS`（digits 等宽槽）与本地响铃时间，行盒高固定。
+- [x] PL033.03 [P1] 快捷添加行 —— 左侧“快捷添加”，右侧 4 个固定宽度胶囊 `15分钟 / 30分钟 / 1小时 / 2小时`；宽按最宽文案 + 2×`spacing.sm` 现算，高 meta 盒 + 2×`chip_pad_y`，间距取布局 token；`quick_alarm_minutes` 改 `[15,30,60,120]`；点击发 `StartQuickAlarm`，不再创建闹钟。
 - [x] PL033.04 [P1] 列表与 Footer —— 列表复用 `list_scroll`（渐隐/浮钮/三角），闹钟卡保留开关/时刻/标签·重复/删除；空态仅在高 ≥ `empty::min_height` 时显示空态卡，无 CTA；Footer 错误改标签行右端内联“输入错误！”，删除恒占位错误行。
-- [ ] PL033.05 [P1] 接线（待后续） —— `Alarm` 增加持久化 `source = quick / manual`；旧数据默认 manual；新增 `next_quick_alarm` 纯函数只统计 enabled quick；hero 接真实数据，无 quick 时保留空态；快捷写入 quick、手动写入 manual；删除/开关/触发后刷新。
-- [ ] PL033.06 [P1] 文档与版本（待后续） —— README / AGENTS / w.study / u.UI_GLOSSARY H 区 / u.UI_MAP 闹钟页与尺寸表 / m.milestone / x.progress / z.plan；版本待接线后收口。
+- [x] PL033.05 [P1] 后端快速闹钟 —— `AppInterface` 内存 `quick_alarm_target`；新增 `StartQuickAlarm { duration_secs }` 命令与 `QuickAlarmStarted { target }` / `QuickAlarmTriggered { target }` 事件；复用闹钟调度任务，到点原子清空并只触发一次；不写配置、不进 AlarmManager、不生成卡片。
+- [x] PL033.06 [P1] 前端接线 —— `UiState.quick_alarm_target`；bus 消费 Started/Triggered；Hero 标题“一次性快速闹钟”，有 target 显示“还剩” + `HH:MM:SS`，响铃行显示 target 本地时间；快捷点击改发 `StartQuickAlarm`；到点 bus 复用默认铃声 + 系统通知并恢复空态。
+- [x] PL033.07 [P1] 测试与文档 —— core 覆盖/到点一次/不重复测试；前端剩余时间与格式化纯函数；README / w.study / u.UI_GLOSSARY H 区 / u.UI_MAP / m.milestone / x.progress / z.plan 同步；版本 0.6.7.3；测试 262 通过（app 118 + bin 1 + core 143），clippy `-D warnings` 零警告。
+- [x] PL033.08 [P1] Hero 等宽修订 —— 大号行加“还剩”；`HH:MM:SS` 改走 `digits` 固定槽宽（数字满槽、冒号 0.45 槽），0/1 同槽、秒跳不抖；行盒高仍按原三行几何固定，不按数字字体重算；新增 `quick_countdown_digits_are_fixed_width` 断言不同数字串等宽。
+- [x] PL033.09 [P1] Hero 重置图标 —— Hero 拆左右两列；右侧 48×48 图标盒，`Icon::Refresh` 以 48px 绘制、盒内水平垂直居中；右缘距 Hero 右边 = `hero_pad_x`、垂直居中；默认灰、hover 金；点击发 `CancelQuickAlarm`，core 清空目标并回推 `QuickAlarmCancelled`，不响铃、不通知；空态灰色占位不可点；新增 `reset_box_is_symmetric_and_centered` 与 cancel 测试；测试 262 通过。
+- [x] PL033.10 [P1] Hero 7:3 分栏 —— 内容区按 7:3 分栏（token `alarm_quick_hero_split_left/right`，仅闹钟页 Hero 读取）；48×48 重置图标改为在右列 30% 内水平垂直居中，不再贴右边缘；左列文字仍从 `hero_pad_x` 起；新增 `hero_columns` 纯函数与 `reset_box_is_centered_in_seven_three_columns` 测试；测试 262 通过。

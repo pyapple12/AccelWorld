@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.2</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.3</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -1115,6 +1115,50 @@
       }
 
       /* ===== 闹钟 ===== */
+      .alarm-hero {
+        position: relative;
+        border: 1px solid var(--gold);
+        border-radius: 8px;
+        background: var(--card);
+        padding: 8px 10px;
+        display: flex;
+        align-items: center;
+      }
+      .alarm-hero .hero-main {
+        flex: 0 0 70%;
+        min-width: 0;
+      }
+      .alarm-hero .hero-label {
+        font-size: 10px;
+        color: var(--muted);
+      }
+      .alarm-hero .hero-count {
+        margin-top: 6px;
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+      .alarm-hero .hero-ring {
+        margin-top: 4px;
+        font-size: 10px;
+        color: var(--meta);
+      }
+      .alarm-hero .hero-reset {
+        flex: 0 0 30%;
+        width: 30%;
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--meta);
+        position: relative;
+      }
+      .alarm-hero .hero-reset .ico {
+        width: 48px;
+        height: 48px;
+        font-size: 48px;
+      }
       .quick-label {
         font-size: 10px;
         color: var(--muted);
@@ -1816,8 +1860,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.7.2</span>
-        <span class="badge">V0.6.7.2</span>
+        <span class="badge gold">基线 V0.6.7.3</span>
+        <span class="badge">V0.6.7.3</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -3085,9 +3129,8 @@
           <div>
             <h2>闹钟页</h2>
             <p>
-              抽屉页。快捷添加是有边界的
-              chip；闹钟行按时刻/开关行高计算：开关、24px
-              时刻、标签·重复、删除；添加表单固定在页脚。
+              抽屉页。固定头是一次性快速闹钟 Hero +
+              快捷添加行；快捷胶囊只启动内存倒计时，不新增闹钟卡。列表独立滚动，添加表单固定在页脚。
             </p>
           </div>
         </div>
@@ -3111,15 +3154,34 @@
                       ></span>
                     </div>
                     <div class="drawer-body">
+                      <div class="alarm-hero">
+                        <span class="tag" style="left: 8px; top: -8px"
+                          >H14</span
+                        >
+                        <div class="hero-main">
+                          <div class="hero-label">一次性快速闹钟</div>
+                          <div class="hero-count">还剩 00:15:00</div>
+                          <div class="hero-ring">
+                            响铃时间：2026-12-02 00:45:00
+                          </div>
+                        </div>
+                        <div class="hero-reset">
+                          <span class="tag" style="left: 20px; top: -8px"
+                            >H15</span
+                          >
+                          <svg class="ico"><use href="#i-refresh" /></svg>
+                        </div>
+                      </div>
                       <div class="quick-label">
                         <span class="tag" style="left: 8px; top: -8px">H2</span
                         >快捷添加
                       </div>
                       <div class="quick-row">
                         <span class="tag" style="left: 8px; top: -8px">H3</span>
-                        <span class="quick-chip">10 分钟后</span>
-                        <span class="quick-chip">30 分钟后</span>
-                        <span class="quick-chip">1 小时后</span>
+                        <span class="quick-chip">15分钟</span>
+                        <span class="quick-chip">30分钟</span>
+                        <span class="quick-chip">1小时</span>
+                        <span class="quick-chip">2小时</span>
                       </div>
 
                       <div class="alarm-row">
@@ -3211,7 +3273,8 @@
               </div>
             </div>
             <figcaption>
-              闹钟页。开关位置是主信号，语义绿是辅助；快捷 chip 不是主按钮。
+              闹钟页。Hero
+              空态显示“没有快捷闹钟”，点击快捷胶囊后显示“还剩”倒计时；快捷胶囊不新增闹钟卡，开关位置是主信号。
             </figcaption>
           </figure>
           <aside class="legend-panel">
@@ -3224,8 +3287,8 @@
               </tr>
               <tr>
                 <td class="id">H3</td>
-                <td class="nm">快捷 chip</td>
-                <td class="ds">27.5px；有边界；不是通用 chip 组件</td>
+                <td class="nm">快捷胶囊</td>
+                <td class="ds">四枚固定宽度；点击只启动一次性倒计时</td>
               </tr>
               <tr>
                 <td class="id">H4</td>
@@ -3272,11 +3335,27 @@
                 <td class="nm">添加按钮</td>
                 <td class="ds">宽度 token / 高度计算 ink 实底</td>
               </tr>
+              <tr>
+                <td class="id">H14</td>
+                <td class="nm">一次性快速闹钟</td>
+                <td class="ds">
+                  三行盒高固定；空态占位；激活显示“还剩” + 等宽 HH:MM:SS
+                </td>
+              </tr>
+              <tr>
+                <td class="id">H15</td>
+                <td class="nm">重置图标盒</td>
+                <td class="ds">
+                  右列 30% 内居中；48×48；默认灰 hover 金；点击取消
+                </td>
+              </tr>
             </table>
             <h3>目测检查点</h3>
             <ul class="checklist">
               <li>开关 on 是语义绿，不是品牌金；位置在右才是主信号。</li>
-              <li>快捷 chip 有 1px 边界；不应是裸文本或金底 hover。</li>
+              <li>快捷胶囊有 1px 边界；只启动倒计时，不应新增闹钟卡。</li>
+              <li>倒计时数字等宽（0/1 同槽），盒高不随数字变化。</li>
+              <li>重置图标 48×48，在右列 30% 内水平垂直居中；hover 灰→金。</li>
               <li>关闭的闹钟整行降权，但仍可读、可重新开启。</li>
               <li>删除第一次点击变 Check，第二次才删除。</li>
             </ul>
@@ -3354,7 +3433,7 @@
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I8</span
                         ><span class="slabel">版本</span
-                        ><span class="svalue">0.6.7.2</span>
+                        ><span class="svalue">0.6.7.3</span>
                       </div>
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I9</span
@@ -3454,7 +3533,7 @@
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.7.2</td>
+                <td class="ds">只读；当前 0.6.7.3</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
@@ -4250,9 +4329,9 @@
                 <td>系统通知是 Windows 通知中心那一层</td>
               </tr>
               <tr>
-                <td>按钮（指快捷 chip）</td>
-                <td>快捷 chip</td>
-                <td>快捷添加是 chip 计算高，不是主按钮</td>
+                <td>按钮（指快捷胶囊）</td>
+                <td>快捷胶囊</td>
+                <td>快捷添加是固定宽胶囊，不是主按钮</td>
               </tr>
               <tr>
                 <td>数字版（旧词）</td>
@@ -4342,7 +4421,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.2</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.3</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span

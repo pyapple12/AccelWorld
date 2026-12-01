@@ -35,6 +35,8 @@ pub struct AppInterface {
     world_search: Arc<WorldSearch>,
     /// 世界城市搜索在飞任务（FIX013.26：新搜索/Quit/通道关闭统一 abort）
     search_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// 一次性快速闹钟目标（PL033：仅内存不落盘；None = 未启动）
+    quick_alarm_target: Arc<Mutex<Option<chrono::DateTime<Local>>>>,
 }
 
 impl Default for AppInterface {
@@ -100,6 +102,7 @@ impl AppInterface {
             weather_retry: Arc::new(Mutex::new(WeatherRetryChain::default())),
             world_search,
             search_task: Mutex::new(None),
+            quick_alarm_target: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -273,6 +276,61 @@ impl AppInterface {
     /// 触发检查（测试/调度共用入口；Python check_alarms 转发）
     pub fn check_alarms(&self, now: chrono::DateTime<Local>) -> Vec<Alarm> {
         self.alarms.lock().expect("闹钟锁中毒").check_alarms(now)
+    }
+
+    // ===== 一次性快速闹钟域（PL033：仅内存，不持久化、不进 AlarmManager）=====
+
+    /// 启动/覆盖快速闹钟：目标 = now + duration_secs；非正时长拒绝
+    /// 返回新目标供命令路径回推 Started 事件
+    pub fn start_quick_alarm(
+        &self,
+        duration_secs: i64,
+        now: chrono::DateTime<Local>,
+    ) -> Option<chrono::DateTime<Local>> {
+        if duration_secs <= 0 {
+            tracing::warn!("快速闹钟时长非法，拒绝启动: {duration_secs}s");
+            return None;
+        }
+        let target = now + chrono::Duration::seconds(duration_secs);
+        *self.quick_alarm_target.lock().expect("快速闹钟锁中毒") = Some(target);
+        tracing::info!(
+            "一次性快速闹钟启动: {duration_secs}s → {}",
+            target.format("%Y-%m-%d %H:%M:%S")
+        );
+        Some(target)
+    }
+
+    /// 快速闹钟目标快照（装配/测试用；None = 未启动或已触发）
+    pub fn get_quick_alarm_target(&self) -> Option<chrono::DateTime<Local>> {
+        *self.quick_alarm_target.lock().expect("快速闹钟锁中毒")
+    }
+
+    /// 到点原子取走目标：now >= target 才返回并清空，保证只触发一次
+    /// 调度任务每轮调用；睡眠唤醒后过期目标在下一次检查立即命中
+    pub fn take_due_quick_alarm(
+        &self,
+        now: chrono::DateTime<Local>,
+    ) -> Option<chrono::DateTime<Local>> {
+        let mut slot = self.quick_alarm_target.lock().expect("快速闹钟锁中毒");
+        match *slot {
+            Some(target) if now >= target => {
+                *slot = None;
+                Some(target)
+            }
+            _ => None,
+        }
+    }
+
+    /// 取消快速闹钟（PL033.09）：原子清空目标；返回是否确有目标被清掉
+    /// 清空后调度任务不再命中，因此不会响铃或通知
+    pub fn cancel_quick_alarm(&self) -> bool {
+        let mut slot = self.quick_alarm_target.lock().expect("快速闹钟锁中毒");
+        let had = slot.is_some();
+        *slot = None;
+        if had {
+            tracing::info!("一次性快速闹钟已取消");
+        }
+        had
     }
 
     // ===== 城市域（PL012.10：城市表检索 + 常驻城市持久化）=====
@@ -534,6 +592,16 @@ impl AppInterface {
                     tokio::select! {
                         _ = tokio::time::sleep(Duration::from_millis(check_ms)) => {
                             let now = clock.now();
+                            // PL033：一次性快速闹钟到点先原子取走再回推——
+                            // 取走即清空，后续轮询不会重复触发
+                            if let Some(target) = itf.take_due_quick_alarm(now)
+                                && evt_tx
+                                    .send(BackendEvent::QuickAlarmTriggered { target })
+                                    .await
+                                    .is_err()
+                            {
+                                return;
+                            }
                             let hits = itf.check_alarms(now);
                             for alarm in hits {
                                 // 一次性触发后自动禁用（FIX012.06：幂等直设不回翻——
@@ -569,6 +637,7 @@ impl AppInterface {
 
         // 主循环任务（panic 监控包裹：join Err 记 error 不静默——PL013.12 检验项）
         let cmd_tx_main = cmd_tx.clone();
+        let clock_main = Arc::clone(&clock);
         let main_handle = tokio::spawn(async move {
             // A008 #1：tick 改绝对截止时间（sleep 句柄跨循环复用，倍率变化时 reset 重排）——
             // 原写法每轮循环重建 sleep，命令到达快于 tick 周期时（滑杆拖动每帧一发
@@ -841,6 +910,21 @@ impl AppInterface {
                                     let saved = self.save_config_now();
                                     let _ = evt_tx.send(BackendEvent::ConfigSaved(saved)).await;
                                 }
+                            }
+                            Some(FrontendCommand::StartQuickAlarm { duration_secs }) => {
+                                // PL033：只覆盖内存目标并回推 Started；不落盘、不建闹钟卡
+                                if let Some(target) =
+                                    self.start_quick_alarm(duration_secs, clock_main.now())
+                                {
+                                    let _ = evt_tx
+                                        .send(BackendEvent::QuickAlarmStarted { target })
+                                        .await;
+                                }
+                            }
+                            Some(FrontendCommand::CancelQuickAlarm) => {
+                                // PL033.09：清空内存目标并回推 Cancelled；不响铃、不通知
+                                self.cancel_quick_alarm();
+                                let _ = evt_tx.send(BackendEvent::QuickAlarmCancelled).await;
                             }
                             Some(FrontendCommand::SearchWorldCity(query)) => {
                                 // FIX013.26：新搜索先取消上一条，避免旧结果/旧 evt_tx
@@ -1515,6 +1599,123 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(refire, 0, "同分钟重拨不得重复触发");
+    }
+
+    #[tokio::test]
+    async fn quick_alarm_starts_overwrites_and_triggers_once() {
+        // PL033 验收：启动回推 Started；重复点击覆盖目标；到点只触发一次并清空
+        use chrono::TimeZone;
+        let at = |h: u32, m: u32, s: u32| {
+            let naive = chrono::NaiveDate::from_ymd_opt(2026, 12, 2)
+                .expect("日期合法")
+                .and_hms_opt(h, m, s)
+                .expect("时刻合法");
+            Local.from_local_datetime(&naive).single().expect("无歧义")
+        };
+
+        // 纯方法路径：非正时长拒绝、覆盖、到点原子取走一次
+        let sandbox = SandboxDir::new("quick_target");
+        let itf = Arc::new(iface(&sandbox.path()));
+        let start = at(8, 0, 0);
+        assert!(itf.start_quick_alarm(0, start).is_none(), "非正时长应拒绝");
+        assert_eq!(itf.get_quick_alarm_target(), None);
+        let first = itf.start_quick_alarm(900, start).expect("启动");
+        assert_eq!(first, start + chrono::Duration::seconds(900));
+        let second = itf.start_quick_alarm(60, start).expect("覆盖");
+        assert_eq!(second, start + chrono::Duration::seconds(60));
+        assert_eq!(itf.get_quick_alarm_target(), Some(second));
+        assert!(
+            itf.take_due_quick_alarm(second - chrono::Duration::seconds(1))
+                .is_none(),
+            "未到点不得取走"
+        );
+        assert_eq!(itf.take_due_quick_alarm(second), Some(second));
+        assert_eq!(itf.get_quick_alarm_target(), None, "取走即清空");
+        assert!(
+            itf.take_due_quick_alarm(second + chrono::Duration::seconds(1))
+                .is_none(),
+            "同一目标不得重复触发"
+        );
+        let cancelled = itf.start_quick_alarm(30, start).expect("重新启动后取消");
+        assert!(itf.cancel_quick_alarm(), "有目标时取消应返回 true");
+        assert!(itf.get_quick_alarm_target().is_none(), "取消后目标应清空");
+        assert!(
+            itf.take_due_quick_alarm(cancelled).is_none(),
+            "取消后到点不得触发"
+        );
+        assert!(!itf.cancel_quick_alarm(), "无目标时重复取消返回 false");
+
+        // 调度路径：命令 → Started；拨钟到点 → Triggered 恰一次
+        let itf = Arc::new(iface(&sandbox.path()));
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(start));
+        let clock: Arc<dyn crate::alarm::Clock> =
+            std::sync::Arc::new(VirtualClock(std::sync::Arc::clone(&shared)));
+        let (cmd_tx, mut evt_rx) = AppInterface::spawn_with_clock(Arc::clone(&itf), clock);
+        cmd_tx
+            .send(FrontendCommand::StartQuickAlarm { duration_secs: 900 })
+            .await
+            .expect("发送启动命令");
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut started = None;
+        while std::time::Instant::now() < deadline && started.is_none() {
+            if let Ok(BackendEvent::QuickAlarmStarted { target }) = evt_rx.try_recv() {
+                started = Some(target);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let target = started.expect("应收到 QuickAlarmStarted");
+        assert_eq!(target, start + chrono::Duration::seconds(900));
+
+        cmd_tx
+            .send(FrontendCommand::StartQuickAlarm { duration_secs: 60 })
+            .await
+            .expect("发送覆盖命令");
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut overwritten = None;
+        while std::time::Instant::now() < deadline && overwritten.is_none() {
+            if let Ok(BackendEvent::QuickAlarmStarted { target }) = evt_rx.try_recv() {
+                overwritten = Some(target);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let target = overwritten.expect("覆盖后应再收到 Started");
+        assert_eq!(target, start + chrono::Duration::seconds(60));
+
+        // 未到点：给一个调度周期不应触发
+        *shared.lock().expect("拨钟") = target - chrono::Duration::seconds(1);
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let mut early = 0;
+        while let Ok(evt) = evt_rx.try_recv() {
+            if matches!(evt, BackendEvent::QuickAlarmTriggered { .. }) {
+                early += 1;
+            }
+        }
+        assert_eq!(early, 0, "到点前不得触发");
+
+        // 到点：Triggered 恰一次；再拨后不得重复
+        *shared.lock().expect("拨钟") = target;
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let mut fired = 0;
+        while std::time::Instant::now() < deadline && fired == 0 {
+            while let Ok(evt) = evt_rx.try_recv() {
+                if let BackendEvent::QuickAlarmTriggered { target: got } = evt {
+                    assert_eq!(got, target);
+                    fired += 1;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(fired, 1, "到点应恰触发一次");
+        *shared.lock().expect("拨钟") = target + chrono::Duration::seconds(30);
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let mut refire = 0;
+        while let Ok(evt) = evt_rx.try_recv() {
+            if matches!(evt, BackendEvent::QuickAlarmTriggered { .. }) {
+                refire += 1;
+            }
+        }
+        assert_eq!(refire, 0, "已触发的目标不得重发");
+        assert_eq!(itf.get_quick_alarm_target(), None, "触发后目标清空");
     }
 
     #[tokio::test]

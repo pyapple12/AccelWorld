@@ -56,6 +56,8 @@ pub struct UiState {
     pub armed_delete: Option<(String, std::time::Instant)>,
     /// 闹钟列表快照（AlarmsChanged 全量回推）
     pub alarms: Vec<accel_core::alarm::Alarm>,
+    /// 一次性快速闹钟目标（PL033：QuickAlarmStarted/Triggered 驱动；仅本次运行）
+    pub quick_alarm_target: Option<chrono::DateTime<chrono::Local>>,
     /// 会话偏好（启动时拉取；ThemePref 仅存档——A008 #2 定案仅深色，app 侧零消费）
     pub prefs: UiPreferences,
     /// 设置抽屉开合（.10）
@@ -145,6 +147,7 @@ impl Default for UiState {
             drawer_spring: crate::tools::motion::Spring::new(0.0),
             armed_delete: None,
             alarms: Vec::new(),
+            quick_alarm_target: None,
             prefs: UiPreferences {
                 theme: base.base_str("default_theme").to_string(),
                 last_city: base.base_str("default_city").to_string(),
@@ -211,6 +214,21 @@ impl UiState {
             }
             BackendEvent::AlarmTriggered(alarm) => {
                 tracing::info!("闹钟触发: {}（{}）", alarm.label, alarm.time);
+            }
+            BackendEvent::QuickAlarmStarted { target } => {
+                tracing::info!(
+                    "一次性快速闹钟开始计时: {}",
+                    target.format("%Y-%m-%d %H:%M:%S")
+                );
+                self.quick_alarm_target = Some(target);
+            }
+            BackendEvent::QuickAlarmTriggered { target } => {
+                tracing::info!("一次性快速闹钟到点: {}", target.format("%Y-%m-%d %H:%M:%S"));
+                self.quick_alarm_target = None;
+            }
+            BackendEvent::QuickAlarmCancelled => {
+                tracing::info!("一次性快速闹钟已重置");
+                self.quick_alarm_target = None;
             }
             BackendEvent::AlarmsChanged(list) => self.alarms = list,
             BackendEvent::ConfigSaved(ok) => {
@@ -445,6 +463,18 @@ impl Bus {
                         alarm.sound_value.clone(),
                     ));
                 }
+                // PL033：快速闹钟到点——复用默认铃声与系统通知；事件已由 apply
+                // 清空目标，Hero 随即恢复空态。通知时间用计划目标而非当前时刻。
+                BackendEvent::QuickAlarmTriggered { target } => {
+                    self.side_effect(SideEffect::PlaySound(
+                        accel_core::alarm::default_sound_type(),
+                        accel_core::alarm::default_sound_value(),
+                    ));
+                    self.side_effect(SideEffect::NotifyAlarm(
+                        "一次性快速闹钟".to_string(),
+                        target.format("%H:%M").to_string(),
+                    ));
+                }
                 // FIX010.1 + FIX011.01：ConfigSaved(false) 已收敛为纯 IO 失败信号
                 // （core 侧全部命令的拒绝路径均不回推 false——A011 #1 补齐世界/
                 // 倒计时/几何六配置命令后全局成立）——此处「保存失败」只对真落盘
@@ -647,6 +677,21 @@ mod tests {
             state.next_repaint_interval(),
             std::time::Duration::from_millis(1000)
         );
+    }
+
+    #[test]
+    fn quick_alarm_events_update_target() {
+        // PL033：Started 写入目标，Triggered 清空（Hero 随回推恢复空态）
+        let mut state = UiState::default();
+        assert!(state.quick_alarm_target.is_none());
+        let target = chrono::Local::now() + chrono::Duration::seconds(900);
+        state.apply(BackendEvent::QuickAlarmStarted { target });
+        assert_eq!(state.quick_alarm_target, Some(target));
+        state.apply(BackendEvent::QuickAlarmTriggered { target });
+        assert!(state.quick_alarm_target.is_none());
+        state.apply(BackendEvent::QuickAlarmStarted { target });
+        state.apply(BackendEvent::QuickAlarmCancelled);
+        assert!(state.quick_alarm_target.is_none(), "重置不得留下目标");
     }
 
     #[test]

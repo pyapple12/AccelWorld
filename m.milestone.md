@@ -7,6 +7,15 @@
 
 ---
 
+## 版本 0.6.7.3 的 MileStone（一次性快速闹钟接线，2026-12-02 发布）
+
+1. `AppInterface` 新增内存 `quick_alarm_target`；`StartQuickAlarm { duration_secs }` 命令与 `QuickAlarmStarted { target }` / `QuickAlarmTriggered { target }` 事件；不写配置、不进 `AlarmManager`、不生成闹钟卡 ✅
+2. 复用闹钟调度任务轮询，到点原子取走目标只触发一次；睡眠唤醒后过期目标在下一次检查补触发；重启不恢复 ✅
+3. `UiState.quick_alarm_target` 由事件驱动；bus 收到 Triggered 复用默认铃声与系统通知后清空，Hero 恢复空态 ✅
+4. Hero 标题改“一次性快速闹钟”；有目标显示“还剩” + `HH:MM:SS` 与本地响铃时间；数字走 digits 固定槽宽（0/1 同槽、秒跳不抖），行盒高固定不按数字字体重算 ✅
+5. 快捷胶囊只发 `StartQuickAlarm`，不再 `AddAlarm`；测试 262 通过（app 118 + bin 1 + core 143）✅
+6. Hero 右侧新增重置图标：内容区按 7:3 分栏（`alarm_quick_hero_split_left/right`，仅闹钟页读取），48×48 图标在右列 30% 内水平垂直居中；默认灰、hover 金；点击清空快速闹钟，不响铃不通知 ✅
+
 ## 版本 0.6.7.2 的 MileStone（闹钟页对齐倒计时布局，2026-12-02 发布）
 
 1. 闹钟页改为固定头（Hero + 快捷添加行）、独立 `list_scroll`、固定 Footer 三段式；快捷行后保留 10px 到列表 ✅

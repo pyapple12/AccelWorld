@@ -20,7 +20,7 @@ cargo workspace 双 crate 桌面应用：基于加速倍率的时间膨胀时钟
 - **时间膨胀**：`TimeDilation { rate, day_hours }`，标准一天总秒数 × rate = 加速一天总秒数，整数运算拆分时分秒；`now` 全参数化（无内部时钟，测试可注入）
 - **中华元素**：lunar-rust 农历/干支/生肖/节气 + holidays.json 法定节假日 + 财神方位本地表
 - **天气**：Open-Meteo 免费 API，天气城市跟随世界页 hero（291 城 SQLite/自定义城市坐标），WMO 天气代码映射，TTL 缓存 + 直连/代理并发竞速（设置 → 使用代理服务器：可关代理/指定地址）+ 冷启动缓存首屏 + 打开程序强制刷新 + 每 30 分钟自动刷新 + 失败 5 次快速重试（5/15/30/60/120s）后转 10 分钟长周期；天气页无 ScrollArea，内容超出抽屉内容区即裁掉
-- **闹钟**：多闹钟（上限 max_alarms）、预设/自定义铃声、系统通知、去重键触发 + `Clock` 抽象（VirtualClock 可拨钟测试）
+- **闹钟**：多闹钟（上限 max_alarms）、预设/自定义铃声、系统通知、去重键触发 + `Clock` 抽象（VirtualClock 可拨钟测试）；PL033 一次性快速闹钟：`AppInterface` 内存目标（不落盘、不生成闹钟卡），调度任务到点只触发一次
 - **系统集成**：tray-icon 托盘菜单树、global-hotkey 全局热键、WinRT toast 通知（失败一律降级不崩）
 
 ## 2. 目录结构与模块职责
@@ -105,6 +105,7 @@ pub fn time_info(&self, now: DateTime<Local>) -> TimeInfo {
 - `Alarm` serde 结构与 Python 持久化逐字一致；`normalize()` 梳理脏值（repeat_days 强转/越界剔除/去重，时间 HH:MM 校验）
 - `AlarmManager`：add（上限+去重）/remove/replace/toggle/from_dict_list（截断+过期禁用）；`should_trigger_on` 状态机逐行对齐 Python（一次性顺延/星期命中/过期不触发）
 - `trait Clock`：`RealClock`（chrono::Local）/ `VirtualClock`（可拨）——调度循环经 `spawn_with_clock` 注入，拨钟即测触发
+- PL033 一次性快速闹钟：闹钟页快捷按钮发 `StartQuickAlarm { duration_secs }`，`AppInterface` 仅持有内存 `quick_alarm_target`；调度任务每轮 `alarm_check_ms` 先 `take_due_quick_alarm`（原子取走，保证只触发一次）再检查列表闹钟；`QuickAlarmStarted { target }` 驱动 Hero 倒计时，`QuickAlarmTriggered { target }` 由 app bus 复用默认铃声 + 系统通知并清空；Hero 激活行 = “还剩” + `digits` 固定槽宽 `HH:MM:SS`；不写配置、不进 `AlarmManager`、重启不恢复
 
 ### 3.5 天气服务 — 跟随世界 hero + TTL 缓存 + 直连/系统代理并发竞速 + 30 分钟自动刷新
 
