@@ -32,17 +32,11 @@ impl crate::pages::Page for crate::pages::WeatherPage {
         };
         ui.set_opacity(0.72 + 0.28 * fade);
 
-        let error = state.weather_errors.get(&city).cloned();
         let data = state.weather.get(&city).cloned();
         let city_en = city_english_name(state, &city);
 
         let block_gap = crate::theme::layout_f32("page_box_gap");
         let top_pad = crate::theme::layout_f32("drawer_content_pad_top");
-        let error_h = crate::widgets::text_metrics::height(
-            ui.ctx(),
-            &crate::theme::font_regular(crate::theme::font_size("meta")),
-            InkKind::Cjk,
-        );
         let empty_h = crate::theme::layout_f32("weather_empty_h");
         let hero_h = hero_height(ui);
         let metric_h = metrics_height(ui);
@@ -64,7 +58,6 @@ impl crate::pages::Page for crate::pages::WeatherPage {
             week_title_gap,
             week_row_gap,
             week_gap: block_gap,
-            error_h,
             top_pad,
             gap_max: block_gap,
             gap_min: crate::theme::layout_f32("weather_degrade_gap_min"),
@@ -74,48 +67,17 @@ impl crate::pages::Page for crate::pages::WeatherPage {
         };
         let plan = data
             .as_ref()
-            .map(|_| plan_weather_layout(ui.available_height(), error.is_some(), &layout_metrics));
+            .map(|_| plan_weather_layout(ui.available_height(), &layout_metrics));
         let top_extra = plan.map_or((block_gap - top_pad).max(0.0), |p| {
             (p.gap - top_pad).max(0.0)
         });
         let stack_gap = plan.map_or(block_gap, |p| p.gap);
-        let error_gap = layout_metrics.week_gap;
 
-        // PL032：取消整页滚动。错误行/加载/空态/极端高度溢出不另做处理，
-        // 等真窗走查暴露后再修。
+        // PL032：取消整页滚动，错误行不显示（失败只写日志）；正文由 Pages 统一裁剪。
         // 内容区顶已有 drawer_content_pad_top；补足 plan.gap 后，
         // 第一个块距页头正好 gap
         ui.add_space(top_extra);
         let mut stack = crate::widgets::box_stack::BoxStack::with_gap(ui, stack_gap);
-
-        if let Some(err) = &error {
-            let rect = stack.next_with_gap(ui, error_h, error_gap);
-            let font = crate::theme::font_regular(crate::theme::font_size("meta"));
-            let mut full = format!("更新失败：{err}");
-            if let Some(w) = &data {
-                full.push_str(&format!(" · 显示上次数据 {:.1}°", w.temperature));
-            }
-            let (text, truncated) = crate::widgets::text_fit::fit(ui, &full, &font, rect.width());
-            let text_ink = text_ink::measure(ui, &text, &font, InkKind::Cjk);
-            let painter = ui.painter().with_clip_rect(rect);
-            painter.text(
-                egui::pos2(rect.left(), text_ink.top_for_bottom(rect.bottom())),
-                egui::Align2::LEFT_TOP,
-                text,
-                font,
-                ink.danger,
-            );
-            // PL030：单行截断时 hover 显示完整 reason（自动重试信息前置）
-            if truncated {
-                let _ = ui
-                    .interact(
-                        rect,
-                        ui.scope_id().with("weather_error"),
-                        egui::Sense::hover(),
-                    )
-                    .on_hover_text(full.as_str());
-            }
-        }
 
         let Some(w) = data else {
             let rect = stack.next(ui, empty_h);
@@ -212,7 +174,6 @@ struct WeatherLayoutMetrics {
     week_title_gap: f32,
     week_row_gap: f32,
     week_gap: f32,
-    error_h: f32,
     top_pad: f32,
     gap_max: f32,
     gap_min: f32,
@@ -233,13 +194,10 @@ impl WeatherLayoutMetrics {
             + days.saturating_sub(1) as f32 * self.week_row_gap
     }
 
-    /// 块列表成本：顶层间隔 + Σ(块高 + gap_after)；错误行只加固定高度与固定间隔
-    fn cost(&self, days: usize, gap: f32, show_week: bool, has_error: bool) -> f32 {
+    /// 块列表成本：顶层间隔 + Σ(块高 + gap_after)
+    fn cost(&self, days: usize, gap: f32, show_week: bool) -> f32 {
         let mut total =
             gap.max(self.top_pad) + self.hero_h + gap + self.metrics_h + gap + self.chart_min_h;
-        if has_error {
-            total += self.error_h + self.week_gap;
-        }
         if show_week {
             total += self.week_gap + self.week_h(days);
         }
@@ -257,11 +215,7 @@ struct WeatherLayoutPlan {
 }
 
 /// 高度求解：先减天数，再压三处 gap，最后关闭周块；全部按实测块高现算
-fn plan_weather_layout(
-    viewport_h: f32,
-    has_error: bool,
-    m: &WeatherLayoutMetrics,
-) -> WeatherLayoutPlan {
+fn plan_weather_layout(viewport_h: f32, m: &WeatherLayoutMetrics) -> WeatherLayoutPlan {
     debug_assert!(m.gap_step > 0.0, "weather_degrade_gap_step 必须为正");
     let finish = |days: usize, gap: f32, show_week: bool, cost: f32| WeatherLayoutPlan {
         days,
@@ -270,20 +224,20 @@ fn plan_weather_layout(
         chart_h: (viewport_h - (cost - m.chart_min_h)).max(m.chart_min_h),
     };
     for days in (m.min_days..=m.max_days).rev() {
-        let cost = m.cost(days, m.gap_max, true, has_error);
+        let cost = m.cost(days, m.gap_max, true);
         if cost <= viewport_h {
             return finish(days, m.gap_max, true, cost);
         }
     }
     let mut gap = m.gap_max - m.gap_step;
     while gap >= m.gap_min {
-        let cost = m.cost(m.min_days, gap, true, has_error);
+        let cost = m.cost(m.min_days, gap, true);
         if cost <= viewport_h {
             return finish(m.min_days, gap, true, cost);
         }
         gap -= m.gap_step;
     }
-    let cost = m.cost(m.min_days, m.gap_min, false, has_error);
+    let cost = m.cost(m.min_days, m.gap_min, false);
     if cost <= viewport_h {
         return finish(0, m.gap_min, false, cost);
     }
@@ -815,9 +769,9 @@ fn draw_week(
 }
 
 // ===== src/pages/weather.rs 说明区 =====
-// 输入：UiState.world_hero_city + weather/errors/loading + world_custom_cities
+// 输入：UiState.world_hero_city + weather/loading + world_custom_cities
 // 输出：第一块三列（城市/温度/图标）+ 三列指标 + 24h 折线 + 周范围条
-// 逻辑步骤：hero 城市（last_city 只作回退）→ 错误行（无重试按钮）→ 数据/空态 →
+// 逻辑步骤：hero 城市（last_city 只作回退）→ 数据/空态 →
 //   求解器按可用高现算 days/gap/周块开关/chart_h → 第一块 hero → 第二块指标 →
 //   第三块折线 → 第四块周范围条（3..7 行）；顶部与块间距由求解器给出
 // 设计理由（PL029/PL031/PL032）：天气城市跟随世界页 hero，删除城市下拉/刷新/17 城表/
@@ -827,8 +781,8 @@ fn draw_week(
 //   日期固定 4 数字 + 连字符槽、左对齐；日期后 token 图标盒（边长=行高）；剩余
 //   宽度按 1:8:1 分给左右空隙与横线；温度固定“负号+2 数字+°+/+负号+2 数字+°”槽、右对齐；
 //   PL031 高度不足先减周块天数，再压三处 gap，最后关闭周块；hero 与指标不压缩；
-//   PL032 取消整页 ScrollArea，错误行/加载/空态/极端高度溢出不另做处理
-// 异常处理：无数据分加载/空态；失败保留旧值并显示错误行；<2 个逐小时点跳过
+//   PL032 取消整页 ScrollArea 与 UI 错误行，失败只写日志；正文由 Pages 统一裁剪
+// 异常处理：无数据分加载/空态；失败保留旧值并静默（日志由 interface 记录）；<2 个逐小时点跳过
 // 关联配置：ui.json page_box_gap/drawer_content_pad_top/weather_* /
 //   weather_week_min_days/weather_degrade_gap_min/weather_degrade_gap_step；
 //   消费方：pages::Pages 抽屉
@@ -850,7 +804,6 @@ mod tests {
             week_title_gap: 2.0,
             week_row_gap: 1.0,
             week_gap: 7.0,
-            error_h: 2.0,
             top_pad: 1.0,
             gap_max: 20.0,
             gap_min: 10.0,
@@ -874,14 +827,14 @@ mod tests {
         let m = layout_metrics();
         // 每个天数恰好放下时保持该天数；少 0.1 降一天（3 日转 gap 档）
         for days in (m.min_days..=m.max_days).rev() {
-            let cost = m.cost(days, m.gap_max, true, false);
-            let p = plan_weather_layout(cost, false, &m);
+            let cost = m.cost(days, m.gap_max, true);
+            let p = plan_weather_layout(cost, &m);
             assert_eq!(p.days, days, "恰好放下应保持 {days} 日");
             assert_eq!(p.gap, m.gap_max);
             assert!(p.show_week);
             assert!((p.chart_h - m.chart_min_h).abs() < 1e-3);
             if days > m.min_days {
-                let p = plan_weather_layout(cost - 0.1, false, &m);
+                let p = plan_weather_layout(cost - 0.1, &m);
                 assert_eq!(p.days, days - 1, "少 0.1 应降到 {} 日", days - 1);
             }
         }
@@ -890,44 +843,29 @@ mod tests {
     #[test]
     fn layout_plan_shrinks_gap_then_removes_week() {
         let m = layout_metrics();
-        let at_3_gap_max = m.cost(m.min_days, m.gap_max, true, false);
-        let p = plan_weather_layout(at_3_gap_max - 0.1, false, &m);
+        let at_3_gap_max = m.cost(m.min_days, m.gap_max, true);
+        let p = plan_weather_layout(at_3_gap_max - 0.1, &m);
         assert_eq!(p.days, m.min_days);
         assert!(p.gap < m.gap_max);
         assert!(p.show_week);
 
-        let at_3_gap_min = m.cost(m.min_days, m.gap_min, true, false);
-        let p = plan_weather_layout(at_3_gap_min, false, &m);
+        let at_3_gap_min = m.cost(m.min_days, m.gap_min, true);
+        let p = plan_weather_layout(at_3_gap_min, &m);
         assert_eq!(p.gap, m.gap_min);
         assert!(p.show_week);
 
         // 三日 + gap 下限仍差 0.1 → 周块关闭
-        let p = plan_weather_layout(at_3_gap_min - 0.1, false, &m);
+        let p = plan_weather_layout(at_3_gap_min - 0.1, &m);
         assert_eq!(p.days, 0);
         assert!(!p.show_week);
         assert_eq!(p.gap, m.gap_min);
     }
 
     #[test]
-    fn layout_plan_error_row_is_fixed() {
-        let m = layout_metrics();
-        let delta = m.error_h + m.week_gap;
-        let normal = m.cost(7, m.gap_max, true, false);
-        let with_error = m.cost(7, m.gap_max, true, true);
-        assert!((with_error - normal - delta).abs() < 1e-3);
-
-        let p = plan_weather_layout(with_error, true, &m);
-        assert_eq!(p.days, 7);
-        assert!(p.show_week);
-        let p = plan_weather_layout(with_error - 0.1, true, &m);
-        assert_eq!(p.days, 6);
-    }
-
-    #[test]
     fn layout_plan_below_floor_returns_no_week_min_chart() {
         let m = layout_metrics();
-        let floor = m.cost(m.min_days, m.gap_min, false, false);
-        let p = plan_weather_layout(floor - 0.1, false, &m);
+        let floor = m.cost(m.min_days, m.gap_min, false);
+        let p = plan_weather_layout(floor - 0.1, &m);
         assert_eq!(p.days, 0);
         assert!(!p.show_week);
         assert_eq!(p.gap, m.gap_min);

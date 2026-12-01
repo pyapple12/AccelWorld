@@ -6,6 +6,100 @@ use crate::widgets::text_ink::InkKind;
 use crate::widgets::{field, switch};
 use accel_core::types::FrontendCommand;
 
+/// 设置页跌落所需实测块高与 token（每次布局现测，不写死阈值）
+#[derive(Clone, Copy)]
+struct SettingsLayoutMetrics {
+    top_extra: f32,
+    row_gap: f32,
+    group_gap: f32,
+    rule_h: f32,
+    theme_h: f32,
+    switch_h: f32,
+    field_h: f32,
+    about_title_h: f32,
+    version_h: f32,
+    source_h: f32,
+    font_h: f32,
+    brand_h: f32,
+    bottom_gap: f32,
+    brand_gap_max: f32,
+    brand_gap_min: f32,
+    brand_gap_step: f32,
+}
+
+impl SettingsLayoutMetrics {
+    /// 当前档位成本：顶部 + 块 + 间隔 + 尾签 + 底距
+    fn cost(&self, about_title: bool, source: bool, font: bool, brand_gap: f32) -> f32 {
+        debug_assert!(!font || source, "字体行必须跟数据来源一起出现");
+        let mut total = self.top_extra
+            + self.theme_h
+            + self.group_gap
+            + self.switch_h
+            + self.group_gap
+            + self.switch_h
+            + self.row_gap
+            + self.field_h
+            + self.group_gap;
+        if about_title {
+            total += self.about_title_h + self.row_gap;
+        }
+        total += self.rule_h + self.row_gap + self.version_h;
+        if source {
+            total += self.row_gap + self.source_h;
+        }
+        if font {
+            total += self.row_gap + self.font_h;
+        }
+        total + brand_gap + self.brand_h + self.bottom_gap
+    }
+}
+
+/// 设置页跌落结果：关于标题/数据来源/字体是否显示，尾签前最小间隔
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SettingsLayoutPlan {
+    show_about_title: bool,
+    show_source: bool,
+    show_font: bool,
+    brand_gap: f32,
+}
+
+/// 高度不足时按：关于标题 → 字体 → 数据来源 → 尾签间隔 20→10 逐档跌落
+fn plan_settings_layout(viewport_h: f32, m: &SettingsLayoutMetrics) -> SettingsLayoutPlan {
+    for (about_title, source, font) in [
+        (true, true, true),
+        (false, true, true),
+        (false, true, false),
+        (false, false, false),
+    ] {
+        if m.cost(about_title, source, font, m.brand_gap_max) <= viewport_h {
+            return SettingsLayoutPlan {
+                show_about_title: about_title,
+                show_source: source,
+                show_font: font,
+                brand_gap: m.brand_gap_max,
+            };
+        }
+    }
+    let mut gap = m.brand_gap_max - m.brand_gap_step;
+    while gap >= m.brand_gap_min {
+        if m.cost(false, false, false, gap) <= viewport_h {
+            return SettingsLayoutPlan {
+                show_about_title: false,
+                show_source: false,
+                show_font: false,
+                brand_gap: gap,
+            };
+        }
+        gap -= m.brand_gap_step;
+    }
+    SettingsLayoutPlan {
+        show_about_title: false,
+        show_source: false,
+        show_font: false,
+        brand_gap: m.brand_gap_min,
+    }
+}
+
 /// 设置页正文（页头由 pages::Pages 统一绘制）
 pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     let ink = crate::theme::ink();
@@ -23,17 +117,39 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     let group_gap = crate::theme::layout_f32("page_box_gap");
     let rule_h = crate::theme::layout_f32("settings_rule_h");
     let theme_row_h = body_h.max(meta_h);
-    let about_row_h = body_h.max(meta_h);
+    let source_row_h = body_h.max(meta_h);
+    let font_row_h = body_h.max(meta_h);
     let version_row_h = body_h.max(meta_digit_h);
     let switch_row_h = body_h.max(switch::height());
-    let about_block_h = section_h + row_gap + rule_h;
     let field_h = field::fixed_height(ui);
     let brand_h = meta_h;
-
-    // 页头横线到主题块 20px；内容区顶已有 drawer_content_pad_top
     let top_extra = (group_gap - crate::theme::layout_f32("drawer_content_pad_top")).max(0.0);
+    let layout_metrics = SettingsLayoutMetrics {
+        top_extra,
+        row_gap,
+        group_gap,
+        rule_h,
+        theme_h: theme_row_h,
+        switch_h: switch_row_h,
+        field_h,
+        about_title_h: section_h,
+        version_h: version_row_h,
+        source_h: source_row_h,
+        font_h: font_row_h,
+        brand_h,
+        bottom_gap: group_gap,
+        brand_gap_max: group_gap,
+        brand_gap_min: row_gap,
+        brand_gap_step: crate::theme::layout_f32("settings_degrade_gap_step"),
+    };
+    let plan = plan_settings_layout(ui.available_height(), &layout_metrics);
+    let about_block_h = if plan.show_about_title {
+        section_h + row_gap + rule_h
+    } else {
+        rule_h
+    };
     ui.add_space(top_extra);
-    // PL032：取消整页滚动；普通内容溢出按用户要求不另做处理，尾签越界由 Ui 裁掉
+    // PL032：无滚动；高度不足按关于标题 → 字体 → 数据来源 → 尾签间隔 20→10 跌落
     let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
 
     // 主题块：主题盒 / 子夜星图盒，取高者，盒中线对齐
@@ -106,40 +222,41 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
         });
     }
 
-    // 关于：标题盒 + 10 + 2px 横线；横线到版本 10
+    // 关于：标题盒 + 10 + 2px 横线；无标题时只剩横线
     let rect = stack.next(ui, about_block_h);
-    section_title(ui, rect, "关于", rule_h, &ink);
-    let rows = [
-        (
-            "版本",
-            accel_core::static_config::Static::get()
-                .version()
-                .to_string(),
-            InkKind::Digits,
-        ),
-        ("数据来源", "Open-Meteo".to_string(), InkKind::Cjk),
-        (
+    if plan.show_about_title {
+        section_title(ui, rect, "关于", rule_h, &ink);
+    } else {
+        let offset = collapsed_rule_offset(ui, section_h + row_gap);
+        section_rule(ui, rect, rule_h, offset);
+    }
+    let rect = stack.next(ui, version_row_h);
+    let version = accel_core::static_config::Static::get()
+        .version()
+        .to_string();
+    row_box(ui, rect, "版本", &version, &ink, InkKind::Digits);
+    let mut last_row = rect;
+    if plan.show_source {
+        let rect = stack.next(ui, source_row_h);
+        row_box(ui, rect, "数据来源", "Open-Meteo", &ink, InkKind::Cjk);
+        last_row = rect;
+    }
+    if plan.show_font {
+        let rect = stack.next(ui, font_row_h);
+        row_box(
+            ui,
+            rect,
             "字体",
-            "MiSans / Barlow Medium (OFL)".to_string(),
+            "MiSans / Barlow Medium (OFL)",
+            &ink,
             InkKind::Cjk,
-        ),
-    ];
-    let mut last_row = egui::Rect::NOTHING;
-    for (label, value, kind) in rows {
-        let row_h = if kind == InkKind::Digits {
-            version_row_h
-        } else {
-            about_row_h
-        };
-        let rect = stack.next(ui, row_h);
-        row_box(ui, rect, label, &value, &ink, kind);
+        );
         last_row = rect;
     }
 
-    // 天宫时计块：距抽屉底 20px；与上一行浮动间隔最小 20px；
-    // 空间不足时落到最小间隔；超出抽屉内容底则被 Ui 裁掉，不穿过面板
+    // 天宫时计块：距抽屉底 20px；与上一行浮动间隔按跌落档位（20→10）
     let brand_bottom = ui.max_rect().bottom() - group_gap;
-    let brand_top = (last_row.bottom() + group_gap).max(brand_bottom - brand_h);
+    let brand_top = (last_row.bottom() + plan.brand_gap).max(brand_bottom - brand_h);
     let brand_rect = egui::Rect::from_min_size(
         egui::pos2(last_row.left(), brand_top),
         egui::vec2(last_row.width(), brand_h),
@@ -184,6 +301,29 @@ fn section_title(
     );
     let line = egui::Rect::from_min_size(
         egui::pos2(rect.left(), rect.bottom() - rule_h),
+        egui::vec2(rect.width(), rule_h),
+    );
+    ui.painter().rect_filled(
+        line,
+        egui::epaint::CornerRadius::ZERO,
+        crate::theme::border_color(),
+    );
+}
+
+/// 删除“关于”后横线顶部相位修正：保持与完整档相同的物理相位
+fn collapsed_rule_offset(ui: &egui::Ui, natural: f32) -> f32 {
+    let ppp = ui.ctx().pixels_per_point();
+    if ppp <= 0.0 {
+        return 0.0;
+    }
+    let phase = (natural * ppp).fract();
+    (phase - phase.round()) / ppp
+}
+
+/// 关于横线盒：无标题时只画 2px 通栏横线，顶部按相位修正
+fn section_rule(ui: &egui::Ui, rect: egui::Rect, rule_h: f32, offset: f32) {
+    let line = egui::Rect::from_min_size(
+        egui::pos2(rect.left(), rect.top() + offset),
         egui::vec2(rect.width(), rule_h),
     );
     ui.painter().rect_filled(
@@ -255,14 +395,91 @@ fn switch_row(
     switch::show(&mut child, egui::Id::unique(id), value)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{SettingsLayoutMetrics, plan_settings_layout};
+
+    /// 合成块高（测试夹具；实现不依赖这些数值）
+    fn metrics() -> SettingsLayoutMetrics {
+        SettingsLayoutMetrics {
+            top_extra: 1.0,
+            row_gap: 2.0,
+            group_gap: 4.0,
+            rule_h: 1.0,
+            theme_h: 3.0,
+            switch_h: 4.0,
+            field_h: 5.0,
+            about_title_h: 6.0,
+            version_h: 3.0,
+            source_h: 3.0,
+            font_h: 3.0,
+            brand_h: 2.0,
+            bottom_gap: 4.0,
+            brand_gap_max: 4.0,
+            brand_gap_min: 2.0,
+            brand_gap_step: 1.0,
+        }
+    }
+
+    #[test]
+    fn full_layout_fits_first() {
+        let m = metrics();
+        let p = plan_settings_layout(m.cost(true, true, true, m.brand_gap_max), &m);
+        assert!(p.show_about_title);
+        assert!(p.show_source);
+        assert!(p.show_font);
+        assert_eq!(p.brand_gap, m.brand_gap_max);
+    }
+
+    #[test]
+    fn drops_about_title_then_font_then_source() {
+        let m = metrics();
+        let no_title = m.cost(false, true, true, m.brand_gap_max);
+        let p = plan_settings_layout(no_title, &m);
+        assert!(!p.show_about_title);
+        assert!(p.show_source);
+        assert!(p.show_font);
+
+        let no_font = m.cost(false, true, false, m.brand_gap_max);
+        let p = plan_settings_layout(no_font, &m);
+        assert!(!p.show_about_title);
+        assert!(!p.show_font);
+        assert!(p.show_source);
+
+        let no_source = m.cost(false, false, false, m.brand_gap_max);
+        let p = plan_settings_layout(no_source, &m);
+        assert!(!p.show_about_title);
+        assert!(!p.show_font);
+        assert!(!p.show_source);
+        assert_eq!(p.brand_gap, m.brand_gap_max);
+    }
+
+    #[test]
+    fn final_brand_gap_descends_to_min() {
+        let m = metrics();
+        let at_20 = m.cost(false, false, false, m.brand_gap_max);
+        let p = plan_settings_layout(at_20 - 0.1, &m);
+        assert_eq!(p.brand_gap, m.brand_gap_max - m.brand_gap_step);
+
+        let at_min = m.cost(false, false, false, m.brand_gap_min);
+        let p = plan_settings_layout(at_min, &m);
+        assert_eq!(p.brand_gap, m.brand_gap_min);
+
+        let below = plan_settings_layout(at_min - 0.1, &m);
+        assert_eq!(below.brand_gap, m.brand_gap_min);
+        assert!(!below.show_source);
+        assert!(!below.show_font);
+    }
+}
+
 // ===== src/pages/settings.rs 说明区 =====
 // 输入：UiState（reduce_motion / weather 代理偏好）；输出：UI 偏好与 SetWeatherProxy 命令
 // 逻辑步骤：页头横线 20 → 主题块 → 20 → 减少动效块 → 20 → 代理开关行 → 10 →
 //   代理字段（label 5 输入）→ 20 → 关于标题 10 + 2px 横线 → 10 → 版本/数据来源/字体
-//   → 浮动间隔（最小 20）→ 天宫时计块（右对齐，距抽屉底 20）
+//   → 浮动间隔（最小 20；最后一档 20→10）→ 天宫时计块（右对齐，距抽屉底 20）
 // 设计理由（PL017/PL032）：设置页与其余抽屉页同构；PL032 按块盒子化——每行取最高盒、
 //   盒中线对齐；组内 10、组间 20；关于保留 20/600 + 2px 横线；数据来源去掉图标与括号；
 //   字体值英文用半角 (OFL)，避免全角 ） 的 8px 右侧留白；代理字段随开关置灰；
-//   开关行整行不可点；天气/设置取消滚动，普通内容溢出不另处理；尾签超出抽屉底裁掉
+//   开关行整行不可点；高度不足按关于标题 → 字体 → 数据来源 → 尾签间隔 20→10 跌落
 // 异常处理：无 panic 面；版本经 Static 单源；正文越界由 Pages 统一裁剪
 // 关联依赖：theme/widgets(switch/field)；消费方：pages::Pages::ui

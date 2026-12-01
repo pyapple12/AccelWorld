@@ -31,7 +31,7 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 - **视觉走查门**：UI 观感改动经 `ACCELWORLD_UI_SHOT` 截图探针（真窗逐页 PNG）自检再进用户桌面走查——功能探针抓不住纯视觉缺陷（UIR 前的玻璃时代为 render_probe 离屏断言，管线已废）
 - **布局定位染色规则**：同一布局连续几轮调整仍对不上时，停止盲调；先临时给对应排版盒染色 + 描边（蓝=块、黄=文字盒、红=图标盒/关键盒），真窗或截图确认盒边界与中线，定位后再删除临时色，不得把染色留在正式构建
 - **平台集成降级纪律**：托盘 / 全局热键 / 通知等系统能力构造失败一律降级日志不崩（行为无损），非 Windows 平台编译期桩化
-- **天气网络策略**：用户设置优先（设置 → 使用代理服务器：代理开关 + 地址；关=仅直连，开+空=系统探测，开+地址=指定代理）；允许代理时直连与代理**并发竞速**，先成功者胜出、落败侧取消；每次拉取前重读策略，开关/改地址无需重启；两通道都网络失败由 `interface` 按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 `weather_fail_retry_delay_s`（默认 600s）长周期；主动刷新/切城开启新链，旧链作废。冷启动先读磁盘缓存上屏，首帧后才发起网络强制首拉（不得阻塞启动）。相关 token 全在 `base.json`（`weather_timeout_s` / `weather_connect_timeout_s` / `weather_retries` / `weather_retry_ladder_s` / `weather_fail_retry_delay_s` / `weather_auto_refresh_s` / `default_weather_use_proxy` / `default_weather_proxy`），不得在代码写死
+- **天气网络策略**：用户设置优先（设置 → 使用代理服务器：代理开关 + 地址；关=仅直连，开+空=系统探测，开+地址=指定代理）；允许代理时直连与代理**并发竞速**，先成功者胜出、落败侧取消；每次拉取前重读策略，开关/改地址无需重启；两通道都网络失败由 `interface` 按 `weather_retry_ladder_s`（5/15/30/60/120s）快速重试五次，耗尽回落 `weather_fail_retry_delay_s`（默认 600s）长周期；主动刷新/切城开启新链，旧链作废。失败只写日志、保留旧值，天气页不显示 UI 错误行。冷启动先读磁盘缓存上屏，首帧后才发起网络强制首拉（不得阻塞启动）。相关 token 全在 `base.json`（`weather_timeout_s` / `weather_connect_timeout_s` / `weather_retries` / `weather_retry_ladder_s` / `weather_fail_retry_delay_s` / `weather_auto_refresh_s` / `default_weather_use_proxy` / `default_weather_proxy`），不得在代码写死；设置页高度不足按关于标题→字体→数据来源→尾签间隔 20→10 逐档跌落，不滚动，删关于后横线顶部按物理相位修正
 - **世界时钟**：单 hero（城市名 + 大号 24h + 日期周几 + 时区偏移）+ 下方滚动列表；hero 城市不在列表重复，hero 不能直接删，先 pin 新城市；291 城 SQLite 主表（预置 world_cache.sqlite）中文/英文/拼音/首字母索引（12 中国 + 279 境外）；国内表外城市走 Open-Meteo geocoding（英文名用拼音），境外只用本地城市表；城市主表、搜索结果与自定义城市均落 exe 同目录 `world_cache.sqlite`；`SetBaseTimezone`/`last_timezone`/`default_timezone` 已退役，不再新增“基准”状态
 - **天气城市**：无独立城市下拉/刷新——天气城市 = 世界页 hero；`default_city`（上海）只作无 hero 时兜底，启动读到 hero 后立即替换并强制拉取；运行期 hero 变更即切城拉取；程序打开期间每 `weather_auto_refresh_s`（1800s）自动刷新。旧 17 城天气坐标表与 `SetWeatherCity` 已退役，天气坐标从 SQLite `city` 表/自定义城市条目解析
 - **视觉设计不得向测试环境妥协**：offscreen / 无头探针仅作功能与结构参考；视觉与材质的最终实测以用户桌面走查为准
@@ -149,6 +149,7 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 - **type 全集**（conventional 风格）：`feat` 新功能 / `fix` 修复 / `refactor` 重构（行为不变）/ `perf` 性能 / `docs` 文档 / `test` 测试 / `style` 格式 / `build` 构建依赖 / `ci` CI / `chore` 杂项 / `revert` 回滚
 - **正文**（改动大时可选）：`- ` 列表，按主题分组、分组下子条目缩进，每个功能块一行自然中文描述，每行 ≤ 100 字符
 - **正文范围**：只写代码与行为变化；文档同步（README / AGENTS / w.study / UI 文档等）不单独列条，文档随版本提交
+- **正文禁列文档与版本**：不要把文档变化和版本号 bump 本身写进 commit 正文；标题中的版本号按规范保留，正文只写代码与行为变化
 - **禁止项**：内部编号（A0.1/B1.5/FIX1.1/PL015.01 等任务编号）、验证/回归数字（如"全量回归 44 项通过"）、英文混排描述
 - **提交范围**：一个版本的所有连带改动一次提交（源码 + 配置 + 文档同步）
 - **流程**：由 AI 根据 `git status`/`git diff` 核对清单并草拟 commit 内容（git add 清单 + message）→ 用户审阅后自行执行 `git add`/`git commit`/`git push`（AI 不执行 git 写操作）

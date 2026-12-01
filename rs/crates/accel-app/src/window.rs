@@ -1521,7 +1521,7 @@ mod tests {
     #[test]
     fn window_title_reads_version() {
         // FIX013.30：标题版本单一来源，不再固定写死
-        assert_eq!(window_title("0.6.7.0"), "天宫时计 · V0.6.7.0");
+        assert_eq!(window_title("0.6.7.1"), "天宫时计 · V0.6.7.1");
     }
 
     #[test]

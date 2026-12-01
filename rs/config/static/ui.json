@@ -267,6 +267,7 @@
     "switch_knob_pad": 3,
     "switch_track_border": 1,
     "settings_rule_h": 2,
+    "settings_degrade_gap_step": 1,
     "footer_bottom": 20,
     "footer_gap": 10,
     "empty_card_pad": 10,

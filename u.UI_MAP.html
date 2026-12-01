@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.0</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.1</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -937,18 +937,6 @@
         white-space: nowrap;
       }
       /* ===== 天气 ===== */
-      .wx-error {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 9.5px;
-        color: var(--danger);
-        position: relative;
-        flex-wrap: wrap;
-      }
-      .wx-error .old {
-        color: var(--meta);
-      }
       .wx-hero {
         display: grid;
         grid-template-columns: 1fr 1fr 1fr;
@@ -1828,8 +1816,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.7.0</span>
-        <span class="badge">V0.6.7.0</span>
+        <span class="badge gold">基线 V0.6.7.1</span>
+        <span class="badge">V0.6.7.1</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -2693,8 +2681,9 @@
             <p>
               抽屉页。无
               ScrollArea、整页不滚动；正文超出抽屉内容区即裁掉；没有固定页脚，也没有城市下拉/刷新按钮。
-              天气城市跟随世界页 hero；下面是错误、三列首块、三列指标、 24
-              小时折线（3 小时温度标注）、周范围条（3–7 日按高度跌落）。
+              天气城市跟随世界页 hero；下面是三列首块、三列指标、 24 小时折线（3
+              小时温度标注）、周范围条（3–7 日按高度跌落）。失败不显示 UI
+              错误行，只写日志并保留旧值。
             </p>
           </div>
         </div>
@@ -2718,12 +2707,6 @@
                       ></span>
                     </div>
                     <div class="drawer-body">
-                      <div class="wx-error">
-                        <span class="tag" style="left: 8px; top: -8px">G9</span>
-                        更新失败：稍后自动重试；网络超时
-                        <span class="old">· 显示上次数据 18.2°</span>
-                      </div>
-
                       <div class="wx-hero">
                         <span class="tag" style="left: 8px; top: -8px">G3</span>
                         <div class="wx-col1">
@@ -3014,11 +2997,6 @@
                 <td class="id">G8</td>
                 <td class="nm">天气图标</td>
                 <td class="ds">36px 图标盒；墨迹中心对齐盒中心；右列</td>
-              </tr>
-              <tr>
-                <td class="id">G9</td>
-                <td class="nm">错误行</td>
-                <td class="ds">danger meta；无重试按钮</td>
               </tr>
               <tr>
                 <td class="id">G11</td>
@@ -3376,7 +3354,7 @@
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I8</span
                         ><span class="slabel">版本</span
-                        ><span class="svalue">0.6.7.0</span>
+                        ><span class="svalue">0.6.7.1</span>
                       </div>
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I9</span
@@ -3427,7 +3405,8 @@
             <figcaption>
               设置页。无分组标题/说明/横线；主题单行、两个开关、代理字段、关于标题
               + 2px 横线 + 三行；行高取最高盒、盒中线对齐；组内 10、组间 20；
-              开关行只有开关本体可点；正文超出抽屉内容区即裁掉。
+              开关行只有开关本体可点；高度不足撤关于标题→字体→数据来源，最后只剩
+              横线+版本+尾签；正文超出抽屉内容区即裁掉。
             </figcaption>
           </figure>
           <aside class="legend-panel">
@@ -3475,7 +3454,7 @@
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.7.0</td>
+                <td class="ds">只读；当前 0.6.7.1</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
@@ -3508,6 +3487,14 @@
                 <td class="id">I14</td>
                 <td class="nm">开关语义</td>
                 <td class="ds">整行不可点；代理关闭时字段置灰、地址保留</td>
+              </tr>
+              <tr>
+                <td class="id">I15</td>
+                <td class="nm">设置页高度跌落</td>
+                <td class="ds">
+                  关于标题 → 字体 → 数据来源 → 尾签间隔
+                  20→10；删关于后横线顶部相位修正
+                </td>
               </tr>
             </table>
             <h3>目测检查点</h3>
@@ -4355,7 +4342,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.0</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.1</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span
