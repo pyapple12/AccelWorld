@@ -1470,12 +1470,12 @@ mod tests {
     async fn race_takes_fast_direct_over_slow_proxy() {
         // PL030：代理慢（300ms）、直连快 → 直连先成功即采用，不等代理
         let direct = MockServer::start();
-        let proxy = MockServer::start();
-        direct.mock(|when, then| {
+        let direct_mock = direct.mock(|when, then| {
             when.method(Method::GET).path("/v1/forecast");
             then.status(200).json_body(body_with_temp(22.0));
         });
-        let proxy_mock = proxy.mock(|when, then| {
+        let proxy = MockServer::start();
+        let _proxy_mock = proxy.mock(|when, then| {
             when.method(Method::GET).path("/v1/forecast");
             then.status(200)
                 .delay(Duration::from_millis(300))
@@ -1487,7 +1487,8 @@ mod tests {
             .await
             .expect("直连应先成功");
         assert_eq!(data.temperature, 22.0, "先返回的直连侧应胜出");
-        assert!(proxy_mock.calls() >= 1, "代理侧应被请求");
+        // 落败的代理侧可能尚未发出即被取消，属竞速预期；只断言胜出侧确被请求
+        assert!(direct_mock.calls() >= 1, "直连侧应被请求");
     }
 
     #[tokio::test]

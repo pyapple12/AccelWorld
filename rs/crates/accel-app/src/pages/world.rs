@@ -3,61 +3,11 @@
 
 use accel_core::types::FrontendCommand;
 use accel_core::world_search::{self, WorldCityEntry};
-use chrono::{DateTime, Datelike, Offset, Timelike, Utc};
+use chrono::{DateTime, Utc};
 
 use crate::bus::UiState;
 use crate::widgets::text_ink::{self, InkKind};
 use crate::widgets::{box_stack, digits, field, icons, list_scroll, motion, primary_button};
-
-/// 时区走时（纯函数）：UTC 时刻 → IANA 时区本地 "HH:MM:SS" + 是否昼（6-18 时）
-pub fn now_in_tz(utc: DateTime<Utc>, tz: &str) -> Option<(String, bool)> {
-    let tz_parsed: chrono_tz::Tz = tz.parse().ok()?;
-    let local = utc.with_timezone(&tz_parsed);
-    let hour = local.hour();
-    Some((
-        format!(
-            "{:02}:{:02}:{:02}",
-            local.hour(),
-            local.minute(),
-            local.second()
-        ),
-        (6..18).contains(&hour),
-    ))
-}
-
-/// 周几中文（日期 hero 用）
-fn weekday_cn(weekday: chrono::Weekday) -> &'static str {
-    match weekday {
-        chrono::Weekday::Mon => "周一",
-        chrono::Weekday::Tue => "周二",
-        chrono::Weekday::Wed => "周三",
-        chrono::Weekday::Thu => "周四",
-        chrono::Weekday::Fri => "周五",
-        chrono::Weekday::Sat => "周六",
-        chrono::Weekday::Sun => "周日",
-    }
-}
-
-/// 时区偏移值：+8 / -7 / +5:30（卡片第二行不显示“时区”二字）
-fn tz_offset_value(utc: DateTime<Utc>, tz: &str) -> Option<String> {
-    let tz_parsed: chrono_tz::Tz = tz.parse().ok()?;
-    let local = utc.with_timezone(&tz_parsed);
-    let seconds = local.offset().fix().local_minus_utc();
-    let sign = if seconds < 0 { "-" } else { "+" };
-    let abs = seconds.abs();
-    let hours = abs / 3600;
-    let minutes = (abs % 3600) / 60;
-    if minutes == 0 {
-        Some(format!("{sign}{hours}"))
-    } else {
-        Some(format!("{sign}{hours}:{minutes:02}"))
-    }
-}
-
-/// 时区偏移文案（hero 用）：+8 时区 / -7 时区 / +5:30 时区
-fn tz_offset_label(utc: DateTime<Utc>, tz: &str) -> Option<String> {
-    tz_offset_value(utc, tz).map(|v| format!("{v} 时区"))
-}
 
 /// 人口文案：300000 → 30 万（四舍五入到万；标签前不再带“人口”二字）
 fn population_label(population: i64) -> String {
@@ -68,18 +18,12 @@ fn population_label(population: i64) -> String {
     format!("{wan} 万")
 }
 
-/// 城市当地日期相对本机本地日期：昨天 / 今天 / 明天
-fn day_label(utc: DateTime<Utc>, tz: &str) -> &'static str {
-    let Ok(tz_parsed) = tz.parse::<chrono_tz::Tz>() else {
-        return "今天";
-    };
-    let city_date = utc.with_timezone(&tz_parsed).date_naive();
-    let local_date = utc.with_timezone(&chrono::Local).date_naive();
-    match (city_date - local_date).num_days() {
-        -1 => "昨天",
-        0 => "今天",
-        1 => "明天",
-        _ => "今天",
+/// 相对日期文案（昨天/今天/明天）
+fn day_rel_label(rel: world_search::DayRel) -> &'static str {
+    match rel {
+        world_search::DayRel::Yesterday => "昨天",
+        world_search::DayRel::Today => "今天",
+        world_search::DayRel::Tomorrow => "明天",
     }
 }
 
@@ -97,7 +41,7 @@ impl crate::pages::Page for crate::pages::WorldPage {
         state.armed_delete_tick();
         let utc_now = Utc::now();
         let pins = state.world_pins_view().to_vec();
-        let hero_name = resolve_hero(&pins, &state.world_hero_city);
+        let hero_name = state.world_hero_city.clone();
         let hero = entry_for(state, &hero_name);
         let hero_h = hero.as_ref().map(|_| hero_height(ui)).unwrap_or(0.0);
 
@@ -185,15 +129,6 @@ impl crate::pages::Page for crate::pages::WorldPage {
     }
 }
 
-/// hero 城市：配置值仍在 pins 中则用；否则第一项；空列表返回空串
-fn resolve_hero(pins: &[String], configured: &str) -> String {
-    if pins.iter().any(|p| p == configured) {
-        configured.to_string()
-    } else {
-        pins.first().cloned().unwrap_or_default()
-    }
-}
-
 /// 城市名 → 条目（291 城 SQLite 主表优先，其次自定义城市快照）
 fn entry_for(state: &UiState, name: &str) -> Option<WorldCityEntry> {
     world_search::builtin_entry(name).or_else(|| state.world_custom_cities.get(name).cloned())
@@ -238,8 +173,8 @@ fn draw_hero(
         let pulse_base = crate::theme::layout_f64("list_pulse_base");
         let pulse_span = crate::theme::layout_f64("list_pulse_span");
         ui.set_opacity(pulse_base + pulse_span * pulse);
-        let walk = now_in_tz(utc_now, &entry.tz)
-            .map(|(t, _)| t)
+        let walk = world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
+            .map(|c| c.hms)
             .unwrap_or_else(|| "--:--:--".to_string());
         let walk_w = digits::text_width(ui.painter(), &walk, &time_font);
         let name_h = crate::widgets::text_metrics::height(ui.ctx(), &name_font, InkKind::Cjk);
@@ -301,12 +236,13 @@ fn draw_hero(
             .on_hover_text(&entry.name);
         }
 
-        let Ok(tz) = entry.tz.parse::<chrono_tz::Tz>() else {
+        let Some(ct) =
+            world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
+        else {
             return;
         };
-        let date = utc_now.with_timezone(&tz);
-        let date_text = format!("{} {}", date.format("%Y-%m-%d"), weekday_cn(date.weekday()));
-        let tz_text = tz_offset_label(utc_now, &entry.tz).unwrap_or_else(|| "-- 时区".to_string());
+        let date_text = format!("{} {}", ct.date, ct.weekday);
+        let tz_text = format!("{} 时区", ct.offset);
         let meta_h = crate::widgets::text_metrics::height(ui.ctx(), &meta_font, InkKind::Cjk);
         let line2_bottom = line1_bottom + line_gap + meta_h;
         let tz_w = ui
@@ -429,8 +365,8 @@ fn draw_city_row(
         egui::Id::unique(("world_row", name)),
         egui::Sense::hover(),
     );
-    let walk = now_in_tz(utc_now, &entry.tz)
-        .map(|(t, _)| t)
+    let walk = world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
+        .map(|c| c.hms)
         .unwrap_or_else(|| "--:--:--".to_string());
     let hover_t = motion::hover_t(
         ui.ctx(),
@@ -515,7 +451,9 @@ fn draw_city_row(
     );
 
     // 第二行左端：昨天/今天/明天，垂直居中第二行
-    let day_text = day_label(utc_now, &entry.tz);
+    let day_text = world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
+        .map(|c| day_rel_label(c.day_rel))
+        .unwrap_or("今天");
     let day_w = galley_width(ui, day_text, &m.day_font);
     let day_box = egui::Rect::from_min_size(
         egui::pos2(rect.left() + m.pad_x, row2_center - m.day_h / 2.0),
@@ -532,7 +470,10 @@ fn draw_city_row(
 
     // 第二行中间：时间 + 偏移作为一组，水平中线对卡片中线，组内双轴居中
     let walk_w = digits::text_width(ui.painter(), &walk, &m.walk_font);
-    let offset_text = tz_offset_value(utc_now, &entry.tz).unwrap_or_else(|| "--".to_string());
+    let offset_text =
+        world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
+            .map(|c| c.offset)
+            .unwrap_or_else(|| "--".to_string());
     let offset_w = galley_width(ui, &offset_text, &m.day_font);
     let offset_gap = m.text_gap;
     let time_offset_w = walk_w + offset_gap + offset_w;
@@ -805,7 +746,7 @@ fn draw_search_results(
     let width = footer_rect.width().max(min_w);
     let inner_w = width;
     let y = anchor_top - gap - menu_h;
-    let mut picked: Option<(String, bool)> = None;
+    let mut picked: Option<WorldCityEntry> = None;
     let mut close = false;
     egui::Area::new(egui::Id::unique("world_search_results"))
         .order(egui::Order::Foreground)
@@ -873,16 +814,26 @@ fn draw_search_results(
                             ink.strong,
                         );
                         // 第一行右端：当地时间，字号与中文城市名一致
-                        let time_text = now_in_tz(now, &entry.tz)
-                            .map(|(t, _)| t)
-                            .unwrap_or_else(|| "--:--:--".to_string());
+                        let time_text = world_search::city_time(
+                            &entry.tz,
+                            now,
+                            chrono::Local::now().date_naive(),
+                        )
+                        .map(|c| c.hms)
+                        .unwrap_or_else(|| "--:--:--".to_string());
                         let time_w = digits::text_width(ui.painter(), &time_text, &time_font);
                         let time_box = egui::Rect::from_min_size(
                             egui::pos2(title_box.right() - time_w, title_box.bottom() - time_h),
                             egui::vec2(time_w, time_h),
                         );
                         // 时间左侧 5px：昨天/今天/明天（meta 12）
-                        let day_text = day_label(now, &entry.tz);
+                        let day_text = world_search::city_time(
+                            &entry.tz,
+                            now,
+                            chrono::Local::now().date_naive(),
+                        )
+                        .map(|c| day_rel_label(c.day_rel))
+                        .unwrap_or("今天");
                         let day_w = galley_width(ui, day_text, &sub_font);
                         let day_gap = crate::theme::layout_f32("search_popup_day_gap");
                         let day_box = egui::Rect::from_min_size(
@@ -935,7 +886,13 @@ fn draw_search_results(
                                 &entry.country_code,
                                 &entry.tz,
                             );
-                            let offset = tz_offset_value(now, &entry.tz).unwrap_or_default();
+                            let offset = world_search::city_time(
+                                &entry.tz,
+                                now,
+                                chrono::Local::now().date_naive(),
+                            )
+                            .map(|c| c.offset)
+                            .unwrap_or_default();
                             let population = population_label(entry.population);
                             let mut parts: Vec<String> = Vec::new();
                             if !continent.is_empty() {
@@ -1036,10 +993,7 @@ fn draw_search_results(
                                 ui.add_space(item_gap);
                             }
                             if draw_item(ui, entry) {
-                                picked = Some((
-                                    entry.name.clone(),
-                                    world_search::builtin_entry(&entry.name).is_some(),
-                                ));
+                                picked = Some(entry.clone());
                             }
                         }
                     } else {
@@ -1072,10 +1026,7 @@ fn draw_search_results(
                                         ui.add_space(item_gap);
                                     }
                                     if draw_item(ui, entry) {
-                                        picked = Some((
-                                            entry.name.clone(),
-                                            world_search::builtin_entry(&entry.name).is_some(),
-                                        ));
+                                        picked = Some(entry.clone());
                                     }
                                 }
                             });
@@ -1087,17 +1038,8 @@ fn draw_search_results(
         state.world_search_error = None;
         state.world_searching = false;
     }
-    if let Some((name, built_in)) = picked {
-        if built_in {
-            bus.send(FrontendCommand::AddWorldCity(name));
-        } else if let Some(entry) = state
-            .world_search_results
-            .iter()
-            .find(|e| e.name == name)
-            .cloned()
-        {
-            bus.send(FrontendCommand::AddWorldCityEntry(entry));
-        }
+    if let Some(entry) = picked {
+        bus.send(FrontendCommand::AddWorldCityEntry(entry));
         state.world_search_results.clear();
         state.world_search_error = None;
         state.world_searching = false;
@@ -1108,7 +1050,7 @@ fn draw_search_results(
 
 // ===== src/pages/world.rs 说明区 =====
 // 输入：world_pins + world_hero_city + world_custom_cities + 搜索候选
-// 输出：固定 hero / 可滚动城市行 / 底部搜索 / SetWorldHero/AddWorldCity(Entry)/RemoveWorldCity
+// 输出：固定 hero / 可滚动城市行 / 底部搜索 / SetWorldHero/AddWorldCityEntry/RemoveWorldCity
 // 逻辑步骤：页脚固定高 → hero 固定头 → 其余城市进 list_scroll 视口 →
 //   底部搜索字段/按钮 → 候选弹层点选添加
 // 设计理由（PL028）：布局照抄倒计时；滚动套件共用 widgets::list_scroll；
@@ -1137,9 +1079,10 @@ mod tests {
         for name in &pins {
             let tz = accel_core::world_search::tz_of(name)
                 .unwrap_or_else(|| panic!("默认常驻应为表内城市: {name}"));
-            let (text, _) = now_in_tz(chrono::Utc::now(), tz)
-                .unwrap_or_else(|| panic!("走时应可解析: {name} → {tz}"));
-            assert_eq!(text.len(), 8, "走时应为 HH:MM:SS: {name} → {text}");
+            let ct =
+                world_search::city_time(tz, chrono::Utc::now(), chrono::Local::now().date_naive())
+                    .unwrap_or_else(|| panic!("走时应可解析: {name} → {tz}"));
+            assert_eq!(ct.hms.len(), 8, "走时应为 HH:MM:SS: {name} → {}", ct.hms);
         }
     }
 
@@ -1156,14 +1099,16 @@ mod tests {
     #[test]
     fn hero_labels_use_local_offset_and_weekday() {
         let utc = chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 11, 21, 12, 0, 0).unwrap();
-        assert_eq!(
-            tz_offset_label(utc, "Asia/Shanghai").as_deref(),
-            Some("+8 时区")
-        );
-        assert_eq!(
-            tz_offset_label(utc, "America/Los_Angeles").as_deref(),
-            Some("-8 时区")
-        );
-        assert_eq!(weekday_cn(chrono::Weekday::Sat), "周六");
+        let shanghai =
+            world_search::city_time("Asia/Shanghai", utc, chrono::Local::now().date_naive())
+                .expect("上海时区可解析");
+        assert_eq!(format!("{} 时区", shanghai.offset), "+8 时区");
+        let la = world_search::city_time(
+            "America/Los_Angeles",
+            utc,
+            chrono::Local::now().date_naive(),
+        )
+        .expect("洛杉矶时区可解析");
+        assert_eq!(format!("{} 时区", la.offset), "-8 时区");
     }
 }

@@ -183,20 +183,22 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
                 rect,
                 "使用代理服务器",
                 "settings_weather_use_proxy",
-                state.prefs.weather_use_proxy,
+                state.proxy_draft.enabled,
                 &ink,
             )
         })
         .inner;
     if toggled {
-        state.prefs.weather_use_proxy = !state.prefs.weather_use_proxy;
+        state.proxy_draft.enabled = !state.proxy_draft.enabled;
+        state.proxy_draft.dirty = true;
+        state.proxy_save_pending = true;
         bus.send(FrontendCommand::SetWeatherProxy {
-            enabled: state.prefs.weather_use_proxy,
-            server: state.prefs.weather_proxy.clone(),
+            enabled: state.proxy_draft.enabled,
+            server: state.proxy_draft.server.clone(),
         });
     }
     // 代理服务器字段内部已是 label 盒 + 5 + 输入盒；与开关行间隔 10
-    let proxy_enabled = state.prefs.weather_use_proxy;
+    let proxy_enabled = state.proxy_draft.enabled;
     let rect = stack.next_with_gap(ui, field_h, group_gap);
     let proxy_resp = ui
         .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -208,17 +210,22 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
                 ui,
                 "代理服务器",
                 "留空=跟随系统代理",
-                &mut state.prefs.weather_proxy,
+                &mut state.proxy_draft.server,
                 rect.width(),
             )
         })
         .inner;
     // 单行 TextEdit 回车先 surrender_focus，同帧 has_focus 已 false；
     // 用 lost_focus 才能收到回车提交（与倒计时/世界页同款）
+    if proxy_resp.changed() {
+        state.proxy_draft.dirty = true;
+    }
     if proxy_enabled && proxy_resp.lost_focus() {
+        state.proxy_draft.dirty = true;
+        state.proxy_save_pending = true;
         bus.send(FrontendCommand::SetWeatherProxy {
-            enabled: state.prefs.weather_use_proxy,
-            server: state.prefs.weather_proxy.clone(),
+            enabled: state.proxy_draft.enabled,
+            server: state.proxy_draft.server.clone(),
         });
     }
 

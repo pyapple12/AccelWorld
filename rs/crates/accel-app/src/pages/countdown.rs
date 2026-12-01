@@ -1064,7 +1064,7 @@ fn draw_footer(
     let draft_name_empty = state.countdown_draft_name.trim().is_empty();
     let (err_msg, local_at) = {
         let name = state.countdown_draft_name.clone();
-        match crate::tools::countdown::parse_target_text(&state.countdown_draft_at, *now) {
+        match accel_core::countdown_input::parse_target_text(&state.countdown_draft_at, *now) {
             Some(at) => {
                 let names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
                 match validate_add(&name, at, *now, &names) {

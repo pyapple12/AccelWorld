@@ -7,6 +7,19 @@ use serde::{Deserialize, Serialize};
 use crate::alarm::{Alarm, AlarmDraft};
 use crate::world_search::WorldCityEntry;
 
+/// 农历结构化部件（PATCH001）：页头直接消费，不再反向拆 `lunar_info` 拼装串
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LunarParts {
+    /// 年（生肖）月日主体（不含时辰），如"丙午年（马年）八月十三"
+    pub date: String,
+    /// 月相，如"渐盈凸月"
+    pub phase: String,
+    /// 财神方向，如"正北"
+    pub cai_shen: String,
+    /// 八卦方位，如"坎位"
+    pub position: String,
+}
+
 /// 时间信息快照（Python TimeInfo dataclass 镜像）
 /// 时间域字段随 PL011.10 落地；chinese_date/lunar_info 农历域字段随 PL012 扩入
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +32,8 @@ pub struct TimeInfo {
     pub chinese_date: String,
     /// 农历展示文本（拼装契约见 chinese_calendar，PL012 扩入，按日缓存 + 时辰现算）
     pub lunar_info: String,
+    /// 农历结构化部件（PATCH001：页头直接消费）
+    pub lunar_parts: LunarParts,
     /// 当前时辰（由墙钟小时现算，不受日缓存影响）
     pub lunar_shichen: String,
     /// 今日宜（黄历，PL020 扩入）
@@ -111,7 +126,7 @@ pub struct UiPreferences {
     pub weather_proxy: String,
 }
 
-/// 主题偏好枚举（SetTheme 命令负载；serde 小写形态与配置存储一致）
+/// 主题偏好枚举（配置解析/偏好快照；SetTheme 命令已随 PATCH001 退役）
 /// FIX011.14：存储串单源 as_str/parse——原 interface THEME_CHOICES/SetTheme
 /// 映射/serde rename 三处字面量平行（serde 声明宏无法引用方法，靠本表锚定同步）
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -158,9 +173,7 @@ pub enum FrontendCommand {
     },
     /// 世界时钟城市搜索（PL028；本地命中/缓存/geocoding 异步回推）
     SearchWorldCity(String),
-    /// 添加世界城市（291 城 SQLite 主表）
-    AddWorldCity(String),
-    /// 添加 geocoding 自定义城市（PL028；落 SQLite custom_city + world_pins）
+    /// 添加世界城市（PATCH001：统一走 AddWorldCityEntry，内置名由后端内置优先）
     AddWorldCityEntry(WorldCityEntry),
     /// 设置世界时钟 hero 城市（PL028）
     SetWorldHero(String),
@@ -180,7 +193,6 @@ pub enum FrontendCommand {
     },
     RemoveCountdownTarget(String),
     RemoveWorldCity(String),
-    SetTheme(ThemePref),
     /// 天气代理设置（PL027）：enabled=false 仅直连；server 空=系统探测
     SetWeatherProxy {
         enabled: bool,
@@ -253,6 +265,8 @@ pub enum BackendEvent {
 //   扩 QuickAlarmStarted / QuickAlarmTriggered（一次性快速闹钟，仅内存不持久化）
 // 协议 v1.5（2026-12-02，PL033.09）：FrontendCommand 扩 CancelQuickAlarm；
 //   BackendEvent 扩 QuickAlarmCancelled（Hero 重置图标清空目标，不响铃）
+// 协议 v1.6（2026-12-02，PATCH001）：退役 AddWorldCity（统一 AddWorldCityEntry，
+//   内置名由后端内置优先）与 SetTheme（仅深色定案后零生产调用）
 // 关联依赖：serde/chrono/alarm（数据形状）；消费方：interface（分发）/ app bus
 #[cfg(test)]
 mod tests {

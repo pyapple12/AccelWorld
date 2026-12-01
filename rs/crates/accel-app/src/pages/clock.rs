@@ -3,7 +3,6 @@
 //! 金弧 = 黄针与时针的较短弧。纯函数 hour_fraction/minute_fraction/second_fraction/
 //! accelerated_hand_fraction/is_pm/dial_diameter/readout_fit_size 可测。
 
-use crate::tools::clock::split_lunar_info;
 use crate::widgets::digits;
 use crate::widgets::text_ink::{self, InkKind};
 use accel_core::types::FrontendCommand;
@@ -312,18 +311,9 @@ fn header_layout(ui: &egui::Ui, info: &accel_core::types::TimeInfo, page_w: f32)
         )
         .rect
         .width();
-    let (lunar, phase, god) = split_lunar_info(&info.lunar_info);
-    // 「丙午年（马年）八月十三午时」→ 去掉末尾时辰，保留年/生肖/月/日
-    let lunar_chars: Vec<char> = lunar.chars().collect();
-    let lunar_short: String = lunar_chars
-        .iter()
-        .take(lunar_chars.len().saturating_sub(2))
-        .collect();
-    let god_short = god
-        .split('（')
-        .next()
-        .unwrap_or(&god)
-        .trim_end_matches("方向");
+    let lunar_short = &info.lunar_parts.date;
+    let phase = &info.lunar_parts.phase;
+    let god_short = &info.lunar_parts.cai_shen;
     let viewport_h = ui.ctx().input(|i| {
         i.viewport()
             .inner_rect

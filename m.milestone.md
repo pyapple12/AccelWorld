@@ -7,6 +7,13 @@
 
 ---
 
+## 版本 0.6.7.4 的 MileStone（PATCH001 前后端职责收口，2026-12-02 发布）
+
+1. 业务规则下沉 core：倒计时未来校验、世界候选来源分派、设置代理草稿与失败回滚 ✅
+2. 规则单源：天气城市/图标、农历结构化、世界时钟换算、倒计时输入解析、hero 回退 ✅
+3. 收口：删除 SetTheme 死命令、UiState 注释订正、main 只读白名单、天气失败 toast 口径 ✅
+4. 测试 265 通过（app 117 + bin 1 + core 147）；clippy `-D warnings`；`cargo fmt --check` ✅
+
 ## 版本 0.6.7.3 的 MileStone（一次性快速闹钟接线，2026-12-02 发布）
 
 1. `AppInterface` 新增内存 `quick_alarm_target`；`StartQuickAlarm { duration_secs }` 命令与 `QuickAlarmStarted { target }` / `QuickAlarmTriggered { target }` 事件；不写配置、不进 `AlarmManager`、不生成闹钟卡 ✅

@@ -3,7 +3,7 @@
 
 use accel_core::types::FrontendCommand;
 
-use crate::bus::{Bus, PageId, UiState};
+use crate::bus::{Bus, PageId, ProxyDraft, UiState};
 
 // 页面子模块（各页 impl Page 在本文件内通过 include 的子模块实体落地）
 pub mod alarm;
@@ -70,11 +70,19 @@ impl Pages {
                 state.current_page = PageId::Clock;
             }
         }
-        // FIX013.24：设置抽屉任意路径关闭时提交代理输入（ESC/页头 X/坞再点）
-        if proxy_commit_on_close(self.settings_was_open, state.settings_open) {
+        // PATCH001：设置打开沿从后端事实初始化代理草稿
+        if !self.settings_was_open && state.settings_open {
+            state.proxy_draft = ProxyDraft::from_prefs(&state.prefs);
+            state.proxy_save_pending = false;
+        }
+        // PATCH001：关闭沿只在草稿 dirty 时提交；ESC/页头 X/坞再点统一路径
+        if proxy_commit_on_close(self.settings_was_open, state.settings_open)
+            && state.proxy_draft.dirty
+        {
+            state.proxy_save_pending = true;
             bus.send(FrontendCommand::SetWeatherProxy {
-                enabled: state.prefs.weather_use_proxy,
-                server: state.prefs.weather_proxy.clone(),
+                enabled: state.proxy_draft.enabled,
+                server: state.proxy_draft.server.clone(),
             });
         }
         self.settings_was_open = state.settings_open;

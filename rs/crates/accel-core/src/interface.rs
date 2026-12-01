@@ -401,6 +401,10 @@ impl AppInterface {
 
     /// 添加 geocoding 自定义城市（PL028）：落 custom_city + world_pins
     pub fn add_world_city_entry(&self, entry: &WorldCityEntry) -> bool {
+        // PATCH001：内置城市名优先走内置添加，避免同名 geocoding 覆盖内置身份
+        if world_search::builtin_entry(&entry.name).is_some() {
+            return self.add_world_city(&entry.name);
+        }
         if entry.name.is_empty() || !world_search::valid_timezone(&entry.tz) {
             tracing::warn!("自定义城市名/时区非法，拒绝添加: {}", entry.name);
             return false;
@@ -520,11 +524,20 @@ impl AppInterface {
         settings::load(&self.config_path).countdown_targets
     }
 
-    /// 添加倒计时目标（trim 后空名拒/同名拒；at 转存储串落盘）
-    pub fn add_countdown_target(&self, name: &str, at: &chrono::DateTime<Local>) -> bool {
+    /// 添加倒计时目标（trim 后空名拒/同名拒/过去时刻拒；at 转存储串落盘）
+    pub fn add_countdown_target(
+        &self,
+        name: &str,
+        at: &chrono::DateTime<Local>,
+        now: chrono::DateTime<Local>,
+    ) -> bool {
         let name = name.trim();
         if name.is_empty() {
             tracing::warn!("倒计时目标名为空，拒绝添加");
+            return false;
+        }
+        if at.naive_local() <= now.naive_local() {
+            tracing::warn!("倒计时目标时刻不晚于当前，拒绝添加: {name}");
             return false;
         }
         let mut config = settings::load(&self.config_path);
@@ -955,18 +968,8 @@ impl AppInterface {
                                 });
                                 *self.search_task.lock().expect("搜索任务锁中毒") = Some(handle);
                             }
-                            Some(FrontendCommand::AddWorldCity(name)) => {
-                                // FIX011.01（A011 #1）：拒绝不发 ConfigSaved（同 AddAlarm
-                                // 口径）——前置校验后 false 只剩 IO 失败一种语义
-                                if world_search::by_name(&name).is_some() {
-                                    let ok = self.add_world_city(&name);
-                                    let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
-                                } else {
-                                    tracing::warn!("未知城市，拒绝添加常驻: {name}");
-                                }
-                            }
                             Some(FrontendCommand::AddWorldCityEntry(entry)) => {
-                                // PL028：geocoding 选中后落 custom_city + pins；非法不发 ConfigSaved
+                                // PL028/PATCH001：内置名由方法内置优先；非法不发 ConfigSaved
                                 if !entry.name.trim().is_empty()
                                     && world_search::valid_timezone(&entry.tz)
                                 {
@@ -1013,7 +1016,7 @@ impl AppInterface {
                                         .iter()
                                         .any(|t| t.name == name)
                                 {
-                                    let ok = self.add_countdown_target(&name, &at);
+                                    let ok = self.add_countdown_target(&name, &at, Local::now());
                                     let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
                                 } else {
                                     tracing::warn!("倒计时目标空名或同名，拒绝添加: {name}");
@@ -1031,13 +1034,6 @@ impl AppInterface {
                                 } else {
                                     tracing::warn!("倒计时目标不存在，移除无变更: {name}");
                                 }
-                            }
-                            Some(FrontendCommand::SetTheme(pref)) => {
-                                // FIX011.14：存储串 ThemePref::as_str 单源（原手写映射）
-                                let mut config = settings::load(&self.config_path);
-                                config.theme = pref.as_str().to_string();
-                                let ok = settings::save(&self.config_path, &config);
-                                let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
                             }
                             Some(FrontendCommand::SetWeatherProxy { enabled, server }) => {
                                 // PL027：保存 + 立即更新代理策略（下一次拉取生效）
@@ -1482,7 +1478,6 @@ mod tests {
     // ===== PL012.07/.10：闹钟调度（VirtualClock）与七域接线 =====
 
     use crate::alarm::{AlarmDraft, VirtualClock};
-    use crate::types::ThemePref;
 
     #[tokio::test]
     async fn virtual_clock_alarm_triggers_exactly_once() {
@@ -1904,34 +1899,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bus_city_and_theme_commands() {
-        // .10 验收 + FIX007.2 域验收：AddWorldCity 按城市名落盘（大阪独立于东京——
-        // 同 tz 多城共存，不再被表序首城吞并）+ 重复添加幂等 + SetWorldHero
-        // roundtrip + SetTheme 落盘
+    async fn bus_city_commands() {
+        // .10 验收 + FIX007.2 域验收 + PATCH001：AddWorldCityEntry 内置名走内置
+        // （大阪独立于东京——同 tz 多城共存，不再被表序首城吞并）+ 重复添加幂等
+        // + SetWorldHero roundtrip
         let sandbox = SandboxDir::new("citycmd");
         let path = sandbox.path();
         let itf = Arc::new(iface(&path));
         let (cmd_tx, mut evt_rx) = AppInterface::spawn(Arc::clone(&itf));
+        let entry = WorldCityEntry {
+            name: "大阪".into(),
+            name_en: "Osaka".into(),
+            pinyin: "daban".into(),
+            initials: "db".into(),
+            country: "日本".into(),
+            country_code: "JP".into(),
+            admin1: "大阪府".into(),
+            tz: "Asia/Tokyo".into(),
+            lat: 34.69,
+            lon: 135.5,
+            feature_code: "PPLA".into(),
+            population: 2_690_000,
+        };
         cmd_tx
-            .send(FrontendCommand::AddWorldCity("大阪".into()))
+            .send(FrontendCommand::AddWorldCityEntry(entry))
             .await
             .expect("发送失败");
         cmd_tx
             .send(FrontendCommand::SetWorldHero("大阪".into()))
             .await
             .expect("发送失败");
-        cmd_tx
-            .send(FrontendCommand::SetTheme(ThemePref::Dark))
-            .await
-            .expect("发送失败");
         let mut saved_count = 0;
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
-        while std::time::Instant::now() < deadline && saved_count < 3 {
+        while std::time::Instant::now() < deadline && saved_count < 2 {
             if matches!(evt_rx.recv().await, Some(BackendEvent::ConfigSaved(true))) {
                 saved_count += 1;
             }
         }
-        assert_eq!(saved_count, 3, "三条命令均应 ConfigSaved(true)");
+        assert_eq!(saved_count, 2, "两条命令均应 ConfigSaved(true)");
         let config = settings::load(&path);
         assert!(
             config.world_pins.contains(&"大阪".to_string()),
@@ -1942,7 +1947,6 @@ mod tests {
             "同 tz 的东京身份保留（默认常驻集不受大阪吞并）"
         );
         assert_eq!(config.world_hero_city, "大阪", "hero 城市 roundtrip");
-        assert_eq!(config.theme, "dark", "主题落盘");
         // 重复添加幂等 true 且不重复落盘（FIX007.2：已存在分支补日志非静默）
         assert!(itf.add_world_city("大阪"), "重复添加应幂等 true");
         assert_eq!(
@@ -1956,6 +1960,51 @@ mod tests {
         // 非法值拒绝
         assert!(!itf.add_world_city("不存在城"));
         assert!(!itf.set_world_hero("Mars/Olympus"));
+    }
+
+    #[test]
+    fn countdown_rejects_past_and_accepts_future() {
+        // PATCH001：过去/等于当前时刻拒绝，未来通过
+        let sandbox = SandboxDir::new("cdpast");
+        let path = sandbox.path();
+        let itf = iface(&path);
+        let now = Local::now();
+        assert!(!itf.add_countdown_target("过去", &(now - chrono::Duration::hours(1)), now));
+        assert!(itf.get_countdown_targets().is_empty());
+        assert!(!itf.add_countdown_target("此刻", &now, now));
+        assert!(itf.get_countdown_targets().is_empty());
+        assert!(itf.add_countdown_target("未来", &(now + chrono::Duration::hours(1)), now));
+        assert_eq!(itf.get_countdown_targets().len(), 1);
+    }
+
+    #[test]
+    fn builtin_name_entry_uses_builtin_path() {
+        // PATCH001：内置名经 Entry 路径走内置添加，不写 custom_city
+        let sandbox = SandboxDir::new("builtinentry");
+        let path = sandbox.path();
+        let itf = iface(&path);
+        let entry = WorldCityEntry {
+            name: "大阪".into(),
+            name_en: "Osaka".into(),
+            pinyin: "daban".into(),
+            initials: "db".into(),
+            country: "日本".into(),
+            country_code: "JP".into(),
+            admin1: "大阪府".into(),
+            tz: "Asia/Tokyo".into(),
+            lat: 34.69,
+            lon: 135.5,
+            feature_code: "PPLA".into(),
+            population: 2_690_000,
+        };
+        assert!(itf.add_world_city_entry(&entry));
+        assert!(itf.get_world_pins().iter().any(|p| p == "大阪"));
+        assert!(
+            itf.get_world_custom_cities()
+                .iter()
+                .all(|e| e.name != "大阪"),
+            "内置名不得写入 custom_city"
+        );
     }
 
     #[test]
@@ -2337,7 +2386,6 @@ mod tests {
         let itf = Arc::new(iface(&sandbox.path()));
         let (cmd_tx, mut evt_rx) = AppInterface::spawn(Arc::clone(&itf));
         let rejections = [
-            FrontendCommand::AddWorldCity("不存在城".into()),
             FrontendCommand::RemoveWorldCity("幽灵城".into()),
             FrontendCommand::SetWorldHero("不存在城".into()),
             FrontendCommand::SetWindowGeometry {
@@ -2345,7 +2393,7 @@ mod tests {
             },
             FrontendCommand::AddCountdownTarget {
                 name: String::new(),
-                at: chrono::Local::now(),
+                at: chrono::Local::now() + chrono::Duration::hours(1),
             },
             FrontendCommand::RemoveCountdownTarget("无此目标".into()),
         ];

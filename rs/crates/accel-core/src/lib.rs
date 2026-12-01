@@ -5,6 +5,7 @@
 pub mod alarm;
 pub mod audio;
 pub mod chinese_calendar;
+pub mod countdown_input;
 pub mod data;
 pub mod day_cache;
 pub mod interface;

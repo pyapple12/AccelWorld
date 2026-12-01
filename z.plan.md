@@ -1,7 +1,7 @@
 # AccelWorld 重构方案与进度（z.plan.md）
 
 > 依据：2026-08-08 项目审计（对照 AGENTS.md 规范，参考 DeepTransHub 分层结构）
-> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**FIX013.01–38 审计修复收口**，当前版本 **V0.6.7.3**
+> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，当前版本 **V0.6.7.4**
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 更新（2026-09-10）：接入 DeepTransHub 工作流体系；本文件新增「审计观察项豁免定案清单」与「附录（审计报告归档区）」，旧内容原样保留
 > 更新（2026-10-16）：新增「Rust 重构总纲：AccelWorld RS」节（见下文），Python 版全量归档 `.archived/`
@@ -4161,3 +4161,59 @@ C. gap 到下限仍不够，周块整体消失
 - 2026-12-02 修订（PL033.08）：Hero 大号行加“还剩”，数字改走 `digits` 固定槽宽（数字满槽、冒号窄槽，0/1 同槽）；行盒高仍按原三行几何固定，不按数字字体重算；新增等宽断言测试。
 - 2026-12-02 修订（PL033.09）：Hero 右侧新增 48×48 重置图标（`Icon::Refresh` 48px、盒内居中、初版右缘距 Hero 右边 = `hero_pad_x`、垂直居中）；默认灰、hover 金；点击发 `CancelQuickAlarm`，core 清空目标并回推 `QuickAlarmCancelled`，不响铃、不通知；空态灰色占位不可点。
 - 2026-12-02 修订（PL033.10）：Hero 内容区按 7:3 分栏（token `alarm_quick_hero_split_left/right`，仅闹钟页 Hero 读取）；48×48 重置图标从“右缘贴边”改为在右列 30% 内水平垂直居中；左列文字仍从 pad_x 起，图标 48px 不变。
+
+## 附录 PATCH001：前后端职责收口（2026-12-02 立项）
+
+#### 目标
+
+1. P1 业务规则下沉：倒计时未来校验、世界候选来源分派、设置代理草稿与失败回滚。
+2. P2 规则单源：天气城市、天气图标语义、农历结构化、世界时钟换算、倒计时输入解析、hero 回退。
+3. P3 收口：UiState 注释口径、SetTheme 死命令、main 只读白名单、天气失败 toast 口径。
+
+#### 基线
+
+- HEAD `b8cddcf`（V0.6.7.3）；PATCH001 实施版本为 0.6.7.4（按提交时 HEAD 的 patch 位 +1）。
+
+#### 决策
+
+- 天气自动刷新调度保留 app（首帧门控与 UI 生命周期耦合），core 负责网络/重试/缓存。
+- 天气失败保留应用内 toast；AGENTS 口径改为「天气页不显示错误行，失败仍弹当前城市 toast」。
+- 天气城市规则：core `interface::current_weather_city` 保留给后端重试链；app 侧统一 `UiState::current_weather_city()`，跨层两份规则视为可接受边界。
+- 世界候选添加：geocode 结果与内置城市同名时走内置（内置优先），避免同名自定义覆盖内置。
+- 代理保存回执：`proxy_save_pending` 期间其他配置回执可能提前清 pending，概率低，接受；失败回滚以 `get_ui_preferences()` 为准。
+- `lunar_info` 整串本轮保留兼容（日志/旧消费），前端改消费 `lunar_parts`；下一轮评估删除。
+
+#### 改动（文件/函数级）
+
+- `core/types.rs`：`TimeInfo` 增 `lunar_parts`；新增 `LunarParts { date, phase, cai_shen, position }`（serde）；`FrontendCommand` 删 `AddWorldCity`/`SetTheme`；协议注释升 v1.5。
+- `core/lib.rs`：注册 `pub mod countdown_input;`。
+- `core/countdown_input.rs`：新增 `parse_target_text`/`parse_time`/`next_occurrence_year`（自 app 迁入）；模块说明区分输入语法与 `settings::parse_date_text` 存储语法。
+- `core/data/weather_codes.rs`：新增 `WeatherKind { Clear, Cloud, Fog, Rain, Snow, Storm }` + `kind(code)`；`WeatherData.icon` 保留 emoji 字段。
+- `core/world_search.rs`：新增 `CityTime { hms, offset, day_rel, is_day }` + `city_time(tz, utc, local_date)`。
+- `core/interface.rs`：`add_countdown_target` 增 `now` 校验；`add_world_city_entry` 内置优先；删 `AddWorldCity`/`SetTheme` 分发分支。
+- `core/day_cache.rs`：v3 + `lunar_parts`；模板与 parts 并存（模板供 `lunar_info` 兼容）。
+- `core/chinese_calendar.rs` / `time_dilation.rs`：`LunarBundle`/parts 产出与填充。
+- `app/bus.rs`：`ProxyDraft`/`proxy_save_pending`；天气城市单源；UiState 注释分组。
+- `app/pages/settings.rs` / `pages/mod.rs`：代理草稿与关闭沿提交。
+- `app/pages/weather.rs`：删 `weather_city`；`icon_for_code` 改 core kind。
+- `app/pages/world.rs`：删 `now_in_tz`/`tz_offset_*`/`day_label`/`resolve_hero`；统一 `AddWorldCityEntry`。
+- `app/pages/clock.rs`：改用 `lunar_parts`。
+- `app/pages/countdown.rs`：输入解析改 `countdown_input`；`validate_add` 保留。
+- `app/tools/countdown.rs`：删解析，只留 `format_remaining`。
+- `app/tools/clock.rs`：删 `split_lunar_info`。
+- `app/window.rs`：hero/天气城市改单源。
+- `app/Cargo.toml` / `Cargo.lock`：删 `chrono-tz`（lock 随 cargo 更新）。
+- 测试：`interface.rs` 拒绝用例 `AddWorldCity` 改 `AddWorldCityEntry`；删 `SetTheme` 测试段；`AddCountdownTarget` 用例改未来时间。
+- 文档连带：README 徽章、w.study 模块表、u.UI_GLOSSARY B1c/F7、AGENTS 白名单/天气句、m.milestone、x.progress。
+
+#### 验证
+
+- core 单测：过去时间拒绝、内置优先添加、`kind` 边界、`city_time` 多时区/跨日、`lunar_parts` 锚点、日缓存 v3。
+- app 单测：代理草稿回滚、`TimeInfo` 构造、天气图标、世界页换算。
+- `interface.rs` 拒绝用例与 `SetTheme` 测试段同步改；`AddCountdownTarget` 用例改未来时间。
+- 删 `chrono-tz` 后 `cargo test --workspace` 全绿，CI 关卡 4 不受影响（core 仍依赖）。
+- `pwsh rs/ci.ps1` ALL_GREEN；`ACCELWORLD_UI_SHOT` 六帧（时钟/世界/天气/设置重点）。
+
+#### 状态
+
+- 2026-12-02：已实施；app 117 + bin 1 + core 147 通过；版本 0.6.7.4。

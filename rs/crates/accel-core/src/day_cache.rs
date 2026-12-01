@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::static_config::Static;
+use crate::types::LunarParts;
 
 /// 单日缓存（文件内容）
 #[derive(Serialize, Deserialize)]
@@ -18,6 +19,9 @@ pub struct DayCache {
     pub chinese_date: String,
     /// 农历展示模板：时辰位置存 `chinese_calendar::SHICHEN_PLACEHOLDER`
     pub lunar_info: String,
+    /// 农历结构化部件（PATCH001：页头直接消费；旧 v2 缓存无此字段，版本号拒绝）
+    #[serde(default)]
+    pub lunar_parts: LunarParts,
     pub yi: Vec<String>,
     pub ji: Vec<String>,
     #[serde(default)]
@@ -26,8 +30,8 @@ pub struct DayCache {
     pub festival: String,
 }
 
-/// 当前缓存结构版本（2：时辰从缓存剥离为占位符；v1 直接判过期重算）
-pub const CACHE_VERSION: u32 = 2;
+/// 当前缓存结构版本（3：增结构化 `lunar_parts`；v2 及更早直接判过期重算）
+pub const CACHE_VERSION: u32 = 3;
 
 /// 生产缓存路径（base.lunar_cache token + exe 同目录）
 pub fn default_path() -> PathBuf {
@@ -89,6 +93,12 @@ mod tests {
             chinese_date: "2026年09月23日 星期三".to_string(),
             lunar_info: "丙午年（马年）八月十三{时辰} 月相：渐盈凸月 财神：正北方向（坎位）"
                 .to_string(),
+            lunar_parts: LunarParts {
+                date: "丙午年（马年）八月十三".to_string(),
+                phase: "渐盈凸月".to_string(),
+                cai_shen: "正北".to_string(),
+                position: "坎位".to_string(),
+            },
             yi: vec!["祈福".to_string()],
             ji: vec!["动土".to_string()],
             jieqi: "秋分".to_string(),
@@ -102,6 +112,7 @@ mod tests {
         save(&path, &sample("2026-09-23"));
         let hit = load(&path, 2026, 9, 23).expect("同日应命中");
         assert_eq!(hit.lunar_info, sample("2026-09-23").lunar_info);
+        assert_eq!(hit.lunar_parts, sample("2026-09-23").lunar_parts);
         assert!(load(&path, 2026, 9, 24).is_none(), "跨日应判过期");
         let _ = std::fs::remove_file(path);
     }
@@ -120,7 +131,8 @@ mod tests {
 // ===== src/day_cache.rs 说明区 =====
 // 输入：缓存路径 / 年月日 / DayCache；输出：当日缓存 Option / 原子写入文件
 // 逻辑步骤：load 读文件 → serde → 日期比对；save 建目录 → 写 pid.tmp → rename 替换
-// 设计理由（PL020/FIX013.23）：宜忌每天只变一次，且 lunar-rust 每次调用克隆大表；
-//   持久化后同一天反复启动也只算一次；时辰存占位符避免跨小时冻结
+// 设计理由（PL020/FIX013.23/PATCH001）：宜忌每天只变一次，且 lunar-rust 每次调用
+//   克隆大表；持久化后同一天反复启动也只算一次；时辰存占位符避免跨小时冻结；
+//   v3 起存结构化 `lunar_parts`，页头不再反向拆展示串
 // 异常处理：读写/解析/序列化失败一律降级（返 None 或 warn），不阻塞时间推进
 // 关联配置：base.lunar_cache（默认 config/lunar_day_cache.json）；消费方：time_dilation

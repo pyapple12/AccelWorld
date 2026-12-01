@@ -11,7 +11,7 @@ use crate::chinese_calendar::{
     SHICHEN_PLACEHOLDER, get_chinese_date, get_lunar_bundle_full, shichen_name,
 };
 use crate::static_config::Static;
-use crate::types::TimeInfo;
+use crate::types::{LunarParts, TimeInfo};
 
 /// 倍率域校验错误（Python ValueError 对等；文案经 {:?} 浮点格式化对齐 str(float)）
 #[derive(Debug, Error, PartialEq)]
@@ -48,11 +48,12 @@ fn validate_rate(rate: f64) -> Result<(f64, i64), RateError> {
 // 日期缓存键：展示数据按日复用，绝不进每秒 tick
 type DateKey = (i32, u32, u32);
 
-/// 当日展示缓存：(日期键, 中文日期, 农历串, 宜, 忌, 节气, 节日)
+/// 当日展示缓存：(日期键, 中文日期, 农历串, 农历 parts, 宜, 忌, 节气, 节日)
 type DayCacheEntry = (
     DateKey,
     String,
     String,
+    LunarParts,
     Vec<String>,
     Vec<String>,
     String,
@@ -143,12 +144,21 @@ impl TimeDilation {
         // PL020：展示数据按日缓存并落盘；tick 每秒只做时间算术。
         // 宜忌由 lunar-rust 克隆大表生成，绝不能进每秒路径；同一天反复启动也只算一次。
         let day_key: DateKey = (now.year(), now.month(), now.day());
-        let (chinese_date, lunar_info, lunar_yi, lunar_ji, lunar_jieqi, lunar_festival) = {
+        let (
+            chinese_date,
+            lunar_info,
+            lunar_parts,
+            lunar_yi,
+            lunar_ji,
+            lunar_jieqi,
+            lunar_festival,
+        ) = {
             let mut cache = self.day_cache.lock().expect("day 缓存锁中毒");
             match &*cache {
-                Some((key, cd, li, yi, ji, jq, fe)) if *key == day_key => (
+                Some((key, cd, li, parts, yi, ji, jq, fe)) if *key == day_key => (
                     cd.clone(),
                     li.clone(),
+                    parts.clone(),
                     yi.clone(),
                     ji.clone(),
                     jq.clone(),
@@ -161,10 +171,11 @@ impl TimeDilation {
                         day_key.1,
                         day_key.2,
                     );
-                    let (cd, li, yi, ji, jq, fe) = match from_disk {
+                    let (cd, li, parts, yi, ji, jq, fe) = match from_disk {
                         Some(r) => (
                             r.chinese_date,
                             r.lunar_info,
+                            r.lunar_parts,
                             r.yi,
                             r.ji,
                             r.jieqi,
@@ -172,11 +183,14 @@ impl TimeDilation {
                         ),
                         None => {
                             let cd = get_chinese_date(now);
-                            let (li, yi, ji, jq, fe) = get_lunar_bundle_full(now);
+                            let bundle = get_lunar_bundle_full(now);
                             // 日缓存只存日期稳定部分：把当前时辰替换为占位符，
                             // 每次 time_info 再按墙钟小时替换（PL020 时辰冻结修复）
-                            let template =
-                                li.replacen(shichen_name(now.hour()), SHICHEN_PLACEHOLDER, 1);
+                            let template = bundle.text.replacen(
+                                shichen_name(now.hour()),
+                                SHICHEN_PLACEHOLDER,
+                                1,
+                            );
                             crate::day_cache::save(
                                 &self.day_cache_path,
                                 &crate::day_cache::DayCache {
@@ -187,25 +201,35 @@ impl TimeDilation {
                                     ),
                                     chinese_date: cd.clone(),
                                     lunar_info: template.clone(),
-                                    yi: yi.clone(),
-                                    ji: ji.clone(),
-                                    jieqi: jq.clone(),
-                                    festival: fe.clone(),
+                                    lunar_parts: bundle.parts.clone(),
+                                    yi: bundle.yi.clone(),
+                                    ji: bundle.ji.clone(),
+                                    jieqi: bundle.jieqi.clone(),
+                                    festival: bundle.festival.clone(),
                                 },
                             );
-                            (cd, template, yi, ji, jq, fe)
+                            (
+                                cd,
+                                template,
+                                bundle.parts,
+                                bundle.yi,
+                                bundle.ji,
+                                bundle.jieqi,
+                                bundle.festival,
+                            )
                         }
                     };
                     *cache = Some((
                         day_key,
                         cd.clone(),
                         li.clone(),
+                        parts.clone(),
                         yi.clone(),
                         ji.clone(),
                         jq.clone(),
                         fe.clone(),
                     ));
-                    (cd, li, yi, ji, jq, fe)
+                    (cd, li, parts, yi, ji, jq, fe)
                 }
             }
         };
@@ -228,6 +252,7 @@ impl TimeDilation {
             custom_time,
             chinese_date,
             lunar_info,
+            lunar_parts,
             lunar_shichen: shichen.to_string(),
             lunar_yi,
             lunar_ji,

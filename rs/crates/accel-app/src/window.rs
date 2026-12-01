@@ -308,11 +308,7 @@ impl AppHandle {
         if !self.first_show_done {
             return;
         }
-        let city = if self.state.world_hero_city.is_empty() {
-            self.state.prefs.last_city.clone()
-        } else {
-            self.state.world_hero_city.clone()
-        };
+        let city = self.state.current_weather_city().to_string();
         if city.is_empty() {
             return;
         }
@@ -895,15 +891,8 @@ fn fill_startup_snapshot(iface: &AppInterface, state: &mut UiState) {
     state.alarms = iface.get_alarms();
     state.world_pins = iface.get_world_pins();
     state.countdown_targets = iface.get_countdown_targets();
-    state.world_hero_city = if state
-        .world_pins
-        .iter()
-        .any(|p| p == &state.prefs.world_hero_city)
-    {
-        state.prefs.world_hero_city.clone()
-    } else {
-        state.world_pins.first().cloned().unwrap_or_default()
-    };
+    // PATCH001：hero 由 core 装载保证落在 pins 内，前端不再二次回退
+    state.world_hero_city = state.prefs.world_hero_city.clone();
     state.world_custom_cities = iface
         .get_world_custom_cities()
         .into_iter()
@@ -911,11 +900,7 @@ fn fill_startup_snapshot(iface: &AppInterface, state: &mut UiState) {
         .collect();
     // PL027：冷启动先上磁盘缓存天气，首帧不空白；网络更新在首帧后异步发起
     // PL029：天气城市 = 世界 hero（last_city 只是持久化镜像）
-    let weather_city = if state.world_hero_city.is_empty() {
-        state.prefs.last_city.clone()
-    } else {
-        state.world_hero_city.clone()
-    };
+    let weather_city = state.current_weather_city().to_string();
     if let Some((age, data)) = iface.get_cached_weather(&weather_city) {
         tracing::info!("天气首屏缓存: {weather_city}（{age}s 前）");
         state.weather.insert(weather_city, data);

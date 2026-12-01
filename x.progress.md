@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.7.3（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；FIX013.01–38 审计修复收口）
+> 当前版本：0.6.7.4（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；FIX013.01–38 审计修复收口；PATCH001 前后端职责收口）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 布局已实施（闹钟页对齐倒计时，接线待后续）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,10 +53,10 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：762 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成。
+> 当前状态：772 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
-> 编号规则：功能/修复任务组 `T{NNN}` 递增；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成
+> 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
 > 执行方式：按 `.agents/skills/progress-task` 流程执行（研究 → todo → 检验方案 → 实施 → 验证 → 汇报）
 
 ### T001: 实测问题修复（对应版本 0.4.7.1）[problems#1-3]
@@ -1151,3 +1151,19 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PL033.08 [P1] Hero 等宽修订 —— 大号行加“还剩”；`HH:MM:SS` 改走 `digits` 固定槽宽（数字满槽、冒号 0.45 槽），0/1 同槽、秒跳不抖；行盒高仍按原三行几何固定，不按数字字体重算；新增 `quick_countdown_digits_are_fixed_width` 断言不同数字串等宽。
 - [x] PL033.09 [P1] Hero 重置图标 —— Hero 拆左右两列；右侧 48×48 图标盒，`Icon::Refresh` 以 48px 绘制、盒内水平垂直居中；右缘距 Hero 右边 = `hero_pad_x`、垂直居中；默认灰、hover 金；点击发 `CancelQuickAlarm`，core 清空目标并回推 `QuickAlarmCancelled`，不响铃、不通知；空态灰色占位不可点；新增 `reset_box_is_symmetric_and_centered` 与 cancel 测试；测试 262 通过。
 - [x] PL033.10 [P1] Hero 7:3 分栏 —— 内容区按 7:3 分栏（token `alarm_quick_hero_split_left/right`，仅闹钟页 Hero 读取）；48×48 重置图标改为在右列 30% 内水平垂直居中，不再贴右边缘；左列文字仍从 `hero_pad_x` 起；新增 `hero_columns` 纯函数与 `reset_box_is_centered_in_seven_three_columns` 测试；测试 262 通过。
+
+### PATCH001: 前后端职责收口 [patch#PATCH001]（版本 V0.6.7.4）
+
+> 方案：`z.plan.md` 附录 PATCH001；目标是把业务规则收回 core、展示计算留在 app，消除规则多源与前端兜底。
+> 本组状态：已实施（10/10）；app 117 + bin 1 + core 147；版本 0.6.7.4（2026-12-02）。
+
+- [x] PATCH001.01 [P1] 倒计时未来校验下沉 —— `core/interface.rs::add_countdown_target` 增 `now: DateTime<Local>` 参数并校验 `at.naive_local() > now.naive_local()`，命令分发传 `Local::now()`；`pages/countdown.rs::validate_add` 保留即时提示。验证：core 单测过去/等于/未来三态；`cargo test --workspace`。
+- [x] PATCH001.02 [P1] 世界候选来源分派下沉 —— 删 `FrontendCommand::AddWorldCity`；`core/interface.rs::add_world_city_entry` 对内置名委托 `add_world_city`；`pages/world.rs` 搜索结果统一发 `AddWorldCityEntry`，删除 `built_in` 二次判定。验证：内置名不写 `custom_city`、前端只发一种命令。
+- [x] PATCH001.03 [P1] 设置代理草稿与回滚 —— `bus.rs` 新增 `ProxyDraft`/`proxy_save_pending`；`ConfigSaved` 时重拉 `get_ui_preferences()` 的代理字段并重置草稿；`pages/settings.rs` 改草稿、开关/回车/关闭沿提交；`pages/mod.rs` 打开沿初始化。验证：保存成功同步、失败回滚、未改不发命令。
+- [x] PATCH001.04 [P2] 天气城市规则单源 —— app 统一 `UiState::current_weather_city()`；删 `pages/weather.rs::weather_city`；`window.rs` 的 `weather_tick`/`fill_startup_snapshot` 改调用。验证：`weather_city_filter_uses_hero_then_last_city`。
+- [x] PATCH001.05 [P2] 天气图标语义单源 —— `core/data/weather_codes.rs` 增 `WeatherKind` + `kind(code)`；`pages/weather.rs::icon_for_code` 改 match kind。验证：码段边界与六类映射。
+- [x] PATCH001.06 [P2] 农历结构化 —— `TimeInfo` 增 `lunar_parts { date, phase, cai_shen, position }`；`DayCache` v3 存 parts；`time_dilation` 填充；`pages/clock.rs` 直接用，删 `tools/clock::split_lunar_info` 与 `len-2` 硬切。验证：锚点日逐字符、旧缓存失效重算。
+- [x] PATCH001.07 [P2] 世界时钟换算下沉 —— `core/world_search.rs` 增 `city_time(tz, utc, local_date)`；`pages/world.rs` 删 4 个本地函数并改用 core；app 删 `chrono-tz` 依赖。验证：+8/-7/+5:30/跨日/非法 tz。
+- [x] PATCH001.08 [P2] 倒计时输入解析下沉 —— 新增 `core/countdown_input.rs`，搬 `parse_target_text`/`parse_time`/`next_occurrence_year`；app `tools/countdown.rs` 只留 `format_remaining`。验证：格式矩阵单测搬移后全过。
+- [x] PATCH001.09 [P2] hero 回退单源 —— 删 `pages/world.rs::resolve_hero` 与 `window.rs::fill_startup_snapshot` 的 pins 回退，直接用 `prefs.world_hero_city`（core 装载已保证 hero ∈ pins）。验证：core 装载回退测试 + 启动快照。
+- [x] PATCH001.10 [P3] 收口项 —— `bus.rs` UiState 注释改为“后端事实 + UI 交互态”并分组；删 `FrontendCommand::SetTheme` 与分发/测试；AGENTS 只读白名单补 `settings::load`；天气失败 toast 口径确认为“页面不显示错误行、仍弹当前城市 toast”。验证：`rg SetTheme` 零生产调用 + 文档对账。

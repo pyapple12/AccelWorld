@@ -3,25 +3,25 @@
 
 use crate::widgets::text_ink::{self, InkKind};
 use crate::widgets::{digits, icons};
+use accel_core::data::weather_codes::WeatherKind;
 use accel_core::types::HourlyPoint;
 
-/// 天气码 → 现象矢量图标（Open-Meteo WMO 码段映射；未知码回退云——纯函数可测）
+/// 天气码 → 现象矢量图标（PATCH001：现象类别由 core `kind` 单源，app 只映射图标）
 pub fn icon_for_code(code: i64) -> icons::Icon {
-    match code {
-        0..=2 => icons::Icon::Sun,
-        3 => icons::Icon::Cloud,
-        45 | 48 => icons::Icon::Fog,
-        51..=67 | 80..=82 => icons::Icon::Rain,
-        71..=77 | 85 | 86 => icons::Icon::Snow,
-        95..=99 => icons::Icon::Storm,
-        _ => icons::Icon::Cloud,
+    match accel_core::data::weather_codes::kind(code) {
+        WeatherKind::Clear => icons::Icon::Sun,
+        WeatherKind::Cloud => icons::Icon::Cloud,
+        WeatherKind::Fog => icons::Icon::Fog,
+        WeatherKind::Rain => icons::Icon::Rain,
+        WeatherKind::Snow => icons::Icon::Snow,
+        WeatherKind::Storm => icons::Icon::Storm,
     }
 }
 
 impl crate::pages::Page for crate::pages::WeatherPage {
     fn ui(&mut self, ui: &mut egui::Ui, state: &mut crate::bus::UiState, _bus: &crate::bus::Bus) {
         let ink = crate::theme::ink();
-        let city = weather_city(state);
+        let city = state.current_weather_city().to_string();
         // 加载期 0.72 透明度，结束后 160ms 淡入（减少动效直取）
         let loading = state.weather_loading.contains(&city);
         let fade = if crate::theme::reduce_motion(ui.ctx()) {
@@ -118,15 +118,6 @@ impl crate::pages::Page for crate::pages::WeatherPage {
             let rect = stack.next(ui, week_h);
             draw_week(ui, rect, &w.daily, plan.days, &ink);
         }
-    }
-}
-
-/// 当前天气城市：世界页 hero；hero 尚未填充时回退持久化镜像 last_city
-fn weather_city(state: &crate::bus::UiState) -> String {
-    if state.world_hero_city.is_empty() {
-        state.prefs.last_city.clone()
-    } else {
-        state.world_hero_city.clone()
     }
 }
 

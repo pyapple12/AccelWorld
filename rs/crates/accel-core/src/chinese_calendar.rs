@@ -10,6 +10,8 @@ use lunar_rust::lunar::LunarRefHelper;
 use lunar_rust::solar::SolarRefHelper;
 use serde::Deserialize;
 
+use crate::types::LunarParts;
+
 // 时辰映射（Python SHI_CHEN 同表：23-24 与 0-1 同属子时）
 const SHI_CHEN: [(u32, u32, &str); 13] = [
     (0, 1, "子时"),
@@ -345,30 +347,43 @@ pub fn get_chinese_date(now: DateTime<Local>) -> String {
 /// 农历缓存中的时辰占位符：日缓存存模板，`time_info` 每次按墙钟小时替换
 pub const SHICHEN_PLACEHOLDER: &str = "{时辰}";
 
+/// 农历全量（文本 + 结构化 parts + 宜 / 忌 / 节气 / 节日）
+pub struct LunarBundle {
+    /// 拼装展示串（含时辰；日缓存存 `{时辰}` 模板）
+    pub text: String,
+    /// 结构化部件（不含时辰；页头直接消费）
+    pub parts: LunarParts,
+    pub yi: Vec<String>,
+    pub ji: Vec<String>,
+    pub jieqi: String,
+    pub festival: String,
+}
+
 /// 农历全量（文本 / 宜 / 忌 / 节气 / 节日）：日缓存 miss 与页头 tooltip 用
 /// `{年}（{生肖}年）{月}{日}{时辰} 月相：{X} 财神：{Y}方向（{Z}）`
-pub fn get_lunar_bundle_full(
-    now: DateTime<Local>,
-) -> (String, Vec<String>, Vec<String>, String, String) {
+pub fn get_lunar_bundle_full(now: DateTime<Local>) -> LunarBundle {
     let info = get_chinese_lunar_calendar(now.year(), now.month(), now.day(), now.hour());
-    let text = format!(
-        "{}（{}年）{}{}{} 月相：{} 财神：{}方向（{}）",
-        info.lunar_year,
-        info.shengxiao,
-        info.lunar_month,
-        info.lunar_day,
-        info.shichen,
-        info.yue_phase,
-        info.cai_shen_dir,
-        info.position
+    let date = format!(
+        "{}（{}年）{}{}",
+        info.lunar_year, info.shengxiao, info.lunar_month, info.lunar_day
     );
-    (
+    let text = format!(
+        "{date}{} 月相：{} 财神：{}方向（{}）",
+        info.shichen, info.yue_phase, info.cai_shen_dir, info.position
+    );
+    LunarBundle {
         text,
-        info.day_yi,
-        info.day_ji,
-        info.jieqi,
-        info.public_holiday,
-    )
+        parts: LunarParts {
+            date,
+            phase: info.yue_phase,
+            cai_shen: info.cai_shen_dir,
+            position: info.position,
+        },
+        yi: info.day_yi,
+        ji: info.day_ji,
+        jieqi: info.jieqi,
+        festival: info.public_holiday,
+    }
 }
 
 // ===== src/chinese_calendar.rs 说明区 =====
@@ -423,7 +438,12 @@ mod tests {
     #[test]
     fn lunar_info_str_shape() {
         // 拼装契约（夹具真值逐字符）：无"拜"前缀混入月相段（FIX004.3），节气/节日不入串
-        let s = get_lunar_bundle_full(local(2026, 9, 23, 12)).0;
+        let bundle = get_lunar_bundle_full(local(2026, 9, 23, 12));
+        let s = bundle.text;
+        assert_eq!(bundle.parts.date, "丙午年（马年）八月十三");
+        assert_eq!(bundle.parts.phase, "渐盈凸月");
+        assert_eq!(bundle.parts.cai_shen, "正北");
+        assert_eq!(bundle.parts.position, "坎位");
         assert_eq!(
             s,
             "丙午年（马年）八月十三午时 月相：渐盈凸月 财神：正北方向（坎位）"
@@ -449,7 +469,7 @@ mod tests {
         let info = get_chinese_lunar_calendar(2035, 1, 1, 12);
         assert!(!info.lunar_year.is_empty());
         assert_eq!(info.public_holiday, "元旦", "T3 元旦兜底应命中");
-        let s = get_lunar_bundle_full(local(2035, 6, 15, 8)).0;
+        let s = get_lunar_bundle_full(local(2035, 6, 15, 8)).text;
         assert!(!s.is_empty(), "农历串应正常产出");
         assert!(holidays(2035).is_none(), "超范围年应返回 None");
     }

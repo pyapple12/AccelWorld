@@ -19,7 +19,6 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-appender = { workspace = true }
-chrono-tz = { workspace = true }
 raw-window-handle = { workspace = true }
 egui_plot = { workspace = true }
 
@@ -37,7 +36,7 @@ serde_json = { workspace = true }
 # version：继承 [workspace.package].version（与 base.json 由测试锚定）；
 #   显示版本经 build.rs 从 rs/config/static/base.json 注入（版本单一来源）
 # 依赖（全部走 workspace.dependencies）：accel-core（单向分层，CI 关卡 4 强制）+
-#   eframe(glow)/egui/image/chrono/tokio/tracing 三件/chrono-tz/
+#   eframe(glow)/egui/image/chrono/tokio/tracing 三件/
 #   raw-window-handle + Windows 档 windows/tray-icon/global-hotkey/
 #   tauri-winrt-notification；serde_json 为 build.rs 版本注入专用
 #   （FIX007.11 订正：原「PL011 占位」表述过时，rodio 属 accel-core 不在本 crate；

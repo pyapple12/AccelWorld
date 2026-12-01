@@ -4,6 +4,8 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use chrono::{DateTime, Datelike, NaiveDate, Offset, Timelike, Utc};
+use chrono_tz::Tz;
 use rusqlite::{Connection, params};
 use serde_json::Value;
 
@@ -545,6 +547,70 @@ pub fn valid_timezone(tz: &str) -> bool {
     tz.parse::<chrono_tz::Tz>().is_ok()
 }
 
+/// 城市当地日期相对本机本地日期（世界页第二行标签）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DayRel {
+    Yesterday,
+    Today,
+    Tomorrow,
+}
+
+/// 城市当地时间快照（PATCH001：世界时钟换算单源）
+const WEEKDAY_CN: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+
+/// 城市当地时间快照（PATCH001：世界时钟换算单源）
+#[derive(Debug, Clone, PartialEq)]
+pub struct CityTime {
+    /// "HH:MM:SS"
+    pub hms: String,
+    /// 当地日期 "YYYY-MM-DD"
+    pub date: String,
+    /// 周几中文（"周一"…"周日"）
+    pub weekday: &'static str,
+    /// "+8" / "-7" / "+5:30"
+    pub offset: String,
+    /// 相对本机本地日期
+    pub day_rel: DayRel,
+    /// 当地 6–18 时视为昼
+    pub is_day: bool,
+}
+
+/// IANA 时区 + UTC 时刻 → 当地时间/偏移/相对日期/昼夜；非法时区返 None
+/// `local_date` 由调用方传入本机本地日期，保证跨时区比较可测
+pub fn city_time(tz: &str, utc: DateTime<Utc>, local_date: NaiveDate) -> Option<CityTime> {
+    let tz: Tz = tz.parse().ok()?;
+    let local = utc.with_timezone(&tz);
+    let seconds = local.offset().fix().local_minus_utc();
+    let sign = if seconds < 0 { "-" } else { "+" };
+    let abs = seconds.abs();
+    let hours = abs / 3600;
+    let minutes = (abs % 3600) / 60;
+    let offset = if minutes == 0 {
+        format!("{sign}{hours}")
+    } else {
+        format!("{sign}{hours}:{minutes:02}")
+    };
+    let day_rel = match (local.date_naive() - local_date).num_days() {
+        -1 => DayRel::Yesterday,
+        0 => DayRel::Today,
+        1 => DayRel::Tomorrow,
+        _ => DayRel::Today,
+    };
+    Some(CityTime {
+        hms: format!(
+            "{:02}:{:02}:{:02}",
+            local.hour(),
+            local.minute(),
+            local.second()
+        ),
+        date: local.format("%Y-%m-%d").to_string(),
+        weekday: WEEKDAY_CN[local.weekday().num_days_from_monday() as usize],
+        offset,
+        day_rel,
+        is_day: (6..18).contains(&local.hour()),
+    })
+}
+
 /// Open-Meteo geocoding URL（调用方用天气/代理通道取 JSON；language 决定返回名称语言）
 pub fn geocode_url(query: &str, language: &str) -> String {
     let mut url = reqwest::Url::parse("https://geocoding-api.open-meteo.com/v1/search")
@@ -737,6 +803,34 @@ mod tests {
             WorldSearch::with_path(dir.0.join("world_cache.sqlite")),
             dir,
         )
+    }
+
+    #[test]
+    fn city_time_offsets_and_day_rel() {
+        // PATCH001：世界时钟换算单源——+8 / -8 / +5:45 / 跨日 / 非法时区
+        use chrono::TimeZone;
+        let utc = Utc.with_ymd_and_hms(2026, 11, 21, 12, 0, 0).unwrap();
+        let local = NaiveDate::from_ymd_opt(2026, 11, 21).unwrap();
+        let sh = city_time("Asia/Shanghai", utc, local).expect("上海可解析");
+        assert_eq!(sh.hms, "20:00:00");
+        assert_eq!(sh.offset, "+8");
+        assert_eq!(sh.date, "2026-11-21");
+        assert_eq!(sh.weekday, "周六");
+        assert_eq!(sh.day_rel, DayRel::Today);
+        assert!(!sh.is_day);
+        let la = city_time("America/Los_Angeles", utc, local).expect("洛杉矶可解析");
+        assert_eq!(la.hms, "04:00:00");
+        assert_eq!(la.offset, "-8");
+        assert!(!la.is_day);
+        let london = city_time("Europe/London", utc, local).expect("伦敦可解析");
+        assert_eq!(london.hms, "12:00:00");
+        assert!(london.is_day);
+        let kathmandu = city_time("Asia/Kathmandu", utc, local).expect("加德满都可解析");
+        assert_eq!(kathmandu.offset, "+5:45");
+        let kiritimati = city_time("Pacific/Kiritimati", utc, local).expect("圣诞岛可解析");
+        assert_eq!(kiritimati.day_rel, DayRel::Tomorrow);
+        assert_eq!(kiritimati.hms, "02:00:00");
+        assert!(city_time("Mars/Olympus", utc, local).is_none());
     }
 
     #[test]

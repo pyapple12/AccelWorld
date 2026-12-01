@@ -30,7 +30,28 @@ pub const PAGE_ORDER: [PageId; 5] = [
     PageId::Alarm,
 ];
 
-/// UI 状态快照（全部字段为后端事实——UI 无状态重建，z.plan 修订一定案）
+/// 设置页代理草稿（PATCH001：UI 输入态，不是后端事实）
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProxyDraft {
+    pub enabled: bool,
+    pub server: String,
+    /// 用户改过、尚未收到保存回执
+    pub dirty: bool,
+}
+
+impl ProxyDraft {
+    /// 从后端偏好快照初始化草稿
+    pub fn from_prefs(prefs: &UiPreferences) -> ProxyDraft {
+        ProxyDraft {
+            enabled: prefs.weather_use_proxy,
+            server: prefs.weather_proxy.clone(),
+            dirty: false,
+        }
+    }
+}
+
+/// UI 状态：后端事实快照 + 页面交互态（草稿/焦点/动画）——PATCH001 注释订正
+/// 后端事实字段由 drain 事件驱动；草稿字段仅 UI 所有，不得当作后端权威值
 #[derive(Debug, Clone)]
 pub struct UiState {
     /// 当前页
@@ -60,6 +81,10 @@ pub struct UiState {
     pub quick_alarm_target: Option<chrono::DateTime<chrono::Local>>,
     /// 会话偏好（启动时拉取；ThemePref 仅存档——A008 #2 定案仅深色，app 侧零消费）
     pub prefs: UiPreferences,
+    /// 设置页代理草稿（PATCH001：与后端事实 prefs 分离；保存回执后同步/回滚）
+    pub proxy_draft: ProxyDraft,
+    /// 代理命令在飞（PATCH001：ConfigSaved 回执时重置草稿/回滚）
+    pub proxy_save_pending: bool,
     /// 设置抽屉开合（.10）
     pub settings_open: bool,
     /// 倒计时目标列表（ConfigSaved 后由 drain 重拉 iface 同步快照）
@@ -160,6 +185,12 @@ impl Default for UiState {
                 weather_use_proxy: base.base_i64("default_weather_use_proxy") != 0,
                 weather_proxy: base.base_str("default_weather_proxy").to_string(),
             },
+            proxy_draft: ProxyDraft {
+                enabled: base.base_i64("default_weather_use_proxy") != 0,
+                server: base.base_str("default_weather_proxy").to_string(),
+                dirty: false,
+            },
+            proxy_save_pending: false,
             settings_open: false,
             countdown_targets: Vec::new(),
             festivals: Vec::new(),
@@ -520,6 +551,13 @@ impl Bus {
                 .collect();
             // PL029：last_city 是 hero 的持久化镜像，ConfigSaved 后重拉同步
             state.prefs.last_city = prefs.last_city;
+            // PATCH001：代理保存回执——成功同步归一化值，失败回滚到后端事实
+            state.prefs.weather_use_proxy = prefs.weather_use_proxy;
+            state.prefs.weather_proxy = prefs.weather_proxy.clone();
+            if state.proxy_save_pending {
+                state.proxy_draft = ProxyDraft::from_prefs(&state.prefs);
+                state.proxy_save_pending = false;
+            }
         }
         if need_rate_resync {
             state.rate = self.iface.get_rate();
@@ -578,6 +616,7 @@ mod tests {
             custom_time: "1:00:00".into(),
             chinese_date: String::new(),
             lunar_info: String::new(),
+            lunar_parts: Default::default(),
             lunar_shichen: String::new(),
             lunar_yi: Vec::new(),
             lunar_ji: Vec::new(),
@@ -589,6 +628,18 @@ mod tests {
             day_hours: 48,
             tick_ms,
         }
+    }
+
+    #[test]
+    fn proxy_draft_initializes_from_prefs() {
+        // PATCH001：草稿从后端事实初始化，dirty 初值 false
+        let mut prefs = UiState::default().prefs;
+        prefs.weather_use_proxy = true;
+        prefs.weather_proxy = "http://127.0.0.1:10808".into();
+        let draft = ProxyDraft::from_prefs(&prefs);
+        assert!(draft.enabled);
+        assert_eq!(draft.server, "http://127.0.0.1:10808");
+        assert!(!draft.dirty);
     }
 
     #[test]

@@ -36,15 +36,18 @@ rs/                              # cargo workspace 根
   assets/world_cache.sqlite      # 世界时钟城市主表（预置 SQLite，291 城；天气跟随 hero 取坐标）
   crates/accel-core/             # 纯业务 crate（零 GUI 依赖，CI 机器强制）
     src/interface.rs             # AppInterface（七域契约）+ FrontendCommand/BackendEvent 总线 + spawn
-    src/types.rs                 # 协议类型转出（TimeInfo/WeatherData/Alarm/DTO/ThemePref）
+    src/types.rs                 # 协议类型转出（TimeInfo/WeatherData/Alarm/DTO/ThemePref/LunarParts）
     src/time_dilation.rs         # 时间膨胀引擎（公式对齐 Python，按日农历缓存 + 时辰现算）
     src/chinese_calendar.rs      # 农历/干支/生肖/节气/节日（lunar-rust + 常量表 + holidays.json）
     src/weather.rs               # 天气解析层 + 传输层（reqwest rustls + 按城 TTL 缓存 + 直连/代理并发竞速 + 冷启动缓存 + 阶梯重试）
     src/alarm.rs                 # Alarm 模型 + AlarmManager + 触发状态机 + Clock 抽象
     src/settings.rs              # 用户配置读写（serde + 字段白名单过滤 + 原子写）
+    src/countdown_input.rs       # 倒计时输入语法解析（年/年月/年月日/月日/时分）
+    src/world_search.rs          # 世界城市搜索 + SQLite 城市主表/缓存 + city_time
+    src/day_cache.rs             # 农历日缓存（v3 结构化 parts）
     src/static_config.rs         # Static 单例（include_str 嵌入 + OnceLock + 域访问器）
     src/audio.rs                 # rodio 预设/自定义铃声播放
-    src/data/                    # 数据表加载器（timezones/weather_codes/continents + 拼音工具；城市主表在 SQLite）
+    src/data/                    # 数据表加载器（timezones/weather_codes+WeatherKind/continents + 拼音工具；城市主表在 SQLite）
     src/util/                    # file_io（原子写/白名单）/ retry（泛型重试）
   crates/accel-app/              # egui 前端 crate
     src/main.rs / lib.rs         # 入口 + build.rs 注入版本（ACCELWORLD_VERSION）
@@ -54,7 +57,7 @@ rs/                              # cargo workspace 根
     src/logging.rs               # tracing 本地日期滚动 + 本地时间戳 + panic hook 崩溃栈
     src/pages/                   # 五页（clock/countdown/world/weather/alarm）+ 设置抽屉（主题/开关/代理/关于）
     src/widgets/                 # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/empty/rate_strip/slider/toast/text_fit）
-    src/tools/                   # 展示运算纯函数（clock/countdown/alarm_text）
+    src/tools/                   # 展示运算纯函数（clock 文案/countdown 剩余时间/alarm_text）
     src/platform/                # 系统集成（tray/notify/hotkey，非 Windows 桩化）
   assets/                        # 托盘图标等内嵌资源
   .logs/                         # 运行日志（每日独立文件，gitignore）
@@ -129,7 +132,7 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 ### 3.6 前后端解耦 — interface 七域 + 命令/事件总线
 
 - `AppInterface`：world/weather/settings 等各域持有（Arc），提供同步查询（拉）+ 命令/事件通道（推）
-- `FrontendCommand`（UI 意图：SetRate/ApplyRate/AddAlarm/SetTheme/Quit…）与 `BackendEvent`（后端事实：Tick/WeatherUpdated/AlarmTriggered/ConfigSaved…）全变体一次定义
+- `FrontendCommand`（UI 意图：SetRate/ApplyRate/AddAlarm/AddWorldCityEntry/AddCountdownTarget/SetWeatherProxy/Quit…）与 `BackendEvent`（后端事实：Tick/WeatherUpdated/AlarmTriggered/ConfigSaved…）全变体一次定义
 - `bus.rs`（app 侧）：每帧 `logic()` 首行 drain 全部事件 → `UiState::apply` 更新快照；命令经 `send` 统一出口
 - 硬保障：CI 关卡 4 校验 core 依赖树零 egui/eframe（单向分层从约定升级为机器强制）
 
