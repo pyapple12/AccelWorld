@@ -54,7 +54,7 @@ impl Pages {
             countdown: CountdownPage::default(),
             world: WorldPage::default(),
             weather: WeatherPage,
-            alarm: AlarmPage,
+            alarm: AlarmPage::default(),
         }
     }
 
@@ -274,7 +274,10 @@ pub struct WeatherPage;
 
 /// 闹钟页（impl 在 pages/alarm.rs——抽屉页）
 #[derive(Default)]
-pub struct AlarmPage;
+pub struct AlarmPage {
+    /// 列表滚动状态（公共组件）
+    pub list_scroll: crate::widgets::list_scroll::ListScrollState,
+}
 
 /// 设置抽屉 true→false 时提交代理输入（纯函数可测）
 pub fn proxy_commit_on_close(was_open: bool, open: bool) -> bool {

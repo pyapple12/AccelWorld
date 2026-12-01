@@ -7,9 +7,13 @@ use accel_core::alarm::{default_sound_type, default_sound_value, quick_target};
 use accel_core::types::FrontendCommand;
 use chrono::Local;
 
-/// 快捷 chips 文案（纯函数可测）：分钟数 → "N 分钟后"
+/// 快捷按钮文案（纯函数可测）：分钟数 → 15分钟 / 30分钟 / 1小时 / 2小时
 pub fn quick_label(minutes: i64) -> String {
-    format!("{minutes} 分钟后")
+    match minutes {
+        60 => "1小时".to_string(),
+        120 => "2小时".to_string(),
+        _ => format!("{minutes}分钟"),
+    }
 }
 
 /// HH:MM 合法性（纯函数可测，A008 #13）：两位小时(00-23)+冒号+两位分钟(00-59)
@@ -54,110 +58,52 @@ impl crate::pages::Page for crate::pages::AlarmPage {
             ),
             egui::vec2(avail.width(), footer_h),
         );
-        let quick_h = {
-            let meta_font = crate::theme::font_medium(crate::theme::font_size("meta"));
-            let label_h = crate::widgets::text_metrics::height(
-                ui.ctx(),
-                &meta_font,
-                crate::widgets::text_ink::InkKind::Cjk,
-            );
-            let chip_h = quick_chip_height(ui);
-            let gap = crate::theme::spacing_f32("xs");
-            let pad = crate::theme::spacing_f32("lg");
-            if avail.width() > 380.0 {
-                label_h + gap + chip_h + pad
-            } else {
-                label_h + gap + chip_h + gap + chip_h + pad
+
+        let hero_h = hero_height(ui);
+        let quick_h = quick_row_height(ui);
+        let gap = crate::widgets::box_stack::gap();
+        let header_h = (hero_h + gap + quick_h + gap).min(body_h);
+        let header_rect =
+            egui::Rect::from_min_size(body_rect.min, egui::vec2(body_rect.width(), header_h));
+        let list_rect = egui::Rect::from_min_max(
+            egui::pos2(body_rect.left(), header_rect.bottom()),
+            body_rect.max,
+        );
+
+        if header_h > crate::theme::layout_f64("list_visible_eps") {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(header_rect), |ui| {
+                ui.set_clip_rect(header_rect);
+                let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
+                let hero = stack.next(ui, hero_h);
+                draw_hero_placeholder(ui, hero, &ink);
+                let quick = stack.next(ui, quick_h);
+                draw_quick_row(ui, quick, bus, &ink);
+            });
+        }
+
+        if state.alarms.is_empty() {
+            if list_rect.height() >= crate::widgets::empty::min_height(ui) {
+                crate::widgets::empty::card_at(
+                    ui,
+                    list_rect,
+                    "还没有闹钟",
+                    "用下方表单新建，或点上方快捷添加",
+                );
             }
-        };
-        let row_h = {
-            let time_h = crate::widgets::text_metrics::height(
-                ui.ctx(),
-                &digits::digit_font(crate::theme::font_size("title")),
-                crate::widgets::text_ink::InkKind::Digits,
-            );
-            time_h.max(switch::height()) + crate::theme::spacing_f32("xl")
-        };
-
-        ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect), |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
+        } else if list_rect.height() > crate::theme::layout_f64("list_visible_eps") {
+            crate::widgets::list_scroll::show(
+                ui,
+                list_rect,
+                "alarm_list",
+                "LAYOUT_ALARM_LIST",
+                &mut self.list_scroll,
+                |ui| {
                     let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
-
-                    // 快捷添加盒
-                    let quick = stack.next(ui, quick_h);
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(quick), |ui| {
-                        let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
-                        let label_h = crate::widgets::text_metrics::height(
-                            ui.ctx(),
-                            &label_font,
-                            crate::widgets::text_ink::InkKind::Cjk,
-                        );
-                        let quick_label_ink = crate::widgets::text_ink::measure(
-                            ui,
-                            "快捷添加",
-                            &label_font,
-                            crate::widgets::text_ink::InkKind::Cjk,
-                        );
-                        ui.painter().text(
-                            egui::pos2(
-                                quick.left(),
-                                quick_label_ink.top_for_bottom(quick.top() + label_h),
-                            ),
-                            egui::Align2::LEFT_TOP,
-                            "快捷添加",
-                            label_font,
-                            ink.muted,
-                        );
-                        ui.add_space(label_h + 6.0);
-                        if ui.available_width() > 380.0 {
-                            ui.horizontal_wrapped(|ui| {
-                                for &minutes in crate::pages::quick_alarm_minutes() {
-                                    if quick_chip(ui, &quick_label(minutes)) {
-                                        let draft = quick_target(minutes, Local::now());
-                                        bus.send(FrontendCommand::AddAlarm(draft));
-                                    }
-                                    ui.add_space(6.0);
-                                }
-                            });
-                        } else {
-                            egui::Grid::new("quick_alarm_grid")
-                                .num_columns(2)
-                                .spacing([6.0, 6.0])
-                                .show(ui, |ui| {
-                                    for (i, &minutes) in
-                                        crate::pages::quick_alarm_minutes().iter().enumerate()
-                                    {
-                                        if quick_chip(ui, &quick_label(minutes)) {
-                                            let draft = quick_target(minutes, Local::now());
-                                            bus.send(FrontendCommand::AddAlarm(draft));
-                                        }
-                                        if i % 2 == 1 {
-                                            ui.end_row();
-                                        }
-                                    }
-                                });
-                        }
-                    });
-
-                    // 空态盒
-                    if state.alarms.is_empty() {
-                        let rect = stack.next(ui, 96.0);
-                        crate::widgets::empty::card_at(
-                            ui,
-                            rect,
-                            "还没有闹钟",
-                            "用下方表单新建，或点上方快捷添加",
-                        );
-                    }
-
-                    // 行卡盒
                     let alarms = state.alarms.clone();
                     let pulse = crate::widgets::motion::list_pulse(state, "alarm");
                     let last = alarms.len().saturating_sub(1);
                     for (i, alarm) in alarms.iter().enumerate() {
-                        let rect = stack.next(ui, row_h);
+                        let rect = stack.next(ui, row_height(ui));
                         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                             if i == last && pulse < 1.0 {
                                 ui.set_opacity(0.55 + 0.45 * pulse);
@@ -165,8 +111,9 @@ impl crate::pages::Page for crate::pages::AlarmPage {
                             draw_alarm_row(ui, rect, state, bus, alarm, &ink);
                         });
                     }
-                });
-        });
+                },
+            );
+        }
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(footer_rect), |ui| {
             draw_footer(ui, state, bus);
@@ -174,77 +121,263 @@ impl crate::pages::Page for crate::pages::AlarmPage {
     }
 }
 
-/// 快捷 chip 高度：文字盒高 + 上下 padding
-fn quick_chip_height(ui: &egui::Ui) -> f32 {
-    let font = crate::theme::font_medium(crate::theme::font_size("body"));
+/// hero 盒高：与倒计时页同一套三行几何
+fn hero_height(ui: &egui::Ui) -> f32 {
+    let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
+    let big_font = crate::theme::font_semibold(crate::theme::font_size("title"));
+    let date_font = crate::theme::font_regular(crate::theme::font_size("meta"));
+    let line1 = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &label_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let line2 = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &big_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let line3 = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &date_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    2.0 * crate::theme::layout_f32("hero_pad_y")
+        + line1
+        + crate::theme::layout_f32("hero_line_gap")
+        + line2
+        + crate::theme::layout_f32("hero_line_gap")
+        + line3
+}
+
+/// hero 占位：真实“下一个快捷闹钟”接线前，先固定显示空状态
+fn draw_hero_placeholder(ui: &egui::Ui, rect: egui::Rect, ink: &crate::theme::Ink) {
+    let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
+    let big_font = crate::theme::font_semibold(crate::theme::font_size("title"));
+    let date_font = crate::theme::font_regular(crate::theme::font_size("meta"));
+    let pad_x = crate::theme::layout_f32("hero_pad_x");
+    let pad_y = crate::theme::layout_f32("hero_pad_y");
+    let line_gap = crate::theme::layout_f32("hero_line_gap");
+    let line1 = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &label_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let line2 = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &big_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let line3 = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &date_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(
+        rect,
+        egui::epaint::CornerRadius::same(crate::theme::radius_px("md") as u8),
+        crate::theme::card_bg(),
+    );
+    painter.rect_stroke(
+        rect,
+        egui::epaint::CornerRadius::same(crate::theme::radius_px("md") as u8),
+        egui::Stroke::new(
+            crate::theme::layout_f64("hero_border"),
+            crate::theme::accent_color(),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let label = "下一个闹钟";
+    let label_ink = crate::widgets::text_ink::measure(
+        ui,
+        label,
+        &label_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let top = rect.top() + pad_y;
+    let line1_bottom = top + line1;
+    painter.text(
+        egui::pos2(rect.left() + pad_x, label_ink.top_for_bottom(line1_bottom)),
+        egui::Align2::LEFT_TOP,
+        label,
+        label_font,
+        ink.muted,
+    );
+    let line2_bottom = line1_bottom + line_gap + line2;
+    let empty = "没有快捷闹钟";
+    let empty_ink = crate::widgets::text_ink::measure(
+        ui,
+        empty,
+        &big_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    painter.text(
+        egui::pos2(rect.left() + pad_x, empty_ink.top_for_bottom(line2_bottom)),
+        egui::Align2::LEFT_TOP,
+        empty,
+        big_font,
+        ink.muted,
+    );
+    let line3_bottom = line2_bottom + line_gap + line3;
+    let date = "响铃时间：—";
+    let date_ink = crate::widgets::text_ink::measure(
+        ui,
+        date,
+        &date_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    painter.text(
+        egui::pos2(rect.left() + pad_x, date_ink.top_for_bottom(line3_bottom)),
+        egui::Align2::LEFT_TOP,
+        date,
+        date_font,
+        ink.meta,
+    );
+    let icon_size = crate::theme::layout_f32("hero_icon_size");
+    let icon_center = egui::pos2(
+        rect.right() - pad_x - icon_size / 2.0,
+        line1_bottom - line1 / 2.0,
+    );
+    icons::draw(
+        &painter,
+        icon_center,
+        icon_size,
+        icons::Icon::Bell,
+        ink.meta,
+    );
+}
+
+/// 快捷添加行高：meta 文字盒 + 上下 chip padding
+fn quick_row_height(ui: &egui::Ui) -> f32 {
+    let font = crate::theme::font_medium(crate::theme::font_size("meta"));
     crate::widgets::text_metrics::height(ui.ctx(), &font, crate::widgets::text_ink::InkKind::Cjk)
         + 2.0 * crate::theme::layout_f32("chip_pad_y")
 }
 
-/// 快捷 chip：有边界控件（hover 亮边，不填金）；返回点击
-fn quick_chip(ui: &mut egui::Ui, text: &str) -> bool {
-    let ink = crate::theme::ink();
-    let font = crate::theme::font_medium(crate::theme::font_size("body"));
-    let w = ui
+/// 快捷添加行：4 个固定宽度胶囊，间距 8px；宽度按最宽文案现算
+fn draw_quick_row(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    bus: &crate::bus::Bus,
+    ink: &crate::theme::Ink,
+) {
+    let font = crate::theme::font_medium(crate::theme::font_size("meta"));
+    let label = "快捷添加";
+    let label_w = ui
         .painter()
-        .layout_no_wrap(text.to_string(), font.clone(), ink.body)
+        .layout_no_wrap(label.to_string(), font.clone(), ink.muted)
         .rect
-        .width()
-        + 2.0 * crate::theme::spacing_f32("md");
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(w, quick_chip_height(ui)), egui::Sense::click());
-    let hover = resp.hovered() || resp.has_focus();
-    ui.painter().rect_filled(
-        rect,
-        egui::epaint::CornerRadius::same(8),
-        if hover {
-            crate::theme::hover_bg()
-        } else {
-            crate::theme::card_bg()
-        },
-    );
-    ui.painter().rect_stroke(
-        rect,
-        egui::epaint::CornerRadius::same(8),
-        egui::Stroke::new(
-            1.0,
-            if hover {
-                crate::theme::border_strong_color()
-            } else {
-                crate::theme::border_color()
-            },
-        ),
-        egui::StrokeKind::Inside,
+        .width();
+    let label_y = crate::widgets::text_ink::top_for_center(
+        ui,
+        label,
+        &font,
+        crate::widgets::text_ink::InkKind::Cjk,
+        rect.center().y,
     );
     ui.painter().text(
-        egui::pos2(
-            rect.center().x,
-            crate::widgets::text_ink::top_for_center(
-                ui,
-                text,
-                &font,
-                crate::widgets::text_ink::InkKind::Cjk,
-                rect.center().y,
-            ),
-        ),
-        egui::Align2::CENTER_TOP,
-        text,
+        egui::pos2(rect.left(), label_y),
+        egui::Align2::LEFT_TOP,
+        label,
         font.clone(),
-        if hover { ink.strong } else { ink.body },
+        ink.muted,
     );
-    if resp.has_focus() {
+
+    let items = crate::pages::quick_alarm_minutes();
+    let labels: Vec<String> = items.iter().map(|&minutes| quick_label(minutes)).collect();
+    let max_text_w = labels
+        .iter()
+        .map(|text| {
+            ui.painter()
+                .layout_no_wrap(text.clone(), font.clone(), ink.body)
+                .rect
+                .width()
+        })
+        .fold(0.0_f32, f32::max);
+    let pad_x = crate::theme::spacing_f32("sm");
+    let btn_w = max_text_w + 2.0 * pad_x;
+    let gap = crate::theme::spacing_f32("sm");
+    let label_gap = crate::theme::layout_f32("festival_label_gap");
+    let mut x = rect.left() + label_w + label_gap;
+    for (i, (&minutes, text)) in items.iter().zip(labels.iter()).enumerate() {
+        let cell =
+            egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(btn_w, rect.height()));
+        let resp = ui
+            .interact(
+                cell,
+                egui::Id::unique(("quick_alarm", i)),
+                egui::Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let hover = crate::widgets::motion::hover_t(
+            ui.ctx(),
+            egui::Id::unique(("quick_alarm_hover", i)),
+            resp.hovered(),
+            crate::theme::motion_ms("card_hover_ms"),
+        );
+        let radius = egui::epaint::CornerRadius::same((cell.height() / 2.0) as u8);
+        ui.painter().rect_filled(
+            cell,
+            radius,
+            crate::widgets::motion::lerp_color(
+                crate::theme::card_bg(),
+                crate::theme::hover_bg(),
+                hover,
+            ),
+        );
         ui.painter().rect_stroke(
-            rect,
-            egui::epaint::CornerRadius::same(8),
-            egui::Stroke::new(1.5, ink.knob),
+            cell,
+            radius,
+            egui::Stroke::new(
+                1.0,
+                crate::widgets::motion::lerp_color(
+                    crate::theme::border_color(),
+                    crate::theme::border_strong_color(),
+                    hover,
+                ),
+            ),
             egui::StrokeKind::Inside,
         );
+        let text_y = crate::widgets::text_ink::top_for_center(
+            ui,
+            text,
+            &font,
+            crate::widgets::text_ink::InkKind::Cjk,
+            cell.center().y,
+        );
+        ui.painter().text(
+            egui::pos2(cell.center().x, text_y),
+            egui::Align2::CENTER_TOP,
+            text,
+            font.clone(),
+            crate::widgets::motion::lerp_color(crate::theme::accent_color(), ink.strong, hover),
+        );
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                cell.expand(1.0),
+                egui::epaint::CornerRadius::same((cell.height() / 2.0) as u8 + 1),
+                egui::Stroke::new(1.5, ink.knob),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let keyboard = resp.has_focus()
+            && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+        if resp.clicked() || keyboard {
+            let draft = quick_target(minutes, Local::now());
+            bus.send(FrontendCommand::AddAlarm(draft));
+        }
+        x += btn_w + gap;
     }
-    let keyboard = resp.has_focus()
-        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
-    let clicked = resp.clicked() || keyboard;
-    let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    clicked
+}
+
+/// 闹钟行高：时刻/开关取高者 + 上下留白
+fn row_height(ui: &egui::Ui) -> f32 {
+    let time_h = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &digits::digit_font(crate::theme::font_size("title")),
+        crate::widgets::text_ink::InkKind::Digits,
+    );
+    time_h.max(switch::height()) + crate::theme::spacing_f32("xl")
 }
 
 /// 闹钟行：开关 + 时刻 + 标签/重复 + Trash
@@ -430,24 +563,16 @@ pub fn alarm_add_error(
     None
 }
 
-/// 页脚高度：字段固定盒 + footer_gap + 错误行（恒占位）+ footer_gap + 按钮 + footer_bottom
+/// 页脚高度：字段固定盒 + footer_gap + 按钮 + footer_bottom（与倒计时同）
 fn footer_height(ui: &egui::Ui) -> f32 {
-    let meta_font = crate::theme::font_regular(crate::theme::font_size("meta"));
-    let meta_h = crate::widgets::text_metrics::height(
-        ui.ctx(),
-        &meta_font,
-        crate::widgets::text_ink::InkKind::Cjk,
-    );
     let gap = crate::theme::layout_f32("footer_gap");
     crate::widgets::field::fixed_height(ui)
-        + gap
-        + meta_h
         + gap
         + crate::widgets::primary_button::height(ui)
         + crate::theme::layout_f32("footer_bottom")
 }
 
-/// 页脚：标签 + HH:MM + 添加；固定盒布局
+/// 页脚：标签 + HH:MM + 添加；固定盒布局，错误内联在标签行右端
 fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bus::Bus) {
     let avail = ui.available_width();
     let gap = crate::theme::layout_f32("footer_gap");
@@ -475,30 +600,6 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
         state.alarm_draft_error = None;
     }
     ui.add_space(gap);
-    // 错误行恒占位（说明区承诺）：有错误画红字，无错误留空——列表体高度不跳动
-    let err_font = crate::theme::font_regular(crate::theme::font_size("meta"));
-    let err_h = crate::widgets::text_metrics::height(
-        ui.ctx(),
-        &err_font,
-        crate::widgets::text_ink::InkKind::Cjk,
-    );
-    let (err_rect, _) = ui.allocate_exact_size(egui::vec2(avail, err_h), egui::Sense::hover());
-    if let Some(err) = &state.alarm_draft_error {
-        let ink = crate::widgets::text_ink::measure(
-            ui,
-            err,
-            &err_font,
-            crate::widgets::text_ink::InkKind::Cjk,
-        );
-        ui.painter().text(
-            egui::pos2(err_rect.right(), ink.top_for_bottom(err_rect.bottom())),
-            egui::Align2::RIGHT_TOP,
-            err,
-            err_font,
-            crate::theme::ink().danger,
-        );
-    }
-    ui.add_space(gap);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space((avail - button_w).max(0.0));
@@ -514,7 +615,10 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
             &state.alarms,
             max,
         ) {
-            Some(err) => state.alarm_draft_error = Some(err),
+            Some(err) => {
+                tracing::warn!("闹钟添加失败（静默）: {err}");
+                state.alarm_draft_error = Some(err);
+            }
             None => {
                 state.alarm_draft_error = None;
                 bus.send(FrontendCommand::AddAlarm(accel_core::alarm::AlarmDraft {
@@ -530,6 +634,28 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
                 state.alarm_draft_time.clear();
             }
         }
+    }
+    if state.alarm_draft_error.is_some() {
+        let font = crate::theme::font_semibold(crate::theme::font_size("meta"));
+        let label_h = crate::widgets::text_metrics::height(
+            ui.ctx(),
+            &font,
+            crate::widgets::text_ink::InkKind::Cjk,
+        );
+        let rect = ui.max_rect();
+        let err_ink = crate::widgets::text_ink::measure(
+            ui,
+            "输入错误！",
+            &font,
+            crate::widgets::text_ink::InkKind::Cjk,
+        );
+        ui.painter().text(
+            egui::pos2(rect.right(), err_ink.top_for_bottom(rect.top() + label_h)),
+            egui::Align2::RIGHT_TOP,
+            "输入错误！",
+            font,
+            crate::theme::ink().danger,
+        );
     }
 }
 
@@ -549,8 +675,10 @@ mod tests {
 
     #[test]
     fn quick_label_format() {
-        assert_eq!(quick_label(15), "15 分钟后");
-        assert_eq!(quick_label(240), "240 分钟后");
+        assert_eq!(quick_label(15), "15分钟");
+        assert_eq!(quick_label(30), "30分钟");
+        assert_eq!(quick_label(60), "1小时");
+        assert_eq!(quick_label(120), "2小时");
     }
 
     #[test]
