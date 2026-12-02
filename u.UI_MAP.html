@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.4</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.5</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -1115,6 +1115,66 @@
       }
 
       /* ===== 闹钟 ===== */
+      .alarm-card {
+        position: relative;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .alarm-label-row {
+        position: relative;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+      .alarm-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .alarm-main-row {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        position: relative;
+      }
+      .repeat-dots {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
+        position: relative;
+      }
+      .repeat-dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        border: 1px solid var(--border);
+        color: var(--meta);
+        font-size: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 16px;
+      }
+      .repeat-dot.gold {
+        border-color: var(--gold);
+        color: var(--gold);
+        background: rgba(232, 181, 68, 0.18);
+      }
+      .repeat-dot.green {
+        border-color: var(--success);
+        color: var(--success);
+        background: rgba(95, 175, 138, 0.18);
+      }
+      .alarm-card .trash {
+        margin-left: 0;
+      }
       .alarm-hero {
         position: relative;
         border: 1px solid var(--gold);
@@ -1860,8 +1920,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.7.4</span>
-        <span class="badge">V0.6.7.4</span>
+        <span class="badge gold">基线 V0.6.7.5</span>
+        <span class="badge">V0.6.7.5</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -3130,7 +3190,8 @@
             <h2>闹钟页</h2>
             <p>
               抽屉页。固定头是一次性快速闹钟 Hero +
-              快捷添加行；快捷胶囊只启动内存倒计时，不新增闹钟卡。列表独立滚动，添加表单固定在页脚。
+              快捷添加行；快捷胶囊只启动内存倒计时，不新增闹钟卡。闹钟卡两行：标签在上一行居中，下一行开关/时刻/8
+              个重复圆按钮/删除；列表独立滚动，添加表单固定在页脚。
             </p>
           </div>
         </div>
@@ -3184,44 +3245,64 @@
                         <span class="quick-chip">2小时</span>
                       </div>
 
-                      <div class="alarm-row">
+                      <div class="alarm-card">
                         <span class="tag" style="right: 8px; top: -8px"
                           >H4</span
                         >
-                        <span class="switch on"
-                          ><span class="tag" style="left: -4px; top: -13px"
-                            >H5</span
-                          ></span
-                        >
-                        <span class="alarm-time">07:00</span>
-                        <span class="alarm-label">起床 · 工作日</span>
-                        <span class="trash"
-                          ><svg class="ico"><use href="#i-trash" /></svg
-                        ></span>
+                        <div class="alarm-label-row">
+                          <span class="tag" style="left: 8px; top: -8px"
+                            >H7</span
+                          >
+                          <span class="alarm-title">起床</span>
+                        </div>
+                        <div class="alarm-main-row">
+                          <span class="switch on"
+                            ><span class="tag" style="left: -4px; top: -13px"
+                              >H5</span
+                            ></span
+                          >
+                          <span class="alarm-time">07:00</span>
+                          <span class="repeat-dots">
+                            <span class="tag" style="left: 8px; top: -13px"
+                              >H15</span
+                            >
+                            <span class="repeat-dot gold">次</span>
+                            <span class="repeat-dot">一</span>
+                            <span class="repeat-dot">二</span>
+                            <span class="repeat-dot">三</span>
+                            <span class="repeat-dot">四</span>
+                            <span class="repeat-dot">五</span>
+                            <span class="repeat-dot">六</span>
+                            <span class="repeat-dot">日</span>
+                          </span>
+                          <span class="trash"
+                            ><svg class="ico"><use href="#i-trash" /></svg
+                          ></span>
+                        </div>
                       </div>
-                      <div class="alarm-row">
-                        <span class="switch on"></span>
-                        <span class="alarm-time">09:30</span>
-                        <span class="alarm-label">项目会议</span>
-                        <span class="tag" style="left: 140px; top: -8px"
-                          >H7</span
-                        >
-                        <span class="trash"
-                          ><svg class="ico"><use href="#i-trash" /></svg
-                        ></span>
-                      </div>
-                      <div class="alarm-row off">
-                        <span class="switch"></span>
-                        <span class="alarm-time">22:00</span>
-                        <span class="alarm-label">阅读</span>
-                        <span
-                          class="tag"
-                          style="left: calc(100% - 44px); top: -8px"
-                          >H8</span
-                        >
-                        <span class="trash"
-                          ><svg class="ico"><use href="#i-trash" /></svg
-                        ></span>
+                      <div class="alarm-card">
+                        <div class="alarm-label-row">
+                          <span class="alarm-title">项目会议</span>
+                        </div>
+                        <div class="alarm-main-row">
+                          <span class="switch on"></span>
+                          <span class="alarm-time">09:30</span>
+                          <span class="repeat-dots">
+                            <span class="repeat-dot">次</span>
+                            <span class="repeat-dot green">一</span>
+                            <span class="repeat-dot">二</span>
+                            <span class="repeat-dot green">三</span>
+                            <span class="repeat-dot">四</span>
+                            <span class="repeat-dot green">五</span>
+                            <span class="repeat-dot">六</span>
+                            <span class="repeat-dot">日</span>
+                          </span>
+                          <span class="trash"
+                            ><span class="tag" style="right: 0; top: -12px"
+                              >H8</span
+                            ><svg class="ico"><use href="#i-trash" /></svg
+                          ></span>
+                        </div>
                       </div>
                     </div>
                     <div class="drawer-foot">
@@ -3274,7 +3355,7 @@
             </div>
             <figcaption>
               闹钟页。Hero
-              空态显示“没有快捷闹钟”，点击快捷胶囊后显示“还剩”倒计时；快捷胶囊不新增闹钟卡，开关位置是主信号。
+              空态显示“没有快捷闹钟”，点击快捷胶囊后显示“还剩”倒计时；快捷胶囊不新增闹钟卡。闹钟卡两行：标签居中，下一行开关/时刻/重复圆按钮/删除；单次金、星期绿。
             </figcaption>
           </figure>
           <aside class="legend-panel">
@@ -3293,7 +3374,10 @@
               <tr>
                 <td class="id">H4</td>
                 <td class="nm">闹钟行</td>
-                <td class="ds">46.0px；开关/时刻/标签·重复/删除</td>
+                <td class="ds">
+                  64.5px；两行：标签 section 20 居中；主行开关/时刻/8
+                  圆按钮/删除，项目间距 5
+                </td>
               </tr>
               <tr>
                 <td class="id">H5</td>
@@ -3307,13 +3391,20 @@
               </tr>
               <tr>
                 <td class="id">H7</td>
-                <td class="nm">标签 / 重复</td>
-                <td class="ds">16px；超宽省略 + tooltip</td>
+                <td class="nm">标签</td>
+                <td class="ds">section 20；上置居中；超宽省略 + tooltip</td>
               </tr>
               <tr>
                 <td class="id">H8</td>
                 <td class="nm">闹钟删除</td>
-                <td class="ds">16px Trash；两步武装</td>
+                <td class="ds">16×16 图标盒；两步武装</td>
+              </tr>
+              <tr>
+                <td class="id">H15</td>
+                <td class="nm">重复圆按钮</td>
+                <td class="ds">
+                  次 + 周一至周日；8 个均分、间距 5；一次金/星期绿
+                </td>
               </tr>
               <tr>
                 <td class="id">H10</td>
@@ -3433,7 +3524,7 @@
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I8</span
                         ><span class="slabel">版本</span
-                        ><span class="svalue">0.6.7.4</span>
+                        ><span class="svalue">0.6.7.5</span>
                       </div>
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I9</span
@@ -3533,7 +3624,7 @@
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.7.4</td>
+                <td class="ds">只读；当前 0.6.7.5</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
@@ -4052,7 +4143,7 @@
               </tr>
               <tr>
                 <td>世界城市行 / 闹钟行</td>
-                <td>64.5 / 46.0</td>
+                <td>64.5 / 64.5</td>
                 <td><code>world.rs</code> / <code>alarm.rs</code></td>
               </tr>
               <tr>
@@ -4421,7 +4512,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.4</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.5</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span

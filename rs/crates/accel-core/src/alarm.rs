@@ -2,7 +2,7 @@
 //! 数据模型（serde 持久化兼容）/ 预设铃声枚举与参数表 / AlarmManager 状态机 /
 //! Clock 抽象（可测性核心——杜绝真睡眠测试）
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, Timelike};
 use serde::Serialize;
@@ -231,6 +231,40 @@ impl Alarm {
             .is_some_and(|planned| planned < now.naive_local())
     }
 
+    /// 启动补提醒判定：上次运行后到当前分钟前，是否错过一次计划时刻
+    /// 单次按 scheduled_at；循环回看最近 7 天，命中任一选中星期即算一次
+    pub fn missed_since(&self, last_run: NaiveDateTime, now: DateTime<Local>) -> bool {
+        let Some((hour, minute)) = parse_alarm_hhmm(&self.time) else {
+            return false;
+        };
+        let Some(now_floor) = now
+            .naive_local()
+            .with_second(0)
+            .and_then(|t| t.with_nanosecond(0))
+        else {
+            return false;
+        };
+        if last_run >= now_floor {
+            return false;
+        }
+        if self.repeat_days.is_empty() {
+            return self
+                .scheduled_at()
+                .is_some_and(|planned| planned > last_run && planned < now_floor);
+        }
+        let today = now_floor.date();
+        if !self
+            .repeat_days
+            .contains(&(today.weekday().num_days_from_monday() as i64))
+        {
+            return false;
+        }
+        let Some(occurrence) = today.and_hms_opt(hour, minute, 0) else {
+            return false;
+        };
+        occurrence > last_run && occurrence < now_floor
+    }
+
     /// 触发判定状态机（Python should_trigger_on 逐行对齐）
     /// 顺序：enabled → 时分等值 → repeat_days 空? 一次性路径（计划触发时刻
     /// =created_at 计划日 + 目标时分，数据异常保守不触发）/ 星期命中
@@ -401,6 +435,8 @@ pub struct AlarmManager {
     max_alarms: usize,
     /// alarm_id → "YYYY-MM-DD HH:MM"（含日期维度，跨天不误判，S8.1）
     last_triggered: HashMap<String, String>,
+    /// 装载期被自动禁用的过期单次闹钟 id（启动补提醒可识别，手动禁用不在此列）
+    pub(crate) expired_on_load: HashSet<String>,
 }
 
 impl AlarmManager {
@@ -410,6 +446,7 @@ impl AlarmManager {
             alarms: Vec::new(),
             max_alarms: Static::get().base_i64("max_alarms") as usize,
             last_triggered: HashMap::new(),
+            expired_on_load: HashSet::new(),
         }
     }
 
@@ -436,6 +473,7 @@ impl AlarmManager {
         if let Some(pos) = self.alarms.iter().position(|a| a.id == alarm_id) {
             self.alarms.remove(pos);
             self.last_triggered.remove(alarm_id);
+            self.expired_on_load.remove(alarm_id);
             return true;
         }
         false
@@ -444,13 +482,22 @@ impl AlarmManager {
     /// 编辑替换：保留原 ID 原位替换；去重检查排除自身（FIX003.7）
     /// FIX010.7：入参防线——时间非法拒绝 + 重复日规范化（A009 #2 同形态复发预防，
     /// ReplaceAlarm 接线前兜底，与 from_draft 同一防御口径）
-    pub fn replace_alarm(&mut self, alarm: Alarm) -> bool {
+    /// 循环 -> 单次时刷新 created_at，使单次目标从当前时刻重新排期
+    pub fn replace_alarm(&mut self, alarm: Alarm, now: DateTime<Local>) -> bool {
         if parse_alarm_hhmm(&alarm.time).is_none() {
             tracing::warn!("替换闹钟时间非法，拒绝: {:?}", alarm.time);
             return false;
         }
+        let old_days = self
+            .alarms
+            .iter()
+            .find(|e| e.id == alarm.id)
+            .map(|e| e.repeat_days.clone());
         let mut alarm = alarm;
         alarm.repeat_days = normalize_i64_days(&alarm.repeat_days);
+        if old_days.is_some_and(|days| !days.is_empty()) && alarm.repeat_days.is_empty() {
+            alarm.created_at = iso_of(now.naive_local());
+        }
         if self
             .alarms
             .iter()
@@ -461,6 +508,7 @@ impl AlarmManager {
         }
         if let Some(pos) = self.alarms.iter().position(|e| e.id == alarm.id) {
             self.alarms[pos] = alarm;
+            self.expired_on_load.remove(&self.alarms[pos].id);
             return true;
         }
         false
@@ -480,6 +528,7 @@ impl AlarmManager {
                 alarm.created_at = iso_of(now.naive_local());
             }
             alarm.enabled = !alarm.enabled;
+            self.expired_on_load.remove(alarm_id);
             return true;
         }
         false
@@ -496,6 +545,30 @@ impl AlarmManager {
             return true;
         }
         false
+    }
+
+    /// 取走 last_run 之后、当前分钟前错过的闹钟：单次从列表删除，循环保留
+    /// 启动补提醒与运行中睡眠唤醒共用
+    pub fn take_missed_since(
+        &mut self,
+        last_run: NaiveDateTime,
+        now: DateTime<Local>,
+    ) -> Vec<Alarm> {
+        let mut missed = Vec::new();
+        let mut remove_ids = Vec::new();
+        for alarm in &self.alarms {
+            let armed = alarm.enabled || self.expired_on_load.contains(&alarm.id);
+            if armed && alarm.missed_since(last_run, now) {
+                missed.push(alarm.clone());
+                if alarm.is_one_time() {
+                    remove_ids.push(alarm.id.clone());
+                }
+            }
+        }
+        for id in remove_ids {
+            self.remove_alarm(&id);
+        }
+        missed
     }
 
     /// 触发检查（Python check_alarms 对等）：disabled 跳过 → 同分钟去重 →
@@ -553,9 +626,11 @@ impl AlarmManager {
         }
         // 过期一次性禁用：计划触发时刻已过（A005 #1 修正判据——原"创建日 < 今日"
         // 会误禁"昨日建、次日触发"的待触发条目，见 is_expired_at）
+        self.expired_on_load.clear();
         for alarm in &mut loaded {
             if alarm.is_expired_at(now) {
                 alarm.enabled = false;
+                self.expired_on_load.insert(alarm.id.clone());
                 let planned = alarm
                     .scheduled_at()
                     .map(|t| t.date().to_string())
@@ -893,7 +968,7 @@ mod tests {
         let mut edited = a1.clone();
         edited.label = "b".into();
         edited.time = "08:00".into();
-        assert!(m.replace_alarm(edited));
+        assert!(m.replace_alarm(edited, local(2026, 5, 2, 10, 0)));
         let other = Alarm::from_json_value(&alarm_json(
             "id3",
             "c",
@@ -907,7 +982,10 @@ mod tests {
         let mut clash = find(&m, &a1.id).clone();
         clash.label = "c".into();
         clash.time = "09:00".into();
-        assert!(!m.replace_alarm(clash), "编辑成重复条目应拒绝");
+        assert!(
+            !m.replace_alarm(clash, local(2026, 5, 2, 10, 0)),
+            "编辑成重复条目应拒绝"
+        );
         assert_eq!(m.alarms.len(), 2);
         // toggle
         assert!(m.toggle_alarm(&other.id, local(2026, 5, 2, 10, 0)));
@@ -934,12 +1012,101 @@ mod tests {
         assert!(m.add_alarm(base));
         let mut bad = find(&m, "r1").clone();
         bad.time = "9:30".into();
-        assert!(!m.replace_alarm(bad), "非法时间应拒绝");
+        assert!(
+            !m.replace_alarm(bad, local(2026, 5, 1, 7, 0)),
+            "非法时间应拒绝"
+        );
         assert_eq!(find(&m, "r1").time, "08:00", "原条目不动");
         let mut dirty = find(&m, "r1").clone();
         dirty.repeat_days = vec![9, 2, 2, -1];
-        assert!(m.replace_alarm(dirty), "日域可规范化应放行");
+        assert!(
+            m.replace_alarm(dirty, local(2026, 5, 1, 7, 0)),
+            "日域可规范化应放行"
+        );
         assert_eq!(find(&m, "r1").repeat_days, vec![2], "越界剔除 + 去重保序");
+        // 循环 -> 单次刷新 created_at，单次目标从当前时刻重新排期
+        let mut weekly = find(&m, "r1").clone();
+        weekly.repeat_days = vec![1];
+        assert!(m.replace_alarm(weekly, local(2026, 5, 1, 7, 0)));
+        let mut single = find(&m, "r1").clone();
+        single.repeat_days = Vec::new();
+        assert!(m.replace_alarm(single, local(2026, 6, 1, 9, 0)));
+        assert_eq!(
+            find(&m, "r1").created_at,
+            "2026-06-01T09:00:00",
+            "回到单次应刷新排期"
+        );
+    }
+
+    #[test]
+    fn missed_since_single_and_weekly() {
+        // PL034：上次运行后到当前分钟前是否错过
+        let single = Alarm::from_json_value(&alarm_json(
+            "m1",
+            "单次",
+            "10:00",
+            serde_json::json!([]),
+            "2026-06-01T09:00:00",
+        ))
+        .unwrap();
+        let now = local(2026, 6, 1, 10, 30);
+        let last = local(2026, 6, 1, 9, 30).naive_local();
+        assert!(single.missed_since(last, now));
+        assert!(!single.missed_since(last, local(2026, 6, 1, 10, 0)));
+
+        let weekly = Alarm::from_json_value(&alarm_json(
+            "m2",
+            "周二",
+            "10:00",
+            serde_json::json!([1]),
+            "2026-05-01T09:00:00",
+        ))
+        .unwrap();
+        // 2026-06-02 周二：上次运行周一 09:30 -> 今天 10:00 已过，补提醒
+        assert!(weekly.missed_since(last, local(2026, 6, 2, 10, 30)));
+        // 周一 09:30 启动且上次运行同刻 -> 尚未到 10:00
+        assert!(!weekly.missed_since(last, local(2026, 6, 1, 9, 30)));
+        // 周一错过的循环不跨日补：周二不再补周一
+        let monday = Alarm::from_json_value(&alarm_json(
+            "m3",
+            "周一",
+            "10:00",
+            serde_json::json!([0]),
+            "2026-05-01T09:00:00",
+        ))
+        .unwrap();
+        assert!(!monday.missed_since(last, local(2026, 6, 2, 10, 30)));
+    }
+
+    #[test]
+    fn take_missed_since_removes_single_keeps_weekly() {
+        // PL034：睡眠/启动共用窗口——单次删卡、循环保留
+        let mut m = AlarmManager::new();
+        let single = Alarm::from_json_value(&alarm_json(
+            "s1",
+            "单次",
+            "10:00",
+            serde_json::json!([]),
+            "2026-06-01T09:00:00",
+        ))
+        .unwrap();
+        let weekly = Alarm::from_json_value(&alarm_json(
+            "w1",
+            "周一",
+            "10:00",
+            serde_json::json!([0]),
+            "2026-05-01T09:00:00",
+        ))
+        .unwrap();
+        assert!(m.add_alarm(single));
+        assert!(m.add_alarm(weekly));
+        let missed = m.take_missed_since(
+            local(2026, 6, 1, 9, 30).naive_local(),
+            local(2026, 6, 1, 10, 30),
+        );
+        assert_eq!(missed.len(), 2);
+        assert_eq!(m.alarms.len(), 1, "单次删除、循环保留");
+        assert_eq!(m.alarms[0].id, "w1");
     }
 
     #[test]

@@ -261,6 +261,9 @@ impl UiState {
                 tracing::info!("一次性快速闹钟已重置");
                 self.quick_alarm_target = None;
             }
+            BackendEvent::MissedAlarms(list) => {
+                tracing::info!("启动补提醒: {} 个闹钟", list.len());
+            }
             BackendEvent::AlarmsChanged(list) => self.alarms = list,
             BackendEvent::ConfigSaved(ok) => {
                 self.save_ack = ok;
@@ -505,6 +508,20 @@ impl Bus {
                         "一次性快速闹钟".to_string(),
                         target.format("%H:%M").to_string(),
                     ));
+                }
+                // PL034：启动补提醒——每张错过的卡一次通知与铃声；
+                // 单次卡已由后端删除，循环卡保留
+                BackendEvent::MissedAlarms(list) => {
+                    for alarm in list {
+                        self.side_effect(SideEffect::NotifyAlarm(
+                            alarm.label.clone(),
+                            alarm.time.clone(),
+                        ));
+                        self.side_effect(SideEffect::PlaySound(
+                            alarm.sound_type.clone(),
+                            alarm.sound_value.clone(),
+                        ));
+                    }
                 }
                 // FIX010.1 + FIX011.01：ConfigSaved(false) 已收敛为纯 IO 失败信号
                 // （core 侧全部命令的拒绝路径均不回推 false——A011 #1 补齐世界/

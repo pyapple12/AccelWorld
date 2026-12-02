@@ -2,7 +2,6 @@
 //! 固定 Footer；快捷添加只启动内存倒计时，不生成闹钟卡。纯函数可测。
 //! Hero 激活行 = “还剩” + digits 等宽数字串，行盒高按原三行几何固定。
 
-use crate::tools::alarm_text::format_repeat_display;
 use crate::widgets::{digits, field, icons, switch};
 use accel_core::alarm::{default_sound_type, default_sound_value};
 use accel_core::types::FrontendCommand;
@@ -498,14 +497,104 @@ fn draw_quick_row(
     }
 }
 
-/// 闹钟行高：时刻/开关取高者 + 上下留白
+/// 闹钟卡子盒：开关 / 时刻 / 标签 / 8 个重复圆按钮 / 删除，全部同一行
+struct AlarmRowBoxes {
+    switch: egui::Rect,
+    time: egui::Rect,
+    label: egui::Rect,
+    delete: egui::Rect,
+    repeats: [egui::Rect; 8],
+}
+
+/// 闹钟卡文字/控件尺寸（由字体与 token 量出后传入盒子函数）
+struct AlarmRowMetrics {
+    time_w: f32,
+    time_h: f32,
+    switch_w: f32,
+    switch_h: f32,
+    delete_size: f32,
+    label_h: f32,
+    label_w: f32,
+}
+
+/// 闹钟卡盒子计算（纯函数可测）：第一行标签居中，第二行开关/时刻/8 圆按钮/删除
+/// 同一条水平中线；左右由 pad + 子盒宽 + 固定 gap 依次推导
+fn alarm_row_boxes(rect: egui::Rect, m: &AlarmRowMetrics) -> AlarmRowBoxes {
+    let pad_l = crate::theme::layout_f32("alarm_row_pad_left");
+    let pad_r = crate::theme::layout_f32("alarm_row_pad_right");
+    let pad_y = crate::theme::layout_f32("alarm_row_pad_y");
+    let gap_switch_time = crate::theme::layout_f32("alarm_row_gap_switch_time");
+    let gap_time_repeat = crate::theme::layout_f32("alarm_row_gap_time_repeat");
+    let gap_rows = crate::theme::layout_f32("alarm_row_gap_rows");
+    let gap_label_delete = crate::theme::layout_f32("alarm_row_gap_label_delete");
+    let repeat_gap = crate::theme::layout_f32("alarm_repeat_gap");
+    let content_left = rect.left() + pad_l;
+    let content_right = rect.right() - pad_r;
+    let label_box = egui::Rect::from_center_size(
+        egui::pos2(
+            (content_left + content_right) / 2.0,
+            rect.top() + pad_y + m.label_h / 2.0,
+        ),
+        egui::vec2(m.label_w, m.label_h),
+    );
+    let main_top = label_box.bottom() + gap_rows;
+    let main_h = m.time_h.max(m.switch_h).max(m.delete_size);
+    let center_y = main_top + main_h / 2.0;
+    let switch_box = egui::Rect::from_center_size(
+        egui::pos2(content_left + m.switch_w / 2.0, center_y),
+        egui::vec2(m.switch_w, m.switch_h),
+    );
+    let time_box = egui::Rect::from_center_size(
+        egui::pos2(
+            switch_box.right() + gap_switch_time + m.time_w / 2.0,
+            center_y,
+        ),
+        egui::vec2(m.time_w, m.time_h),
+    );
+    let delete_box = egui::Rect::from_center_size(
+        egui::pos2(content_right - m.delete_size / 2.0, center_y),
+        egui::vec2(m.delete_size, m.delete_size),
+    );
+    let repeat_left = time_box.right() + gap_time_repeat;
+    let repeat_right = (delete_box.left() - gap_label_delete).max(repeat_left);
+    let repeat_size = ((repeat_right - repeat_left - 7.0 * repeat_gap) / 8.0).max(0.0);
+    let repeats = std::array::from_fn(|i| {
+        egui::Rect::from_center_size(
+            egui::pos2(
+                repeat_left + repeat_size / 2.0 + i as f32 * (repeat_size + repeat_gap),
+                center_y,
+            ),
+            egui::vec2(repeat_size, repeat_size),
+        )
+    });
+    AlarmRowBoxes {
+        switch: switch_box,
+        time: time_box,
+        label: label_box,
+        delete: delete_box,
+        repeats,
+    }
+}
+
+/// 闹钟行高：上 pad + 标签行 + 行间 gap + 主行最高盒 + 下 pad
 fn row_height(ui: &egui::Ui) -> f32 {
     let time_h = crate::widgets::text_metrics::height(
         ui.ctx(),
         &digits::digit_font(crate::theme::font_size("title")),
         crate::widgets::text_ink::InkKind::Digits,
     );
-    time_h.max(switch::height()) + crate::theme::spacing_f32("xl")
+    let label_h = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &crate::theme::font_regular(crate::theme::font_size("section")),
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let main_h = time_h
+        .max(switch::height())
+        .max(crate::theme::layout_f32("alarm_row_delete_size"));
+    2.0 * crate::theme::layout_f32("alarm_row_pad_y")
+        + label_h
+        + crate::theme::layout_f32("alarm_row_gap_rows")
+        + main_h
 }
 
 /// 闹钟行：开关 + 时刻 + 标签/重复 + Trash
@@ -534,10 +623,38 @@ fn draw_alarm_row(
         egui::StrokeKind::Inside,
     );
 
-    let sw_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 32.0, rect.center().y),
-        egui::vec2(switch::width(), switch::height()),
+    let time_font = digits::digit_font(crate::theme::font_size("title"));
+    let time_h = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &time_font,
+        crate::widgets::text_ink::InkKind::Digits,
     );
+    let label_font = crate::theme::font_regular(crate::theme::font_size("section"));
+    let label_h = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &label_font,
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    let time_w = digits::text_width(ui.painter(), &alarm.time, &time_font);
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(alarm.label.clone(), label_font.clone(), ink.body)
+        .rect
+        .width();
+    let boxes = alarm_row_boxes(
+        rect,
+        &AlarmRowMetrics {
+            time_w,
+            time_h,
+            switch_w: switch::width(),
+            switch_h: switch::height(),
+            delete_size: crate::theme::layout_f32("alarm_row_delete_size"),
+            label_h,
+            label_w,
+        },
+    );
+
+    let sw_rect = boxes.switch;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sw_rect));
     let sw = switch::show(
         &mut child,
@@ -548,33 +665,16 @@ fn draw_alarm_row(
         bus.send(FrontendCommand::ToggleAlarm(alarm.id.clone()));
     }
 
-    let time_font = digits::digit_font(crate::theme::font_size("title"));
-    let time_h = crate::widgets::text_metrics::height(
-        ui.ctx(),
-        &time_font,
-        crate::widgets::text_ink::InkKind::Digits,
-    );
-    let time_bottom = rect.top() + 12.0 + time_h;
     digits::draw_bottom(
         ui.painter(),
-        time_bottom,
-        rect.left() + 82.0,
+        boxes.time.bottom(),
+        boxes.time.center().x,
         &alarm.time,
         &time_font,
         if alarm.enabled { ink.strong } else { ink.meta },
     );
 
-    let repeat = format_repeat_display(&alarm.repeat_days);
-    let full_label = if repeat.is_empty() {
-        alarm.label.clone()
-    } else {
-        format!("{} · {}", alarm.label, repeat)
-    };
-    let label_font = crate::theme::font_regular(crate::theme::font_size("body"));
-    let label_x = rect.left() + 140.0;
-    let avail = (rect.right() - 44.0 - label_x).max(0.0);
-    let shown = truncate_to_width(ui, &full_label, &label_font, avail);
-    let label_bottom = rect.bottom() - 12.0;
+    let shown = truncate_to_width(ui, &alarm.label, &label_font, boxes.label.width());
     let label_ink = crate::widgets::text_ink::measure(
         ui,
         &shown,
@@ -582,23 +682,23 @@ fn draw_alarm_row(
         crate::widgets::text_ink::InkKind::Cjk,
     );
     ui.painter().text(
-        egui::pos2(label_x, label_ink.top_for_bottom(label_bottom)),
+        egui::pos2(
+            boxes.label.left(),
+            label_ink.top_for_bottom(boxes.label.bottom()),
+        ),
         egui::Align2::LEFT_TOP,
         &shown,
         label_font,
-        if alarm.enabled { ink.body } else { ink.meta },
+        if alarm.enabled { ink.strong } else { ink.meta },
     );
-    if shown != full_label {
-        row.on_hover_text(&full_label);
+    if shown != alarm.label {
+        row.on_hover_text(&alarm.label);
     }
 
     // 删除（Trash + 两步确认）
     let del_key = format!("alarm:{}", alarm.id);
     let armed = matches!(&state.armed_delete, Some((k, _)) if *k == del_key);
-    let del_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.right() - 20.0, rect.center().y),
-        egui::vec2(28.0, 28.0),
-    );
+    let del_rect = boxes.delete;
     let del = ui.interact(
         del_rect,
         egui::Id::unique(("alarm_del", &alarm.id)),
@@ -607,7 +707,7 @@ fn draw_alarm_row(
     icons::draw(
         ui.painter(),
         del_rect.center(),
-        16.0,
+        crate::theme::layout_f32("alarm_row_delete_icon"),
         if armed {
             icons::Icon::Check
         } else {
@@ -622,7 +722,7 @@ fn draw_alarm_row(
     if del.has_focus() {
         ui.painter().rect_stroke(
             del_rect,
-            egui::epaint::CornerRadius::same(6),
+            egui::epaint::CornerRadius::same(crate::theme::layout_f32("card_focus_radius") as u8),
             egui::Stroke::new(1.5, ink.knob),
             egui::StrokeKind::Inside,
         );
@@ -640,6 +740,86 @@ fn draw_alarm_row(
             state.armed_delete = None;
         } else {
             state.armed_delete = Some((del_key, std::time::Instant::now()));
+        }
+    }
+
+    // 重复圆按钮：次（金）/ 周一至周日（语义绿）；点击切换 repeat_days
+    let repeat_font = crate::theme::font_medium(crate::theme::font_size("meta"));
+    let repeat_labels = ["次", "一", "二", "三", "四", "五", "六", "日"];
+    for (i, btn) in boxes.repeats.iter().enumerate() {
+        let active = if i == 0 {
+            alarm.repeat_days.is_empty()
+        } else {
+            alarm.repeat_days.contains(&(i as i64 - 1))
+        };
+        let active_color = if i == 0 {
+            crate::theme::accent_color()
+        } else {
+            ink.success
+        };
+        let resp = ui
+            .interact(
+                *btn,
+                egui::Id::unique(("alarm_repeat", &alarm.id, i)),
+                egui::Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let hovered = resp.hovered();
+        let fill_t = if active {
+            0.20
+        } else if hovered {
+            0.08
+        } else {
+            0.0
+        };
+        let fill =
+            crate::widgets::motion::lerp_color(crate::theme::card_bg(), active_color, fill_t);
+        let border = if active || hovered {
+            active_color
+        } else {
+            crate::theme::border_color()
+        };
+        let text_color = if active || hovered {
+            active_color
+        } else {
+            ink.meta
+        };
+        let radius = btn.width() / 2.0;
+        ui.painter().circle_filled(btn.center(), radius, fill);
+        ui.painter()
+            .circle_stroke(btn.center(), radius, egui::Stroke::new(1.0, border));
+        let text_ink = crate::widgets::text_ink::measure(
+            ui,
+            repeat_labels[i],
+            &repeat_font,
+            crate::widgets::text_ink::InkKind::Cjk,
+        );
+        let text_bottom = btn.center().y + text_ink.h / 2.0;
+        ui.painter().text(
+            egui::pos2(btn.center().x, text_ink.top_for_bottom(text_bottom)),
+            egui::Align2::CENTER_TOP,
+            repeat_labels[i],
+            repeat_font.clone(),
+            text_color,
+        );
+        if resp.clicked() {
+            let mut days = alarm.repeat_days.clone();
+            if i == 0 {
+                days.clear();
+            } else {
+                let day = i as i64 - 1;
+                if let Some(pos) = days.iter().position(|d| *d == day) {
+                    days.remove(pos);
+                } else {
+                    days.push(day);
+                    days.sort_unstable();
+                }
+            }
+            if days != alarm.repeat_days {
+                let mut updated = alarm.clone();
+                updated.repeat_days = days;
+                bus.send(FrontendCommand::ReplaceAlarm(updated));
+            }
         }
     }
 }
@@ -804,8 +984,8 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
 #[cfg(test)]
 mod tests {
     use super::{
-        alarm_add_error, format_countdown, hero_columns, quick_label, remaining_secs, reset_box,
-        truncate_chars, valid_hhmm,
+        AlarmRowMetrics, alarm_add_error, alarm_row_boxes, format_countdown, hero_columns,
+        quick_label, remaining_secs, reset_box, truncate_chars, valid_hhmm,
     };
 
     #[test]
@@ -863,6 +1043,41 @@ mod tests {
         assert!((reset.center() - right.center()).length() < 1e-4);
         assert!((reset.width() - 48.0).abs() < 1e-4);
         assert!((reset.height() - 48.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn alarm_row_boxes_follow_tokens() {
+        // PL034：标签单独一行居中；主行 pad 10、gap 10；删除 16；8 圆按钮均分
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(336.0, 64.5));
+        let boxes = alarm_row_boxes(
+            rect,
+            &AlarmRowMetrics {
+                time_w: 71.0,
+                time_h: 19.5,
+                switch_w: 36.0,
+                switch_h: 20.0,
+                delete_size: 16.0,
+                label_h: 19.5,
+                label_w: 40.0,
+            },
+        );
+        assert!((boxes.switch.left() - (rect.left() + 10.0)).abs() < 1e-4);
+        assert!((boxes.switch.right() - (rect.left() + 46.0)).abs() < 1e-4);
+        assert!((boxes.time.left() - (boxes.switch.right() + 5.0)).abs() < 1e-4);
+        assert!((boxes.time.center().y - boxes.switch.center().y).abs() < 1e-4);
+        assert!((boxes.label.center().x - rect.center().x).abs() < 1e-4);
+        assert!((boxes.label.top() - (rect.top() + 10.0)).abs() < 1e-4);
+        assert!((boxes.delete.right() - (rect.right() - 10.0)).abs() < 1e-4);
+        assert!((boxes.delete.width() - 16.0).abs() < 1e-4);
+        assert!((boxes.switch.center().y - boxes.delete.center().y).abs() < 1e-4);
+        let repeat_size =
+            ((boxes.delete.left() - 5.0 - (boxes.time.right() + 5.0) - 35.0) / 8.0).max(0.0);
+        assert!((repeat_size - 17.875).abs() < 1e-4);
+        assert!((boxes.repeats[0].left() - (boxes.time.right() + 5.0)).abs() < 1e-4);
+        assert!((boxes.repeats[7].right() - (boxes.delete.left() - 5.0)).abs() < 1e-4);
+        assert!((boxes.repeats[0].width() - repeat_size).abs() < 1e-4);
+        assert!((boxes.repeats[1].left() - (boxes.repeats[0].right() + 5.0)).abs() < 1e-4);
+        assert!((boxes.repeats[0].center().y - boxes.switch.center().y).abs() < 1e-4);
     }
 
     #[test]

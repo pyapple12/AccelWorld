@@ -260,6 +260,7 @@ impl AppInterface {
         let mut config = settings::load(&self.config_path);
         config.time_dilation_rate = self.get_rate();
         config.alarms = self.alarms.lock().expect("闹钟锁中毒").to_value_list();
+        config.last_run_at = iso_now();
         settings::save(&self.config_path, &config)
     }
 
@@ -272,6 +273,34 @@ impl AppInterface {
 
     // A009 #9：get_alarm / get_max_alarms 已删（app 经 AlarmsChanged 全量回推重建，
     // 无单条直查面；上限由 AlarmManager 内部读 token）
+
+    /// 启动补提醒检查（PL034）：读取上次运行时刻，收集错过的闹钟；
+    /// 单次错过即从列表删除，循环保留；返回本轮需补提醒的列表（每张卡最多一次）
+    pub fn take_missed_alarms(&self, now: chrono::DateTime<Local>) -> Vec<Alarm> {
+        let mut config = settings::load(&self.config_path);
+        let now_iso = iso_at(now);
+        let Some(previous) = parse_last_run(&config.last_run_at) else {
+            config.last_run_at = now_iso;
+            if !settings::save(&self.config_path, &config) {
+                tracing::warn!("启动补提醒: 写入 last_run_at 失败");
+            }
+            return Vec::new();
+        };
+        let missed = self
+            .alarms
+            .lock()
+            .expect("闹钟锁中毒")
+            .take_missed_since(previous, now);
+        config.alarms = self.alarms.lock().expect("闹钟锁中毒").to_value_list();
+        config.last_run_at = now_iso;
+        if !settings::save(&self.config_path, &config) {
+            tracing::warn!("启动补提醒: 保存配置失败");
+        }
+        if !missed.is_empty() {
+            tracing::info!("启动补提醒: {} 个闹钟错过", missed.len());
+        }
+        missed
+    }
 
     /// 触发检查（测试/调度共用入口；Python check_alarms 转发）
     pub fn check_alarms(&self, now: chrono::DateTime<Local>) -> Vec<Alarm> {
@@ -581,8 +610,8 @@ impl AppInterface {
 
     /// 启动后台任务（注入时钟——测试拨钟入口）
     /// 主循环 select 命令分发 / tick 定时推送（周期每轮现读倍率，SetRate 即时生效）；
-    /// 闹钟调度独立任务按 alarm_check_ms 轮询：命中发 AlarmTriggered + 一次性自动
-    /// 禁用 + AlarmsChanged 回推（PL012.07 编排定案）
+    /// 闹钟调度独立任务按 alarm_check_ms 轮询：命中发 AlarmTriggered + 一次性删卡
+    /// + AlarmsChanged 回推（PL034；循环保留）
     pub fn spawn_with_clock(
         self: Arc<Self>,
         clock: Arc<dyn Clock>,
@@ -601,10 +630,35 @@ impl AppInterface {
             let mut sd_rx = sd_rx.clone();
             let handle = tokio::spawn(async move {
                 let check_ms = Static::get().base_i64("alarm_check_ms").max(1) as u64;
+                let mut last_check = clock.now();
                 loop {
                     tokio::select! {
                         _ = tokio::time::sleep(Duration::from_millis(check_ms)) => {
                             let now = clock.now();
+                            // PL034：睡眠/挂起唤醒后补普通闹钟（仅今天错过的时刻）；
+                            // 单次删卡、循环保留，补一次铃声 + 通知
+                            let gap_ms = now.signed_duration_since(last_check).num_milliseconds();
+                            if gap_ms > (check_ms as i64 * 2) {
+                                let missed = itf
+                                    .alarms
+                                    .lock()
+                                    .expect("闹钟锁中毒")
+                                    .take_missed_since(last_check.naive_local(), now);
+                                if !missed.is_empty() {
+                                    if evt_tx
+                                        .send(BackendEvent::MissedAlarms(missed))
+                                        .await
+                                        .is_err()
+                                    {
+                                        return;
+                                    }
+                                    let _ = itf.save_config_now();
+                                    let _ = evt_tx
+                                        .send(BackendEvent::AlarmsChanged(itf.get_alarms()))
+                                        .await;
+                                }
+                            }
+                            last_check = now;
                             // PL033：一次性快速闹钟到点先原子取走再回推——
                             // 取走即清空，后续轮询不会重复触发
                             if let Some(target) = itf.take_due_quick_alarm(now)
@@ -616,25 +670,29 @@ impl AppInterface {
                                 return;
                             }
                             let hits = itf.check_alarms(now);
+                            let mut had_hits = false;
+                            let mut removed = false;
                             for alarm in hits {
-                                // 一次性触发后自动禁用（FIX012.06：幂等直设不回翻——
-                                // 原 toggle 盲翻在两次锁之间可被用户手动关停插队翻回）
-                                let changed = if alarm.is_one_time() {
-                                    itf.alarms
+                                had_hits = true;
+                                // PL034：一次性触发后删卡（用户定案）；循环保留
+                                if alarm.is_one_time() {
+                                    removed |= itf
+                                        .alarms
                                         .lock()
                                         .expect("闹钟锁中毒")
-                                        .set_enabled(&alarm.id, false)
-                                } else {
-                                    false
-                                };
+                                        .remove_alarm(&alarm.id);
+                                }
                                 if evt_tx.send(BackendEvent::AlarmTriggered(alarm)).await.is_err() {
                                     return;
                                 }
-                                if changed {
-                                    let _ = evt_tx
-                                        .send(BackendEvent::AlarmsChanged(itf.get_alarms()))
-                                        .await;
-                                }
+                            }
+                            if had_hits {
+                                let _ = itf.save_config_now();
+                            }
+                            if removed {
+                                let _ = evt_tx
+                                    .send(BackendEvent::AlarmsChanged(itf.get_alarms()))
+                                    .await;
                             }
                         }
                         _ = sd_rx.changed() => return,
@@ -903,7 +961,11 @@ impl AppInterface {
                                 }
                             }
                             Some(FrontendCommand::ReplaceAlarm(alarm)) => {
-                                let ok = self.alarms.lock().expect("闹钟锁中毒").replace_alarm(alarm);
+                                let ok = self
+                                    .alarms
+                                    .lock()
+                                    .expect("闹钟锁中毒")
+                                    .replace_alarm(alarm, clock_main.now());
                                 let _ = evt_tx.send(BackendEvent::AlarmsChanged(self.get_alarms())).await;
                                 // FIX010.1：拒绝不发 ConfigSaved（同 AddAlarm 口径）
                                 if ok {
@@ -938,6 +1000,15 @@ impl AppInterface {
                                 // PL033.09：清空内存目标并回推 Cancelled；不响铃、不通知
                                 self.cancel_quick_alarm();
                                 let _ = evt_tx.send(BackendEvent::QuickAlarmCancelled).await;
+                            }
+                            Some(FrontendCommand::CheckMissedAlarms) => {
+                                // PL034：启动补提醒；单次错过卡删除，循环保留
+                                let missed = self.take_missed_alarms(clock_main.now());
+                                if !missed.is_empty() {
+                                    let _ = evt_tx.send(BackendEvent::MissedAlarms(missed)).await;
+                                }
+                                let _ =
+                                    evt_tx.send(BackendEvent::AlarmsChanged(self.get_alarms())).await;
                             }
                             Some(FrontendCommand::SearchWorldCity(query)) => {
                                 // FIX013.26：新搜索先取消上一条，避免旧结果/旧 evt_tx
@@ -1259,6 +1330,30 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 //   per-city 定案，多城市语义更正确）；②配置读经每调用 load（Python 有模块级
 //   缓存；Rust 由调用频率低 + 原子写保证一致性，缓存层 PL013 视性能引入）
 // 关联配置：config_path（env 注入/exe 同目录）；base.json 各 token；消费方：app bus
+/// 本地当前时刻 ISO（秒）
+fn iso_now() -> String {
+    Local::now()
+        .naive_local()
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string()
+}
+
+/// 指定本地时刻 ISO（秒）
+fn iso_at(now: chrono::DateTime<Local>) -> String {
+    now.naive_local().format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+/// 解析 last_run_at：本地 ISO 优先，兼容带偏移 RFC3339
+fn parse_last_run(text: &str) -> Option<chrono::NaiveDateTime> {
+    chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S")
+        .ok()
+        .or_else(|| {
+            chrono::DateTime::parse_from_rfc3339(text)
+                .ok()
+                .map(|d| d.naive_local())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1534,9 +1629,9 @@ mod tests {
         }
         assert_eq!(early_fire, 0, "触发前一分钟不应触发");
 
-        // 阶段 2：拨至 09:00 → 两闹钟各恰触发一次 + 一次性禁用回推
+        // 阶段 2：拨至 09:00 → 两闹钟各恰触发一次 + 一次性删卡回推
         *shared.lock().expect("拨钟") = fire;
-        let (mut fired_rep, mut fired_once, mut disabled_push) = (0, 0, false);
+        let (mut fired_rep, mut fired_once, mut removed_push) = (0, 0, false);
         let deadline = std::time::Instant::now() + Duration::from_secs(4);
         while std::time::Instant::now() < deadline {
             match evt.try_recv() {
@@ -1548,30 +1643,23 @@ mod tests {
                     }
                 }
                 Ok(BackendEvent::AlarmsChanged(list)) => {
-                    if list.iter().any(|x| x.id == "once1" && !x.enabled) {
-                        disabled_push = true;
+                    if !list.iter().any(|x| x.id == "once1") {
+                        removed_push = true;
                     }
                 }
                 Ok(_) => {}
                 Err(_) => {}
             }
-            if fired_rep >= 1 && fired_once >= 1 && disabled_push {
+            if fired_rep >= 1 && fired_once >= 1 && removed_push {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(fired_rep, 1, "重复闹钟应恰触发一次");
         assert_eq!(fired_once, 1, "一次性闹钟应恰触发一次");
-        assert!(disabled_push, "一次性触发后应回推禁用列表");
+        assert!(removed_push, "一次性触发后应回推删卡列表");
         let alarms = itf.get_alarms();
-        assert!(
-            !alarms
-                .iter()
-                .find(|a| a.id == "once1")
-                .expect("在表")
-                .enabled,
-            "一次性应已禁用"
-        );
+        assert!(!alarms.iter().any(|a| a.id == "once1"), "一次性卡应已删除");
         assert!(
             alarms
                 .iter()
@@ -1594,6 +1682,47 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(refire, 0, "同分钟重拨不得重复触发");
+    }
+
+    #[test]
+    fn startup_missed_alarms_delete_single_keep_weekly() {
+        // PL034：单次错过删卡、循环保留，last_run_at 推进
+        use chrono::TimeZone;
+        let at = |h: u32, m: u32| {
+            let naive = chrono::NaiveDate::from_ymd_opt(2026, 6, 1)
+                .expect("日期合法")
+                .and_hms_opt(h, m, 0)
+                .expect("时刻合法");
+            Local.from_local_datetime(&naive).single().expect("无歧义")
+        };
+        let sandbox = SandboxDir::new("missed");
+        let path = sandbox.path();
+        let mut config = UserConfig {
+            last_run_at: "2026-06-01T09:00:00".into(),
+            ..UserConfig::default()
+        };
+        config.alarms = vec![
+            serde_json::json!({
+                "label": "单次", "time": "10:00", "repeat_days": [],
+                "enabled": true, "id": "m1", "created_at": "2026-06-01T08:00:00",
+            }),
+            serde_json::json!({
+                "label": "周一", "time": "10:00", "repeat_days": [0],
+                "enabled": true, "id": "m2", "created_at": "2026-05-01T09:00:00",
+            }),
+        ];
+        assert!(settings::save(&path, &config));
+        let itf = iface(&path);
+        let missed = itf.take_missed_alarms(at(10, 30));
+        assert_eq!(missed.len(), 2, "单次 + 循环各一次补提醒");
+        let left = itf.get_alarms();
+        assert_eq!(left.len(), 1, "单次卡应删除");
+        assert_eq!(left[0].id, "m2", "循环卡保留");
+        assert_eq!(
+            settings::load(&path).last_run_at,
+            "2026-06-01T10:30:00",
+            "last_run_at 应推进"
+        );
     }
 
     #[tokio::test]

@@ -71,6 +71,9 @@ pub struct UserConfig {
     /// 天气代理服务器（PL027；空=跟随系统代理，支持 host:port 或 http(s)://）
     #[serde(default)]
     pub weather_proxy: String,
+    /// 上次运行时刻（PL034：启动补提醒窗口起点；本地 ISO，空=首次运行）
+    #[serde(default)]
+    pub last_run_at: String,
 }
 
 impl Default for UserConfig {
@@ -98,6 +101,7 @@ impl Default for UserConfig {
                 .to_string(),
             weather_use_proxy: base.base_i64("default_weather_use_proxy") != 0,
             weather_proxy: base.base_str("default_weather_proxy").to_string(),
+            last_run_at: String::new(),
         }
     }
 }
@@ -126,6 +130,8 @@ struct UserConfigRaw {
     weather_use_proxy: Option<Value>,
     #[serde(default)]
     weather_proxy: Option<Value>,
+    #[serde(default)]
+    last_run_at: Option<Value>,
 }
 
 impl UserConfig {
@@ -168,6 +174,7 @@ impl UserConfig {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.weather_use_proxy),
             weather_proxy: str_field(raw.weather_proxy, d.weather_proxy),
+            last_run_at: str_field(raw.last_run_at, d.last_run_at),
             // 倒计时目标（PL014.06）：仅列表形态；旧 countdown_target 键按未知键忽略
             countdown_targets: match raw.countdown_targets {
                 Some(Value::Array(arr)) => {
@@ -347,6 +354,7 @@ mod tests {
         assert!(d.alarms.is_empty());
         assert!(d.weather_use_proxy);
         assert_eq!(d.weather_proxy, "");
+        assert_eq!(d.last_run_at, "");
     }
 
     #[test]
@@ -467,6 +475,7 @@ mod tests {
             countdown_targets: Vec::new(),
             weather_use_proxy: true,
             weather_proxy: String::new(),
+            last_run_at: String::new(),
         };
         assert!(save(&path, &cfg));
         assert_eq!(load(&path), cfg);

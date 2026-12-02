@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.7.4（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；FIX013.01–38 审计修复收口；PATCH001 前后端职责收口）
+> 当前版本：0.6.7.5（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；PATCH001 前后端职责收口）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 布局已实施（闹钟页对齐倒计时，接线待后续）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：772 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成。
+> 当前状态：774 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
@@ -1167,3 +1167,11 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PATCH001.08 [P2] 倒计时输入解析下沉 —— 新增 `core/countdown_input.rs`，搬 `parse_target_text`/`parse_time`/`next_occurrence_year`；app `tools/countdown.rs` 只留 `format_remaining`。验证：格式矩阵单测搬移后全过。
 - [x] PATCH001.09 [P2] hero 回退单源 —— 删 `pages/world.rs::resolve_hero` 与 `window.rs::fill_startup_snapshot` 的 pins 回退，直接用 `prefs.world_hero_city`（core 装载已保证 hero ∈ pins）。验证：core 装载回退测试 + 启动快照。
 - [x] PATCH001.10 [P3] 收口项 —— `bus.rs` UiState 注释改为“后端事实 + UI 交互态”并分组；删 `FrontendCommand::SetTheme` 与分发/测试；AGENTS 只读白名单补 `settings::load`；天气失败 toast 口径确认为“页面不显示错误行、仍弹当前城市 toast”。验证：`rg SetTheme` 零生产调用 + 文档对账。
+
+### PL034: 闹钟卡盒子化与重复逻辑 [plan#PL034]（版本 V0.6.7.5）
+
+> 方案：`z.plan.md` 附录 PL034；卡片改为两行盒子布局，接通重复圆按钮、单次删卡、启动与睡眠补提醒。
+> 本组状态：盒子化 1/1 完成；一次性/循环编辑入口待确认（本轮只调研与建议）。
+
+- [x] PL034.01 [P1] 闹钟卡盒子化与重复圆按钮 —— 新增 `alarm_row_boxes` + `AlarmRowMetrics` 与 `alarm_row_pad_left/right/y`、`alarm_row_gap_switch_time/time_repeat/rows/label_delete`、`alarm_repeat_gap`、`alarm_row_delete_size/icon` token；卡片两行：第一行“起床”section 20 居中，行间 5；第二行 pad 10 + 开关/时刻/8 圆按钮/删除，项目间距 5，全部同一水平中线；8 圆按钮夹在时刻与删除之间均分、间距 5（当前单个 17.875），一次金 / 星期绿；删除盒 16×16 且图标同 16；字体用 meta 12，删除 10px 档；新增 `alarm_row_boxes_follow_tokens` 测试；调试盒线框已移除。
+- [x] PL034.02 [P1] 重复与启动补提醒逻辑 —— 圆按钮点击切换 `repeat_days` 并发 `ReplaceAlarm`：点“次”清空全部星期，点星期切换选中，全部取消自动回单次；`AlarmManager::replace_alarm` 在循环→单次时刷新 `created_at` 重新排期；单次正常触发删卡（循环保留）；`last_run_at` 持久化，进程就绪后 5s 发 `CheckMissedAlarms`，单次错过删卡、循环保留；循环只补当天错过的星期，不跨日；睡眠唤醒按同一窗口补普通闹钟；新增 `missed_since_single_and_weekly`、`take_missed_since_removes_single_keeps_weekly`、`startup_missed_alarms_delete_single_keep_weekly` 与 replace 刷新测试；测试 269 通过（app 118 + bin 1 + core 150）。

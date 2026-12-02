@@ -77,6 +77,8 @@ pub struct AppHandle {
     /// PL018.06 首帧门控：隐藏创建，完成 1 帧（或 250ms 看门狗）后再显示
     first_show_done: bool,
     frames_seen: u32,
+    /// PL034：进程就绪（创建后）5s 触发启动补提醒检查
+    startup_missed_sent: bool,
     /// FIX013.28：自行发 Visible(false) 隐藏到托盘（ViewportInfo.visible 不反映该状态）
     window_hidden: bool,
     /// PL029：天气城市跟随 hero——记录已绑定城市、首次强制刷新标记与自动刷新节拍
@@ -108,6 +110,13 @@ impl eframe::App for AppHandle {
     /// 每帧逻辑（先于 ui；窗口隐藏期也调用）——事件 drain 与视口/命令动作唯一入口
     /// 隐藏期不重绘但 logic 仍驱动：托盘恢复、退出序列、探针时序均须在此（.01 教训）
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        // PL034：进程就绪后 5s 检查启动补提醒
+        if !self.startup_missed_sent
+            && self.start_time.elapsed() >= std::time::Duration::from_secs(5)
+        {
+            self.bus.send(FrontendCommand::CheckMissedAlarms);
+            self.startup_missed_sent = true;
+        }
         self.bus.drain(&mut self.state);
         // 节日快照：启动/跨日从后端拉取，前端只读
         refresh_festivals(&self.iface, &mut self.state);
@@ -1253,6 +1262,7 @@ pub fn run_with_counter(
                 early_shot_done: false,
                 first_show_done: false,
                 frames_seen: 0,
+                startup_missed_sent: false,
                 window_hidden: false,
                 weather_city_seen: String::new(),
                 weather_first_fetch_done: false,
@@ -1506,7 +1516,7 @@ mod tests {
     #[test]
     fn window_title_reads_version() {
         // FIX013.30：标题版本单一来源，不再固定写死
-        assert_eq!(window_title("0.6.7.3"), "天宫时计 · V0.6.7.3");
+        assert_eq!(window_title("0.6.7.5"), "天宫时计 · V0.6.7.5");
     }
 
     #[test]

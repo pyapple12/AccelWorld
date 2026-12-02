@@ -187,6 +187,8 @@ pub enum FrontendCommand {
     },
     /// 取消一次性快速闹钟（PL033.09：Hero 重置图标；不响铃、不通知）
     CancelQuickAlarm,
+    /// 启动后补提醒检查（PL034：错过的单次删卡、循环保留）
+    CheckMissedAlarms,
     AddCountdownTarget {
         name: String,
         at: DateTime<Local>,
@@ -237,6 +239,8 @@ pub enum BackendEvent {
     },
     /// 一次性快速闹钟被用户重置（不响铃、不通知；UI 清空目标）
     QuickAlarmCancelled,
+    /// 启动补提醒（PL034：每张错过闹钟一次；单次卡已由后端删除）
+    MissedAlarms(Vec<Alarm>),
     /// 列表变更后回推全量（UI 无状态重建）
     AlarmsChanged(Vec<Alarm>),
     ConfigSaved(bool),
@@ -265,6 +269,8 @@ pub enum BackendEvent {
 //   扩 QuickAlarmStarted / QuickAlarmTriggered（一次性快速闹钟，仅内存不持久化）
 // 协议 v1.5（2026-12-02，PL033.09）：FrontendCommand 扩 CancelQuickAlarm；
 //   BackendEvent 扩 QuickAlarmCancelled（Hero 重置图标清空目标，不响铃）
+// 协议 v1.6（2026-12-03，PL034）：FrontendCommand 扩 CheckMissedAlarms；
+//   BackendEvent 扩 MissedAlarms（启动补提醒；单次卡后端删除）
 // 协议 v1.6（2026-12-02，PATCH001）：退役 AddWorldCity（统一 AddWorldCityEntry，
 //   内置名由后端内置优先）与 SetTheme（仅深色定案后零生产调用）
 // 关联依赖：serde/chrono/alarm（数据形状）；消费方：interface（分发）/ app bus
