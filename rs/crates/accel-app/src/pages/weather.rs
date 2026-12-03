@@ -140,7 +140,7 @@ fn hero_height(ui: &egui::Ui) -> f32 {
     let body_font = crate::theme::font_regular(crate::theme::font_size("body"));
     let row1 = crate::widgets::text_metrics::height(ui.ctx(), &title_font, InkKind::Cjk);
     let row2 = crate::widgets::text_metrics::height(ui.ctx(), &body_font, InkKind::Cjk);
-    2.0 * crate::theme::layout_f32("hero_pad_y")
+    2.0 * crate::theme::layout_f32("weather_block_pad_y")
         + row1
         + crate::theme::layout_f32("weather_row_gap")
         + row2
@@ -252,13 +252,13 @@ fn week_title(days: usize) -> &'static str {
     }
 }
 
-/// 周块实测尺寸：标题盒、行高、标题下间隔、行间距
+/// 周块实测尺寸：标题盒、文字行高、标题下间隔、行间距；图标盒不参与行高
 fn week_metrics(ui: &egui::Ui) -> (f32, f32, f32, f32) {
     let title_font = crate::theme::font_medium(crate::theme::font_size("meta"));
     let value_font = digits::digit_font(crate::theme::font_size("body"));
     let title_h = crate::widgets::text_metrics::height(ui.ctx(), &title_font, InkKind::Cjk);
     let text_h = crate::widgets::text_metrics::height(ui.ctx(), &value_font, InkKind::Digits);
-    let row_h = text_h.max(crate::theme::layout_f32("weather_week_icon_size"));
+    let row_h = text_h;
     let title_gap = crate::theme::layout_f32("weather_week_title_gap");
     let row_gap = crate::theme::spacing_f32("sm");
     (title_h, row_h, title_gap, row_gap)
@@ -296,7 +296,7 @@ fn draw_weather_hero(
     let body_font = crate::theme::font_regular(crate::theme::font_size("body"));
     let body_digit = digits::digit_font(crate::theme::font_size("body"));
     let icon_size = crate::theme::layout_f32("weather_icon_size");
-    let pad_y = crate::theme::layout_f32("hero_pad_y");
+    let pad_y = crate::theme::layout_f32("weather_block_pad_y");
     // 第一行高取第一列城市 CJK 盒；第二行高取第二列描述 CJK 盒（不取 max）
     let row1 = crate::widgets::text_metrics::height(ui.ctx(), &title_font, InkKind::Cjk);
     let row2 = crate::widgets::text_metrics::height(ui.ctx(), &body_font, InkKind::Cjk);
@@ -562,7 +562,7 @@ fn draw_temp_segment(
 }
 
 /// 第四块：七日标题 + 周范围 + N 行（日期 / 图标 / 范围条 / 低高值），
-/// 日期与温度固定槽宽，图标盒边长 = 行高，剩余宽度按 1:8:1 分给左右空隙与横线
+/// 日期与温度固定槽宽，行高只取文字盒，图标盒独立居中，剩余宽度按 1:8:1 分给左右空隙与横线
 fn draw_week(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -588,7 +588,7 @@ fn draw_week(
     let icon_size = crate::theme::layout_f32("weather_week_icon_size");
     let icon_gap = crate::theme::layout_f32("weather_week_date_icon_gap");
     let title_gap = crate::theme::layout_f32("weather_week_title_gap");
-    let row_h = text_h.max(icon_size);
+    let row_h = text_h;
     let row_gap = crate::theme::spacing_f32("sm");
     let bar_h = crate::theme::layout_f32("weather_week_bar_h");
     let bar_radius = crate::theme::layout_f32("weather_week_bar_radius");
@@ -671,7 +671,7 @@ fn draw_week(
     let temp_start = rect.right() - temp_w;
     let gap_ratio = crate::theme::layout_f32("weather_week_bar_gap_ratio");
     let bar_ratio = crate::theme::layout_f32("weather_week_bar_ratio");
-    let icon_box = row_h;
+    let icon_box = icon_size;
     let remaining = (rect.width() - date_w - icon_gap - icon_box - temp_w).max(0.0);
     let unit = remaining / (2.0 * gap_ratio + bar_ratio).max(0.001);
     let gap = unit * gap_ratio;
@@ -686,7 +686,7 @@ fn draw_week(
         );
         let text_bottom = row.center().y + text_h / 2.0;
 
-        // 日期：固定槽宽、盒内左对齐、盒中线 = 行中线
+        // 日期：固定槽宽、槽内居中、盒中线 = 行中线
         digits::draw_bottom(
             painter,
             text_bottom,
@@ -695,7 +695,7 @@ fn draw_week(
             &body_digit,
             ink.muted,
         );
-        // 图标盒：边长 = 行高，盒中线 = 行中线
+        // 图标盒：边长取图标 token，盒中线 = 行中线
         icons::draw(
             painter,
             egui::pos2(

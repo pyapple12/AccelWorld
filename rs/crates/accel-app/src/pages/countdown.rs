@@ -1057,8 +1057,11 @@ fn draw_footer(
     let gap = crate::theme::layout_f32("footer_gap");
     let button_w = crate::theme::layout_f32("button_width");
     // 名称:时刻 = 4:6（间距 10 从总宽扣除）
-    let name_w = (avail - gap) * 0.4;
-    let at_w = (avail - gap) * 0.6;
+    // 永久豁免（2026-12-03）：抽屉定宽，名称:时刻 4:6 在定宽内稳定；
+    // 全宽按比例放大更差，用户定案保留 4:6 比例（见 z.plan 审计豁免清单）；
+    // 比例值已 token 化，倒计时与闹钟各自独立。
+    let name_w = (avail - gap) * crate::theme::layout_f64("countdown_footer_name_ratio");
+    let at_w = (avail - gap) * crate::theme::layout_f64("countdown_footer_time_ratio");
     ui.spacing_mut().item_spacing.y = 0.0;
     let draft_at_empty = state.countdown_draft_at.trim().is_empty();
     let draft_name_empty = state.countdown_draft_name.trim().is_empty();

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.5</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.6</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -1920,8 +1920,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.7.5</span>
-        <span class="badge">V0.6.7.5</span>
+        <span class="badge gold">基线 V0.6.7.6</span>
+        <span class="badge">V0.6.7.6</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -2253,7 +2253,10 @@
               <tr>
                 <td class="id">B18</td>
                 <td class="nm">倍率条</td>
-                <td class="ds">宽 220–360，高 73.0；6px 轨 + 量化行；1–365</td>
+                <td class="ds">
+                  宽 220–360；高 = max(11.5, 12.5) + 5 + 24 + 5 + 10.0 + 5 +
+                  11.5 = 73.0；6px 轨 + 量化行；1–365
+                </td>
               </tr>
               <tr>
                 <td class="id">B25</td>
@@ -2449,7 +2452,10 @@
               <tr>
                 <td class="id">E2</td>
                 <td class="nm">Hero 卡</td>
-                <td class="ds">90.5px；默认春节，或用户点选的近期节日</td>
+                <td class="ds">
+                  高 = 2×10 + 11.5 + 10 + 27.5 + 10 + 11.5 =
+                  90.5；默认春节，或用户点选的近期节日
+                </td>
               </tr>
               <tr>
                 <td class="id">E3</td>
@@ -2504,7 +2510,9 @@
               <tr>
                 <td class="id">E18</td>
                 <td class="nm">添加按钮</td>
-                <td class="ds">宽 88；高 35.5；ink 实底；不是金色</td>
+                <td class="ds">
+                  宽 88；高 = 15.5 + 2×10 = 35.5；ink 实底；不是金色
+                </td>
               </tr>
             </table>
             <h3>目测检查点</h3>
@@ -3059,7 +3067,7 @@
             <figcaption>
               天气页。首块三列：城市/英文名、温度/描述、36px
               图标盒全部在本列水平居中；周块标题随天数“七日/六日/…/三日”，日期后
-              10px 接图标盒（边长=行高），剩余宽度按 1:8:1
+              10px 接图标盒（12 独立居中），剩余宽度按 1:8:1
               分给空隙与横线；高度不足先减天、再压三处间隔，最后隐藏周块；折线每小时圆点，温度只标
               3/6/9/12/15/18/21；七日值右缘不裁。
             </figcaption>
@@ -3143,7 +3151,7 @@
                 <td class="id">G20</td>
                 <td class="nm">周块行</td>
                 <td class="ds">
-                  日期定宽 / 10px / 图标盒(边长=行高) / 1:8:1 / 温度定宽
+                  日期定宽 / 10px / 图标盒(12 独立居中) / 1:8:1 / 温度定宽
                 </td>
               </tr>
               <tr>
@@ -3156,7 +3164,9 @@
               <tr>
                 <td class="id">G25</td>
                 <td class="nm">七日天气图标</td>
-                <td class="ds">图标盒边长=行高；日期后 10px；盒中线=行中线</td>
+                <td class="ds">
+                  图标盒 12 独立居中；日期后 10px；盒中线=行中线
+                </td>
               </tr>
             </table>
             <h3>目测检查点</h3>
@@ -3169,8 +3179,8 @@
                 5px；没有“现在”竖线。
               </li>
               <li>
-                周块行：日期固定左对齐、10px
-                图标盒（边长=行高）、左右空隙:横线=1:8:1；温度负号/十位槽按本周数据动态、右对齐；周块
+                周块行：日期固定槽宽、槽内居中、10px 图标盒（12
+                独立居中）、左右空隙:横线=1:8:1；温度负号/十位槽按本周数据动态、右对齐；周块
                 3–7 行随高度跌落。
               </li>
               <li>七日温度绝不在金色条上；右缘不裁。</li>
@@ -3375,8 +3385,8 @@
                 <td class="id">H4</td>
                 <td class="nm">闹钟行</td>
                 <td class="ds">
-                  64.5px；两行：标签 section 20 居中；主行开关/时刻/8
-                  圆按钮/删除，项目间距 5
+                  高 = 2×10 + 标签 19.5 + 行间 5 + 主行 19.5 = 64.0；两行：标签
+                  section 20 居中；主行开关/时刻/8 圆按钮/删除，项目间距 5
                 </td>
               </tr>
               <tr>
@@ -3524,7 +3534,7 @@
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I8</span
                         ><span class="slabel">版本</span
-                        ><span class="svalue">0.6.7.5</span>
+                        ><span class="svalue">0.6.7.6</span>
                       </div>
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I9</span
@@ -3624,7 +3634,7 @@
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.7.5</td>
+                <td class="ds">只读；当前 0.6.7.6</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
@@ -4102,7 +4112,8 @@
               <tr>
                 <td>抽屉页头 / 页脚</td>
                 <td>
-                  页头 57.5（20+27.5+10）；页脚倒计时/闹钟 101.5，世界搜索字段+8
+                  页头 57.5（20 + 27.5 + 10）；页脚 = 字段 36.0 + 10 + 按钮 35.5
+                  + 20 = 101.5；世界搜索字段 +8
                 </td>
                 <td><code>page_header::show / footer_height</code></td>
               </tr>
@@ -4125,12 +4136,18 @@
               </tr>
               <tr>
                 <td>倍率条</td>
-                <td>宽 220–360，高 73.0；轨 6px；旋钮 8→9px；1–365</td>
+                <td>
+                  宽 220–360；高 = max(11.5, 12.5) + 5 + 24 + 5 + 10.0 + 5 +
+                  11.5 = 73.0；轨 6px；旋钮 8→9px；1–365
+                </td>
                 <td><code>widgets/rate_strip.rs</code></td>
               </tr>
               <tr>
                 <td>倒计时 Hero / 目标行</td>
-                <td>90.5 / 50.0</td>
+                <td>
+                  Hero 90.5（2×10 + 11.5 + 10 + 27.5 + 10 + 11.5）/ 目标行
+                  50.0（2×10 + 15.5 + 5 + 9.5）
+                </td>
                 <td><code>countdown.rs</code></td>
               </tr>
               <tr>
@@ -4143,14 +4160,17 @@
               </tr>
               <tr>
                 <td>世界城市行 / 闹钟行</td>
-                <td>64.5 / 64.5</td>
+                <td>
+                  城市行 59.5（2×10 + 15.5 + 5 + max(19.5, 11.5)）/ 闹钟行
+                  64.0（2×10 + 19.5 + 5 + 19.5）
+                </td>
                 <td><code>world.rs</code> / <code>alarm.rs</code></td>
               </tr>
               <tr>
                 <td>天气首块 / 指标块</td>
                 <td>
-                  首块 2×hero_pad_y + 第一列城市 CJK 盒 + 5 + 第二列描述 CJK
-                  盒；指标 meta_h + 5 + body_h；36
+                  首块 2×weather_block_pad_y + 第一列城市 CJK 盒 + 5 +
+                  第二列描述 CJK 盒；指标 meta_h + 5 + body_h；36
                   图标盒垂直居中整块，不参与定高
                 </td>
                 <td><code>weather.rs</code></td>
@@ -4159,8 +4179,8 @@
                 <td>天气折线 / 周块行</td>
                 <td>
                   折线高度 = 剩余可用空间；下限 `weather_plot_min_h` 132 +
-                  时间轴 meta_h；周块标题下 token 间隔；周块行高 = max(文字盒
-                  11.5, 图标 token 12) = 12，行距 8；行数 7→3
+                  时间轴 meta_h；周块标题下 token 间隔；周块行高 = 文字盒
+                  11.5，图标盒 12 独立居中，行距 8；行数 7→3
                   随高度跌落；日期固定 4
                   数字+连字符槽；温度负号/十位槽按本周数据动态，°/ 固定；
                   剩余宽按 1:8:1
@@ -4169,7 +4189,10 @@
               </tr>
               <tr>
                 <td>字段 / 主按钮 / 开关</td>
-                <td>字段 11.5+5+19.5 / 按钮 35.5 / 开关 layout token</td>
+                <td>
+                  字段 11.5 + 5 + 19.5 = 36.0 / 按钮 15.5 + 2×10 = 35.5 / 开关
+                  layout token
+                </td>
                 <td>
                   <code>field</code> / <code>primary_button</code> /
                   <code>switch</code>
@@ -4465,7 +4488,7 @@
 时钟页 &gt; 星盘 &gt; 现实针 [常态]：长度只有金针的 62%，看起来像短线
 倒计时页 &gt; 抽屉页脚 &gt; 添加失败 [错误]：在「目标时刻」标签行右端显示「输入错误！」，按钮位置不变
 天气页 &gt; 第一块 &gt; 三列 [常态]：城市/英文名、温度/描述、36px 图标盒全部在本列水平居中；图标盒垂直居中整块
-天气页 &gt; 周块 [常态]：标题随天数“七日/六日/…/三日天气预测”；标题下 token 间隔；日期后 10px 接图标盒（边长=行高），剩余宽按 1:8:1；高度不足逐日减少
+天气页 &gt; 周块 [常态]：标题随天数“七日/六日/…/三日天气预测”；标题下 token 间隔；日期后 10px 接图标盒（12 独立居中），剩余宽按 1:8:1；高度不足逐日减少
 天气页 &gt; 温度折线 [常态]：每小时圆点，温度只标 3/6/9/12/15/18/21，圆点上方 5px
 天气页 &gt; 七日 &gt; 低/高值 [常态]：值在 card_bg 上，不压金条
 闹钟页 &gt; 闹钟行 &gt; 开关 [开]：绿色 + 旋钮在右；位置是主信号
@@ -4512,7 +4535,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.5</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.6</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span

@@ -1,21 +1,39 @@
 //! 短倍率条（PL023 盒子版）：360px 居中、6px 轨、1×/365× 端标、整数 1–365 档；
 //! 轨道下附「现实 1 天 = 加速 N 天」量化行。
-//! 固定盒：12.5 + 5 + 24 + 5 + 10.0 + 5 + 11.5 = 73.0；拖动 SetRate、松手/点击 ApplyRate，
+//! 固定盒：高 = max(标签 CJK meta 11.5, body Latin 12.5) + rate_label_track_gap 5 + rate_track_box 24 +
+//! rate_track_ticks_gap 5 + 端标 meta Latin 10.0 + rate_ticks_quant_gap 5 + 量化 meta CJK 11.5 = 73.0
+//! （text_metrics 现算值，非硬编码）；拖动 SetRate、松手/点击 ApplyRate，
 //! 键盘方向键 400ms 去抖后 ApplyRate（FIX013.34）。
 
 use egui::{Align2, Rect, Sense, Stroke};
 
 use super::slider::{rate_to_ratio, ratio_to_rate};
 use super::text_ink::{self, InkKind};
+use super::text_metrics;
 
-/// 倍率条总高：由字体组合表与 spacing token 计算
-pub fn height() -> f32 {
-    let cjk = |size: f32| crate::font_profile::get().for_size(size).h;
-    let latin = |size: f32| crate::font_profile::get().for_size(size).h_latin;
-    let label_row_h =
-        cjk(crate::theme::font_size("meta")).max(latin(crate::theme::font_size("body")));
-    let tick_row_h = latin(crate::theme::font_size("meta"));
-    let quant_row_h = cjk(crate::theme::font_size("meta"));
+/// 倍率条总高：由字体组合表与实际字体盒型计算（MiSans 文本用 Cjk/Latin，
+/// 不再把 MiSans 的 ×/数字套到 Barlow Digits 盒型上）
+pub fn height(ctx: &egui::Context) -> f32 {
+    let label_row_h = text_metrics::height(
+        ctx,
+        &crate::theme::font_medium(crate::theme::font_size("meta")),
+        InkKind::Cjk,
+    )
+    .max(text_metrics::height(
+        ctx,
+        &crate::theme::font_medium(crate::theme::font_size("body")),
+        InkKind::Latin,
+    ));
+    let tick_row_h = text_metrics::height(
+        ctx,
+        &crate::theme::font_regular(crate::theme::font_size("meta")),
+        InkKind::Latin,
+    );
+    let quant_row_h = text_metrics::height(
+        ctx,
+        &crate::theme::font_regular(crate::theme::font_size("meta")),
+        InkKind::Cjk,
+    );
     label_row_h
         + crate::theme::layout_f32("rate_label_track_gap")
         + crate::theme::layout_f32("rate_track_box")
@@ -36,24 +54,33 @@ pub fn show(
 ) {
     let ink = crate::theme::ink();
     let width_max = crate::theme::layout_f32("rate_width_max");
-    let width = ui.available_width().clamp(220.0, width_max);
+    let width = ui
+        .available_width()
+        .clamp(crate::theme::layout_f32("rate_width_min"), width_max);
     let track_box_h = crate::theme::layout_f32("rate_track_box");
     let track_thickness = crate::theme::layout_f32("rate_track");
     let label_track_gap = crate::theme::layout_f32("rate_label_track_gap");
     let track_ticks_gap = crate::theme::layout_f32("rate_track_ticks_gap");
     let ticks_quant_gap = crate::theme::layout_f32("rate_ticks_quant_gap");
-    let cjk = |size: f32| crate::font_profile::get().for_size(size).h;
-    let latin = |size: f32| crate::font_profile::get().for_size(size).h_latin;
-    let tick_row_h = latin(crate::theme::font_size("meta"));
-    let total_h = height();
+    let tick_font = crate::theme::font_regular(crate::theme::font_size("meta"));
+    let tick_row_h = text_metrics::height(ui.ctx(), &tick_font, InkKind::Latin);
+    let total_h = height(ui.ctx());
     let (outer, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), total_h), Sense::hover());
     let inner = Rect::from_min_size(
         egui::pos2(outer.center().x - width / 2.0, outer.top()),
         egui::vec2(width, total_h),
     );
-    let label_row_h =
-        cjk(crate::theme::font_size("meta")).max(latin(crate::theme::font_size("body")));
+    let label_row_h = text_metrics::height(
+        ui.ctx(),
+        &crate::theme::font_medium(crate::theme::font_size("meta")),
+        InkKind::Cjk,
+    )
+    .max(text_metrics::height(
+        ui.ctx(),
+        &crate::theme::font_medium(crate::theme::font_size("body")),
+        InkKind::Latin,
+    ));
     let label_row_bottom = inner.top() + label_row_h;
     let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
     let label_ink = text_ink::measure(ui, "倍率", &label_font, InkKind::Cjk);
@@ -85,13 +112,13 @@ pub fn show(
     );
     let rate_font = crate::theme::font_medium(crate::theme::font_size("body"));
     let rate_text = format!("×{rate:.0}");
-    let rate_ink = text_ink::measure(ui, &rate_text, &rate_font, InkKind::Digits);
+    let rate_ink = text_ink::measure(ui, &rate_text, &rate_font, InkKind::Latin);
     crate::layout_probe::text(
         ui,
         "rate.value",
         &rate_text,
         &rate_font,
-        InkKind::Digits,
+        InkKind::Latin,
         egui::pos2(inner.right(), rate_ink.top_for_bottom(label_row_bottom)),
         Align2::RIGHT_TOP,
     );
@@ -100,7 +127,7 @@ pub fn show(
         "rate.value",
         &rate_text,
         &rate_font,
-        InkKind::Digits,
+        InkKind::Latin,
         egui::pos2(inner.right(), rate_ink.top_for_bottom(label_row_bottom)),
         Align2::RIGHT_TOP,
         label_row_bottom,
@@ -120,7 +147,7 @@ pub fn show(
         egui::pos2(inner.right(), track_y + track_thickness),
     );
     crate::layout_probe::rect(ui, "rate.track", track);
-    let hit = track.expand2(egui::vec2(0.0, 10.0));
+    let hit = track.expand2(egui::vec2(0.0, crate::theme::layout_f32("rate_hit_pad_y")));
     let resp = ui.interact(hit, egui::Id::unique("rate_strip"), Sense::click_and_drag());
     let commit_id = resp.id.with("kbd_commit");
     let mut changed = None;
@@ -185,17 +212,20 @@ pub fn show(
     let ratio = rate_to_ratio(*rate, min, max) as f32;
     ui.painter().rect_filled(
         track,
-        egui::epaint::CornerRadius::same(3),
+        egui::epaint::CornerRadius::same((track_thickness / 2.0).round() as u8),
         crate::theme::border_strong_color(),
     );
     let knob_x = track.left() + track.width() * ratio;
     let fill = Rect::from_min_max(
         track.left_top(),
-        egui::pos2(knob_x.max(track.left() + 3.0), track.bottom()),
+        egui::pos2(
+            knob_x.max(track.left() + track_thickness / 2.0),
+            track.bottom(),
+        ),
     );
     ui.painter().rect_filled(
         fill,
-        egui::epaint::CornerRadius::same(3),
+        egui::epaint::CornerRadius::same((track_thickness / 2.0).round() as u8),
         crate::theme::accent_color(),
     );
     let knob_t = crate::widgets::motion::anim(
@@ -208,31 +238,33 @@ pub fn show(
         },
         crate::theme::motion_ms("slider_hover_ms"),
     );
-    let knob_r = 8.0 + knob_t;
+    let knob_r = crate::theme::layout_f32("rate_knob_r_base")
+        + knob_t
+            * (crate::theme::layout_f32("rate_knob_r_hover")
+                - crate::theme::layout_f32("rate_knob_r_base"));
     ui.painter()
         .circle_filled(egui::pos2(knob_x, track.center().y), knob_r, ink.knob);
     ui.painter().circle_stroke(
         egui::pos2(knob_x, track.center().y),
         knob_r,
-        Stroke::new(1.0, ink.meta),
+        Stroke::new(crate::theme::layout_f64("rate_knob_border"), ink.meta),
     );
     if resp.has_focus() {
         ui.painter().rect_stroke(
-            hit.expand(2.0),
-            egui::epaint::CornerRadius::same(6),
-            Stroke::new(1.5, ink.knob),
+            hit.expand(crate::theme::layout_f64("rate_focus_expand")),
+            egui::epaint::CornerRadius::same(crate::theme::layout_f32("rate_focus_radius") as u8),
+            Stroke::new(crate::theme::layout_f64("rate_focus_stroke"), ink.knob),
             egui::StrokeKind::Inside,
         );
     }
-    let tick_font = crate::theme::font_regular(crate::theme::font_size("meta"));
     let tick_row_bottom = track_box_top + track_box_h + track_ticks_gap + tick_row_h;
-    let tick1_ink = text_ink::measure(ui, "1×", &tick_font, InkKind::Digits);
+    let tick1_ink = text_ink::measure(ui, "1×", &tick_font, InkKind::Latin);
     crate::layout_probe::text(
         ui,
         "rate.tick1",
         "1×",
         &tick_font,
-        InkKind::Digits,
+        InkKind::Latin,
         egui::pos2(inner.left(), tick1_ink.top_for_bottom(tick_row_bottom)),
         Align2::LEFT_TOP,
     );
@@ -241,7 +273,7 @@ pub fn show(
         "rate.tick1",
         "1×",
         &tick_font,
-        InkKind::Digits,
+        InkKind::Latin,
         egui::pos2(inner.left(), tick1_ink.top_for_bottom(tick_row_bottom)),
         Align2::LEFT_TOP,
         tick_row_bottom,
@@ -254,13 +286,13 @@ pub fn show(
         ink.meta,
     );
     let tick_max_text = format!("{max:.0}×");
-    let tick_max_ink = text_ink::measure(ui, &tick_max_text, &tick_font, InkKind::Digits);
+    let tick_max_ink = text_ink::measure(ui, &tick_max_text, &tick_font, InkKind::Latin);
     crate::layout_probe::text(
         ui,
         "rate.tickmax",
         &tick_max_text,
         &tick_font,
-        InkKind::Digits,
+        InkKind::Latin,
         egui::pos2(inner.right(), tick_max_ink.top_for_bottom(tick_row_bottom)),
         Align2::RIGHT_TOP,
     );
@@ -269,7 +301,7 @@ pub fn show(
         "rate.tickmax",
         &tick_max_text,
         &tick_font,
-        InkKind::Digits,
+        InkKind::Latin,
         egui::pos2(inner.right(), tick_max_ink.top_for_bottom(tick_row_bottom)),
         Align2::RIGHT_TOP,
         tick_row_bottom,
@@ -283,7 +315,7 @@ pub fn show(
     );
     let quant_font = crate::theme::font_regular(crate::theme::font_size("meta"));
     let quant_ink = text_ink::measure(ui, "现实", &quant_font, InkKind::Cjk);
-    let quant_row_h = cjk(crate::theme::font_size("meta"));
+    let quant_row_h = text_metrics::height(ui.ctx(), &quant_font, InkKind::Cjk);
     let quant_row_bottom = tick_row_bottom + ticks_quant_gap + quant_row_h;
     let year_days = accel_core::static_config::Static::get().base_f64("days_per_year");
     let quant_text = if (*rate - year_days).abs() < 0.5 {
@@ -326,9 +358,9 @@ fn key_commit_due(last_step_s: f64, now_s: f64) -> bool {
 
 // ===== src/widgets/rate_strip.rs 说明区 =====
 // 输入：Ui + min/max/rate + change/commit 回调；输出：倍率条（拖拽/点击/方向键）
-// 逻辑步骤：固定 360px 居中 → 标签行 12.5（倍率/×N 盒底）→ 5 → 轨道盒 24（6px 轨居中）
-//   → 5 → 端标行 10.0（数字）→ 5 → 量化行 11.5（中文）；交互比例→整数档，拖动 on_change/松手 on_commit；
-//   键盘方向键按 rate_step 步进，400ms 无新步进后 on_commit
+// 逻辑步骤：固定 360px 居中 → 标签行 max(11.5, 12.5)=12.5（倍率/×N 盒底）→ 5 → 轨道盒 24（6px 轨居中）
+//   → 5 → 端标行 10.0（数字）→ 5 → 量化行 11.5（中文）；合计 73.0（text_metrics 现算）
+//   交互比例→整数档，拖动 on_change/松手 on_commit；键盘方向键按 rate_step 步进，400ms 无新步进后 on_commit
 // 设计理由（PL023）：四个固定盒，不随断点缩放；轨/端标/量化行都是盒子；金只做数据
 // 异常处理：max<=min 时 rate_to_ratio 返回 0；键步长 token 非法时钳 1
 // 关联依赖：slider(rate_to_ratio/ratio_to_rate)/text_ink/theme；消费方：pages/clock
@@ -346,6 +378,7 @@ mod tests {
 
     #[test]
     fn height_matches_fixed_boxes() {
-        assert!((height() - 73.0).abs() < 1e-6, "got {}", height());
+        let got = height(&egui::Context::default());
+        assert!((got - 73.0).abs() < 1e-6, "got {got}");
     }
 }

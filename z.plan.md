@@ -1,7 +1,7 @@
 # AccelWorld 重构方案与进度（z.plan.md）
 
 > 依据：2026-08-08 项目审计（对照 AGENTS.md 规范，参考 DeepTransHub 分层结构）
-> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，当前版本 **V0.6.7.5**
+> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，**PATCH002 已实施（时钟/世界/天气/设置/闹钟盒型收口）**，当前版本 **V0.6.7.6**
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 更新（2026-09-10）：接入 DeepTransHub 工作流体系；本文件新增「审计观察项豁免定案清单」与「附录（审计报告归档区）」，旧内容原样保留
 > 更新（2026-10-16）：新增「Rust 重构总纲：AccelWorld RS」节（见下文），Python 版全量归档 `.archived/`
@@ -129,7 +129,7 @@
 
 ---
 
-## 审计观察项豁免定案清单（2026-09-10 随工作流体系接入初始化；2026-09-13 A001-A004 四轮观察项归拢定案；2026-10-18 补录 A005 七条；2026-10-18 再补录 A006 十八条＝15 永久 + 3 条件；2026-10-18 再补录 A007 九条＝8 永久 + 1 条件；2026-10-23 补录 A008 十四条＝14 永久，同轮清理指向已删文件的陈旧条目；2026-10-24 补录 A009 一条＝1 永久；A010 轮观察项 12 条经复核全部维持观察级、无新增豁免；A013 轮观察项 29 条经复核全部维持观察级、D 类残余 2 条增补永久豁免；2026-11-23 A013 修复轮补录 9 条＝5 永久 + 4 条件）
+## 审计观察项豁免定案清单（2026-09-10 随工作流体系接入初始化；2026-09-13 A001-A004 四轮观察项归拢定案；2026-10-18 补录 A005 七条；2026-10-18 再补录 A006 十八条＝15 永久 + 3 条件；2026-10-18 再补录 A007 九条＝8 永久 + 1 条件；2026-10-23 补录 A008 十四条＝14 永久，同轮清理指向已删文件的陈旧条目；2026-10-24 补录 A009 一条＝1 永久；A010 轮观察项 12 条经复核全部维持观察级、无新增豁免；A013 轮观察项 29 条经复核全部维持观察级、D 类残余 2 条增补永久豁免；2026-11-23 A013 修复轮补录 9 条＝5 永久 + 4 条件；2026-12-03 PATCH002 补录 4 条永久＝倒计时/闹钟 4:6、闹钟 7:3、天气三列均分）
 
 > 豁免唯一权威源：已定案项审计时不再重复报告。新定案条目由归档环节（`.agents/skills/audit-report`）经用户确认后追加。
 > 分级规则：①**永久豁免**——设计定案/用户保证/容错体系覆盖，后续轮次不再报告不再讨论；②**条件豁免**——当前条件下不可达或可接受，**触发条件变化时重新评估**（每项标注触发条件）。
@@ -215,6 +215,10 @@
 | accel-core/src/alarm.rs:197-206,249-280,551-593                                                            | FIX013.22 残余：非法 `created_at` 字符串、空/重复 id                                                 | 仅手改/损坏配置可达；UI 构造器与装载类型过滤已覆盖；过期一次性重开已单独修复                                                                                                                    | 2026-11-23 |
 | accel-core/src/interface.rs:819-827                                                                        | FIX013.26 残余：hero 删除被拒仍发 `ConfigSaved(false)`                                               | 「hero 不能直接删，先 pin 新城市」是产品规则；当前 UI 不暴露该路径                                                                                                                              | 2026-11-23 |
 | accel-app/src/pages/countdown.rs:526-528,863-885；accel-app/src/tools/countdown.rs:93-98                   | FIX013.31 残余：目标年 9999 时天数 4 位溢出固定槽                                                    | 用户保证不会出现 9999 年目标；入口自然范围不产生；不为极端输入改动态槽                                                                                                                          | 2026-11-23 |
+| accel-app/src/pages/countdown.rs::draw_footer                                                              | 倒计时页脚名称:时刻 4:6 比例分栏（比例值已 token 化，与闹钟独立）                                    | 抽屉定宽，4:6 在定宽内稳定；比例布局用户定案永久豁免（PATCH002）；配套数值已 token 化                                                                                                           | 2026-12-03 |
+| accel-app/src/pages/alarm.rs::draw_hero                                                                    | 一次性快速闹钟 hero 内容区 7:3 比例分栏（`alarm_quick_hero_split_left/right`）                       | 抽屉定宽，用户目测确认 7:3 视觉稳定；比例布局永久豁免（PATCH002）                                                                                                                               | 2026-12-03 |
+| accel-app/src/pages/alarm.rs::draw_footer                                                                  | 闹钟页脚标签:时间 4:6 比例分栏（`alarm_footer_label_ratio/time_ratio`）                              | 抽屉定宽，用户目测确认 4:6 视觉稳定；比例布局永久豁免（PATCH002）                                                                                                                               | 2026-12-03 |
+| accel-app/src/pages/weather.rs::equal_columns                                                              | 天气首块三列均分（1:1:1）                                                                            | 抽屉定宽，用户目测确认三列均分视觉稳定；比例布局永久豁免（PATCH002）                                                                                                                            | 2026-12-03 |
 
 ### ② 条件豁免（触发条件变化时重新评估）
 
@@ -4251,3 +4255,70 @@ C. gap 到下限仍不够，周块整体消失
 
 - 2026-12-03：布局已实施：`alarm_row_boxes` + `AlarmRowMetrics`；第一行标签居中、第二行主盒与 8 圆按钮；全部布局盒中线对齐；新增 `alarm_row_boxes_follow_tokens` 测试；UI_SHOT 闹钟页截图已过。
 - 2026-12-03：逻辑已实施：圆按钮切换 `repeat_days` 并 `ReplaceAlarm`；循环→单次刷新 `created_at`；单次正常触发删卡、循环保留；`last_run_at` 持久化，进程就绪后 5s 检查错过，单次删卡/循环保留；循环只补当天错过的星期，不跨日；睡眠唤醒按同一窗口补普通闹钟；测试 269 通过（app 118 + bin 1 + core 150）。
+
+## 附录 PATCH002：盒型修正与布局 token 化（时钟/世界/天气/设置/闹钟，2026-12-03 立项/实施）
+
+#### 背景
+
+- `clock_metrics` 把 Barlow 数字（hero/real）的盒高按 MiSans `h_latin` 估算：
+  `readout_hero_md` 48 档 `h_latin=36.5`、`h_digit=34.0`，读数区多算 2.5px，
+  星盘 B3 被少分 2.5px；`draw_readout` 实际按 `Digits` 绘制，预留/实际不一致。
+- `rate_strip` 同类：`×N`/`1×`/`365×` 是 MiSans 文本，却套 Barlow `Digits` 盒型；
+  `height()`/`tick_row_h` 用 `latin` 手算，行高与基线错位。
+
+#### 决策
+
+- `clock_metrics` 统一走 `text_metrics::height()`：hero/real 用 `InkKind::Digits`，
+  标签用 `Cjk`，`天` 用 section `Cjk`。
+- `rate_strip` 的 MiSans 文本用 `InkKind::Latin`；`height(ctx)` 走
+  `text_metrics::height()`，不再直接查 `font_profile`。
+- 字号断点 token 命名与字号档后缀一一对应：
+  `readout_breakpoint_lg/md/sm/xs` ↔ `readout_hero_lg/md/sm/xs`。
+- 页头/读数间距 token 命名：`clock_header_*`、`readout_*`。
+- 倒计时页脚 4:6 永久豁免（抽屉定宽；全宽按比例放大更差）；配套数值不再要求 token。
+  豁免已登记「审计观察项豁免定案清单」永久表 2026-12-03 行。
+
+#### 改动
+
+- `rs/config/static/ui.json`：新增
+  `clock_header_left_pad/gap/right_pad/two_line_min_h/dot_left/dot_radius/yi_ji_gap/tooltip_gap`；
+  `readout_breakpoint_lg/md/sm/xs`；`readout_day_gap/center_gap/date_time_gap/min_avail_w`。
+- `pages/clock.rs`：`clock_metrics(ctx, ...)` 用 `text_metrics` + `Digits`；断点/页头/读数
+  全部读 token；新增 `readout_height_uses_digit_boxes` 测试。
+- `widgets/rate_strip.rs`：`height(ctx)` 走 `text_metrics`；`×N`/`1×`/`365×` 用 `Latin`；
+  测试改传 `Context`。
+- `pages/countdown.rs`：4:6 处加永久豁免注释（数值不改）。
+
+#### 验证
+
+- `cargo test --workspace`：app 119 + bin 1 + core 150 = 270；clippy `-D warnings`。
+- `pwsh rs/ci.ps1` ALL_GREEN。
+- `ACCELWORLD_UI_SHOT` 时钟页截图：读数区标签/数值间距回到 token 值，星盘高度回收 2.5px。
+
+#### 状态
+
+- 2026-12-03：已全部收口；版本 0.6.7.6。
+
+#### 补充（2026-12-03）：世界/天气/设置/闹钟盒型收口
+
+- 焦点环试验：`card_focus_size` 24→14；世界页 pin/删除、倒计时删除环等于图标盒；其他焦点环未动，待逐项走查。
+- 世界 B2：`row2_h = max(walk_h, day_h)`，图标/焦点盒行内居中；城市行 64.5→59.5，第二行 24→19.5。
+- 天气 B3：`week_metrics` 与 `draw_week` 均 `row_h = text_h`（11.5）；图标盒独立取 `weather_week_icon_size`（12）居中；7 天高度求解少 3.5px，折线多 3.5px。
+- 天气 B8：日期注释改“槽内居中”，绘制不变。
+- 设置开关行：`switch_row_h = body_h`（15.5）；36×20 开关垂直居中，上下各溢出 2.25，不裁切；两行共省 9px。
+- 闹钟行高：每张卡一份 `AlarmRowMetrics`；`main_h = time_h`（19.5），`row_height` 64.0；开关/删除/8 圆按钮按主行中线居中。
+- 闹钟长标签：标签盒先限内容宽，`text_fit::fit` 截断并重新居中；hover 全文；删除 `truncate_to_width`。
+- 4:6 token：新增 `countdown_footer_name_ratio/time_ratio` 与 `alarm_footer_label_ratio/time_ratio`（0.4/0.6），倒计时/闹钟独立；闹钟页脚删除 `.max(80)`。
+- 比例豁免：闹钟 hero 7:3、页脚 4:6，倒计时 4:6、天气三列均分统一登记永久豁免。
+- 其他 token：卡片边框 `card_border`；删除/快捷焦点 `alarm_delete_focus_*` / `alarm_quick_focus_stroke`；快捷行 `chip_label_gap`（10）。
+- token 隔离补丁：焦点环按卡/闹钟删除/闹钟快捷拆开；天气首块新增 `weather_block_pad_y`，不再借 `hero_pad_y`；新增 4 个 token。
+- T9 收口：`scroll_thumb_hit_pad_x=6`；O4 定案不做（文档参考用途，不加测试）。
+- 文档公式化：D1–D5 与 UI 文档共 31 处统一为“公式 + 当前值”；额外修正盘下读数 `h_latin`→`h_digit`；O4 用户定案不做（文档为参考，不为数字加测试）。
+- B1/B4 收口：toast 正文改为 `行数 × meta CJK 11.5` + `line_height` 同步；field 原生行高从 12 改 `text_metrics` 11.5。
+- T2–T8 token 化：抽屉/页头/坞/toast/主按钮/倍率条共 61 个独立 token；同值不同义分开，T8 随 B4 收口。
+- 验证：`pwsh rs/ci.ps1` ALL_GREEN；测试 270（app 119 + bin 1 + core 150）；UI_SHOT 六帧 ok（960×720）。
+
+#### 收口
+
+- PATCH002 原清单 30 条全部收口：D1–D5、B1–B10、T1–T9、O1–O6；O4 用户定案不做（文档参考用途，不为数字加测试）。
+- 焦点环 24→14 为试验值，逐项走查后再定最终处理；其他焦点环未动。

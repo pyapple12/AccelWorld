@@ -303,7 +303,7 @@ struct CardMetrics {
     focus_stroke: f32,
 }
 
-/// 世界卡片度量：字号取六档，盒高取 text_metrics，间距全走 token
+/// 世界卡片度量：字号取六档，盒高取文字布局盒；行高只由文字盒决定，图标/焦点盒行内居中
 fn card_metrics(ui: &egui::Ui) -> CardMetrics {
     let name_font = crate::theme::font_semibold(crate::theme::font_size("body"));
     let en_font = crate::theme::font_regular(crate::theme::font_size("meta"));
@@ -316,7 +316,7 @@ fn card_metrics(ui: &egui::Ui) -> CardMetrics {
     let row1_h = name_h.max(en_h);
     let icon_size = crate::theme::layout_f32("card_icon_size");
     let focus_size = crate::theme::layout_f32("card_focus_size");
-    let row2_h = walk_h.max(day_h).max(icon_size).max(focus_size);
+    let row2_h = walk_h.max(day_h);
     CardMetrics {
         name_font,
         en_font,

@@ -20,39 +20,48 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
     // 文字是否保留只看坞高：lg 保留图标+文字，sm 只留图标
     let compact = avail.height() < crate::theme::layout_f32("dock_height_lg");
     // C2 固定在全窗居中，不随抽屉开合移动；抽屉只影响 B1–B18 页面内容
+    let pill_edge_inset = crate::theme::layout_f32("dock_pill_edge_inset");
+    let pill_min_w = crate::theme::layout_f32("dock_pill_min_w");
     let pill_w = (crate::theme::layout_f32("dock_pill_width"))
-        .min(avail.width() - 24.0)
-        .max(280.0);
+        .min(avail.width() - pill_edge_inset)
+        .max(pill_min_w);
     let pill_h = avail
         .height()
         .max(crate::theme::layout_f32("dock_pill_min_h"));
-    let pill_w = (pill_w * (pill_h / crate::theme::layout_f32("dock_height_lg"))).max(280.0);
+    let pill_w = (pill_w * (pill_h / crate::theme::layout_f32("dock_height_lg"))).max(pill_min_w);
     let pill = Rect::from_center_size(avail.center(), egui::vec2(pill_w, pill_h));
+    let pill_radius = crate::theme::layout_f32("dock_pill_radius");
     ui.painter().rect_filled(
         pill,
-        egui::epaint::CornerRadius::same(16),
+        egui::epaint::CornerRadius::same(pill_radius as u8),
         crate::theme::card_bg(),
     );
     ui.painter().rect_stroke(
         pill,
-        egui::epaint::CornerRadius::same(16),
-        Stroke::new(1.0, crate::theme::border_strong_color()),
+        egui::epaint::CornerRadius::same(pill_radius as u8),
+        Stroke::new(
+            crate::theme::layout_f64("dock_pill_border"),
+            crate::theme::border_strong_color(),
+        ),
         egui::StrokeKind::Inside,
     );
 
     // 设置区在右端；1px 分隔线；五页均分剩余
-    let gear_w = 52.0;
-    let inner_left = pill.left() + 10.0;
-    let inner_right = pill.right() - 10.0;
-    let items_w = (inner_right - gear_w - inner_left).max(100.0);
+    let gear_w = crate::theme::layout_f32("dock_gear_w");
+    let inner_pad_x = crate::theme::layout_f32("dock_inner_pad_x");
+    let item_inset_y = crate::theme::layout_f32("dock_item_inset_y");
+    let inner_left = pill.left() + inner_pad_x;
+    let inner_right = pill.right() - inner_pad_x;
+    let items_w =
+        (inner_right - gear_w - inner_left).max(crate::theme::layout_f32("dock_items_min_w"));
     let item_w = items_w / items.len().max(1) as f32;
     let mut chosen: Option<PageId> = None;
     let mut toggle_settings = false;
 
     for (i, item) in items.iter().enumerate() {
         let rect = Rect::from_min_size(
-            egui::pos2(inner_left + i as f32 * item_w, pill.top() + 2.0),
-            egui::vec2(item_w, pill.height() - 4.0),
+            egui::pos2(inner_left + i as f32 * item_w, pill.top() + item_inset_y),
+            egui::vec2(item_w, pill.height() - 2.0 * item_inset_y),
         );
         let resp = ui.interact(
             rect,
@@ -73,9 +82,11 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
         );
         if resp.has_focus() {
             ui.painter().rect_stroke(
-                rect.shrink(3.0),
-                egui::epaint::CornerRadius::same(10),
-                Stroke::new(1.5, ink.knob),
+                rect.shrink(crate::theme::layout_f32("dock_focus_inset")),
+                egui::epaint::CornerRadius::same(
+                    crate::theme::layout_f32("dock_focus_radius") as u8
+                ),
+                Stroke::new(crate::theme::layout_f64("dock_focus_stroke"), ink.knob),
                 egui::StrokeKind::Inside,
             );
         }
@@ -97,17 +108,22 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
     }
 
     // 分隔线 + 设置
-    let sep_x = pill.right() - gear_w - 8.0;
+    let sep_gap = crate::theme::layout_f32("dock_sep_gap");
+    let sep_inset_y = crate::theme::layout_f32("dock_sep_inset_y");
+    let sep_x = pill.right() - gear_w - sep_gap;
     ui.painter().line_segment(
         [
-            egui::pos2(sep_x, pill.top() + 14.0),
-            egui::pos2(sep_x, pill.bottom() - 14.0),
+            egui::pos2(sep_x, pill.top() + sep_inset_y),
+            egui::pos2(sep_x, pill.bottom() - sep_inset_y),
         ],
-        Stroke::new(1.0, crate::theme::border_color()),
+        Stroke::new(
+            crate::theme::layout_f64("dock_sep_w"),
+            crate::theme::border_color(),
+        ),
     );
     let gear_rect = Rect::from_min_size(
-        egui::pos2(sep_x + 8.0, pill.top() + 2.0),
-        egui::vec2(gear_w - 8.0, pill.height() - 4.0),
+        egui::pos2(sep_x + sep_gap, pill.top() + item_inset_y),
+        egui::vec2(gear_w - sep_gap, pill.height() - 2.0 * item_inset_y),
     );
     let gear_resp = ui.interact(gear_rect, Id::unique("dock_settings"), Sense::click());
     let gear_icon_box = draw_item(
@@ -123,9 +139,9 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
     );
     if gear_resp.has_focus() {
         ui.painter().rect_stroke(
-            gear_rect.shrink(3.0),
-            egui::epaint::CornerRadius::same(10),
-            Stroke::new(1.5, ink.knob),
+            gear_rect.shrink(crate::theme::layout_f32("dock_focus_inset")),
+            egui::epaint::CornerRadius::same(crate::theme::layout_f32("dock_focus_radius") as u8),
+            Stroke::new(crate::theme::layout_f64("dock_focus_stroke"), ink.knob),
             egui::StrokeKind::Inside,
         );
     }
@@ -169,10 +185,16 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
     );
     ui.painter().rect_filled(
         Rect::from_min_size(
-            egui::pos2(x - 12.0, pill.bottom() - 4.0),
-            egui::vec2(24.0, 2.0),
+            egui::pos2(
+                x - crate::theme::layout_f32("dock_underline_half_w"),
+                pill.bottom() - crate::theme::layout_f32("dock_underline_bottom"),
+            ),
+            egui::vec2(
+                crate::theme::layout_f32("dock_underline_w"),
+                crate::theme::layout_f32("dock_underline_h"),
+            ),
         ),
-        egui::epaint::CornerRadius::same(1),
+        egui::epaint::CornerRadius::same(crate::theme::layout_f32("dock_underline_radius") as u8),
         crate::theme::accent_color(),
     );
     ui.allocate_space(egui::vec2(avail.width(), avail.height()));
@@ -193,15 +215,19 @@ fn draw_item(
 ) -> Rect {
     if highlighted {
         ui.painter().rect_filled(
-            rect.shrink(2.0),
-            egui::epaint::CornerRadius::same(10),
+            rect.shrink(crate::theme::layout_f32("dock_hover_inset")),
+            egui::epaint::CornerRadius::same(crate::theme::layout_f32("dock_hover_radius") as u8),
             crate::theme::hover_bg(),
         );
     }
     let color = if active { strong } else { muted };
     let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
     let label_h = super::text_metrics::height(ui.ctx(), &label_font, super::text_ink::InkKind::Cjk);
-    let icon_size = if compact { 22.0 } else { 20.0 };
+    let icon_size = if compact {
+        crate::theme::layout_f32("dock_icon_size_compact")
+    } else {
+        crate::theme::layout_f32("dock_icon_size")
+    };
     let icon_gap = crate::theme::layout_f32("dock_icon_label_gap");
     let show_label = !compact;
     let group_h = if show_label {
@@ -242,7 +268,7 @@ fn show_icon_tooltip(ui: &egui::Ui, id: egui::Id, label: &str, center_x: f32, do
     let font = crate::theme::font_medium(crate::theme::font_size("meta"));
     let (size, ink) = crate::widgets::tooltip::measure(ui, label, &font);
     let left = center_x - size.x / 2.0;
-    let top = dock_top - 2.0 - size.y;
+    let top = dock_top - crate::theme::layout_f32("dock_tooltip_gap") - size.y;
     let ctx = ui.ctx().clone();
     egui::Area::new(id)
         .order(egui::Order::Tooltip)

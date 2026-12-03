@@ -148,9 +148,10 @@ fn draw_scroll(
     let range = max_offset.max(1.0);
     let ratio = (offset / range).clamp(0.0, 1.0);
     let x = list_rect.right() + gap;
+    let hit_pad_x = crate::theme::layout_f32("scroll_thumb_hit_pad_x");
     let hit = egui::Rect::from_min_max(
-        egui::pos2(x - 6.0, viewport.top()),
-        egui::pos2(x + width + 6.0, viewport.bottom()),
+        egui::pos2(x - hit_pad_x, viewport.top()),
+        egui::pos2(x + width + hit_pad_x, viewport.bottom()),
     );
     let resp = ui
         .interact(

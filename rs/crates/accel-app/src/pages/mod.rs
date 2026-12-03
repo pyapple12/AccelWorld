@@ -59,7 +59,7 @@ impl Pages {
     }
 
     /// 总装配（PL017）：非时钟页/设置占右侧抽屉（PageHeader + Scroll + Footer），
-    /// 星盘主仪恒驻页面区；抽屉固定 350 宽，<760 时全宽左扩，开合只缩让不遮挡。
+    /// 星盘主仪恒驻页面区；抽屉固定 350 宽，< 抽屉全宽断点时全宽左扩，开合只缩让不遮挡。
     pub fn ui(&mut self, ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
         self.current = state.current_page;
         // ESC：优先关设置，否则回时钟（页头关闭的键盘等价）
@@ -97,10 +97,10 @@ impl Pages {
             }
         }
 
-        // 抽屉固定宽 350；窗口 <760 时全宽左扩，不再保留主仪缩让
+        // 抽屉固定宽 350；窗口小于抽屉全宽断点时全宽左扩，不再保留主仪缩让
         let page_h = ui.available_height().max(0.0);
         let page_w = ui.available_width();
-        let compact = page_w < 760.0;
+        let compact = page_w < crate::theme::layout_f32("drawer_full_width_breakpoint");
         let drawer_target_w = if compact {
             page_w
         } else {

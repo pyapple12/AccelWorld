@@ -74,14 +74,16 @@ pub fn show_fixed_with_label(
         egui::StrokeKind::Inside,
     );
 
-    // 输入文字按自身行高在 16px 框内垂直居中
+    // 输入文字按自身行高在 19.5px 输入盒内垂直居中（11.5 + 上下各 4）
     let inner = input_rect.shrink2(egui::vec2(pad_x + border, border));
+    let input_text_h =
+        super::text_metrics::height(ui.ctx(), &input_font, super::text_ink::InkKind::Cjk);
     let mut child = ui.new_child(
         UiBuilder::new()
             .max_rect(inner)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    child.spacing_mut().interact_size.y = 12.0;
+    child.spacing_mut().interact_size.y = input_text_h;
     let resp = child.add(
         egui::TextEdit::singleline(text)
             .font(input_font)
@@ -103,9 +105,9 @@ pub fn show_fixed_with_label(
 
 // ===== src/widgets/field.rs 说明区 =====
 // 输入：Ui + label/hint/文本/宽度；输出：输入框 Response（show_fixed_with_label 另返 label 盒）
-// 逻辑步骤：字段 = label 盒 12.5 + field_label_gap + 输入盒 20.5（文字盒 12.5 + 上下各 4）；
-//   show 先按该高度精确分配 rect，再在子 Ui 内放 label 与输入框
+// 逻辑步骤：字段 = label 盒（CJK meta 12）11.5 + field_label_gap 5 + 输入盒（11.5 + 2×field_input_pad 4 = 19.5）= 36.0
+//   （text_metrics 现算值，非硬编码）；show 先按该高度精确分配 rect，再在子 Ui 内放 label 与输入框
 // 设计理由（PL023）：label 盒底对齐；输入框是原生 TextEdit 的外盒，原生尺寸可以不变，
-//   但盒子高度/位置只由文字盒 + padding 决定，不再用 field_pad_y 手写 20
+//   但盒子高度/位置只由文字盒 + padding 决定；输入行高也取文字布局盒，不再写 12 常量
 // 异常处理：无 panic 面；输入行高下限 1px
 // 关联配置：scale.meta/body、spacing.xs、layout.field_pad_x/field_input_pad/field_border

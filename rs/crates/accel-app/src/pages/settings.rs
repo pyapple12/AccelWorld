@@ -120,7 +120,8 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     let source_row_h = body_h.max(meta_h);
     let font_row_h = body_h.max(meta_h);
     let version_row_h = body_h.max(meta_digit_h);
-    let switch_row_h = body_h.max(switch::height());
+    // 开关行高只取文字布局盒；36×20 开关垂直居中，允许上下溢出，不裁切
+    let switch_row_h = body_h;
     let field_h = field::fixed_height(ui);
     let brand_h = meta_h;
     let top_extra = (group_gap - crate::theme::layout_f32("drawer_content_pad_top")).max(0.0);

@@ -148,11 +148,15 @@ impl crate::pages::Page for crate::pages::ClockPage {
         let page_w = page_rect.width();
         let left = page_rect.left();
         let box_gap = crate::theme::layout_f32("page_box_gap");
-        let m = clock_metrics(page_h, crate::theme::layout_f32("clock_readout_label_gap"));
+        let m = clock_metrics(
+            ui.ctx(),
+            page_h,
+            crate::theme::layout_f32("clock_readout_label_gap"),
+        );
         let header = header_layout(ui, &info, page_w);
         let header_h = header.height();
         // 页面 = 盒子垂直堆叠：页头(B1+B2) / B3 星盘 / B11 读数 / B18 倍率条（C2 在页面外）
-        let rate_h = crate::widgets::rate_strip::height();
+        let rate_h = crate::widgets::rate_strip::height(ui.ctx());
         let fixed = header_h + m.readout_h + rate_h + box_gap * 3.0;
         let b3_h = page_h - fixed;
 
@@ -285,11 +289,16 @@ fn header_mode(
     short_w: f32,
     line2_w: f32,
 ) -> HeaderMode {
-    // 左日期盒起点 18，日期右缘到右栏之间留 16；右栏自身右缩进 6
-    let avail = (page_w - 18.0 - b1_w - 16.0 - 6.0).max(0.0);
+    // 左日期盒起点、日期右缘到右栏、右栏自身右缩进全部走 token
+    let left_pad = crate::theme::layout_f32("clock_header_left_pad");
+    let gap = crate::theme::layout_f32("clock_header_gap");
+    let right_pad = crate::theme::layout_f32("clock_header_right_pad");
+    let avail = (page_w - left_pad - b1_w - gap - right_pad).max(0.0);
     let full_text = full_w <= avail;
     let line1_w = if full_text { full_w } else { short_w };
-    let two_line = viewport_h >= 560.0 && line2_w <= avail && line1_w.max(line2_w) <= avail;
+    let two_line = viewport_h >= crate::theme::layout_f32("clock_header_two_line_min_h")
+        && line2_w <= avail
+        && line1_w.max(line2_w) <= avail;
     HeaderMode {
         two_line,
         full_text,
@@ -333,7 +342,12 @@ fn header_layout(ui: &egui::Ui, info: &accel_core::types::TimeInfo, page_w: f32)
     let line1_short = format!("农历 {lunar_short}");
     let full_w = measure_w(&line1_full);
     // 极端长闰月等仍可能让短农历超出日期盒右侧可用宽；再退一档为“农历…”防叠字
-    let short_avail = (page_w - 18.0 - b1_w - 16.0 - 6.0).max(0.0);
+    let short_avail = (page_w
+        - crate::theme::layout_f32("clock_header_left_pad")
+        - b1_w
+        - crate::theme::layout_f32("clock_header_gap")
+        - crate::theme::layout_f32("clock_header_right_pad"))
+    .max(0.0);
     let line1_short = if measure_w(&line1_short) > short_avail {
         "农历…".to_string()
     } else {
@@ -345,7 +359,11 @@ fn header_layout(ui: &egui::Ui, info: &accel_core::types::TimeInfo, page_w: f32)
     let line2_w = if yi_text.is_empty() && ji_text.is_empty() {
         0.0
     } else {
-        measure_w("宜 ") + measure_w(&yi_text) + 16.0 + measure_w("忌 ") + measure_w(&ji_text)
+        measure_w("宜 ")
+            + measure_w(&yi_text)
+            + crate::theme::layout_f32("clock_header_yi_ji_gap")
+            + measure_w("忌 ")
+            + measure_w(&ji_text)
     };
     let mode = header_mode(page_w, viewport_h, b1_w, full_w, short_w, line2_w);
     let line1 = if mode.full_text {
@@ -387,19 +405,23 @@ fn draw_stage_header(
 ) {
     let ink = crate::theme::ink();
     let top = rect.top();
+    let left_pad = crate::theme::layout_f32("clock_header_left_pad");
+    let right_pad = crate::theme::layout_f32("clock_header_right_pad");
+    let dot_left = crate::theme::layout_f32("clock_header_dot_left");
+    let dot_radius = crate::theme::layout_f64("clock_header_dot_radius");
     let center_y = top + layout.content_h() / 2.0;
     let b1_top = center_y - layout.b1_h / 2.0;
     let b1_bottom = center_y + layout.b1_h / 2.0;
     let b2_top = center_y - layout.b2_h / 2.0;
     let b2_bottom = center_y + layout.b2_h / 2.0;
     ui.painter().circle_filled(
-        egui::pos2(rect.left() + 6.0, center_y),
-        3.5,
+        egui::pos2(rect.left() + dot_left, center_y),
+        dot_radius,
         crate::theme::accent_color(),
     );
     // 左日期盒 15.5：盒中线 = 农历块中线；字底贴盒底，不越过盒底
     let date_font = crate::theme::font_semibold(layout.label_size);
-    let date_pos = egui::pos2(rect.left() + 18.0, layout.b1.top_for_bottom(b1_bottom));
+    let date_pos = egui::pos2(rect.left() + left_pad, layout.b1.top_for_bottom(b1_bottom));
     crate::layout_probe::text(
         ui,
         "clock.date",
@@ -418,8 +440,8 @@ fn draw_stage_header(
         date_pos,
         egui::Align2::LEFT_TOP,
         egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 18.0, b1_top),
-            egui::pos2(rect.left() + 18.0 + layout.b1_w, b1_bottom),
+            egui::pos2(rect.left() + left_pad, b1_top),
+            egui::pos2(rect.left() + left_pad + layout.b1_w, b1_bottom),
         ),
     );
     ui.painter().text(
@@ -432,7 +454,7 @@ fn draw_stage_header(
     // 日期 hover：周数 / 节日 / 节气（命中域 = 15.5 盒，不占整个页头）
     let date_rect = egui::Rect::from_min_size(
         egui::pos2(rect.left(), b1_top),
-        egui::vec2(18.0 + layout.b1_w, layout.b1_h),
+        egui::vec2(left_pad + layout.b1_w, layout.b1_h),
     );
     let date_resp = ui.interact(
         date_rect,
@@ -442,14 +464,14 @@ fn draw_stage_header(
     if date_resp.hovered() {
         draw_date_tooltip(
             ui,
-            rect.left() + 6.0,
-            rect.bottom() + 6.0,
+            rect.left() + dot_left,
+            rect.bottom() + crate::theme::layout_f32("clock_header_tooltip_gap"),
             info,
             &layout.meta_font,
         );
     }
 
-    let right = rect.right() - 6.0;
+    let right = rect.right() - right_pad;
     if layout.two_line {
         let line2_bottom = b2_bottom;
         let line1_bottom = line2_bottom - layout.meta_h - layout.line_gap;
@@ -742,7 +764,7 @@ fn draw_yi_ji(
     let w_yi_text = measure(&yi_text, ink.muted);
     let w_ji = measure("忌 ", danger);
     let w_ji_text = measure(&ji_text, ink.muted);
-    let gap = 16.0;
+    let gap = crate::theme::layout_f32("clock_header_yi_ji_gap");
     let total = w_yi + w_yi_text + gap + w_ji + w_ji_text;
     let mut x = right_bottom.x - total;
     let yi_ink = text_ink::measure(ui, "宜", font, InkKind::Cjk);
@@ -1169,31 +1191,44 @@ struct ClockMetrics {
     readout_h: f32,
 }
 
-/// 按页面区高度取盒内字号断点；读数盒高由标签盒 + 间距 + 数值行盒算出
-fn clock_metrics(page_h: f32, label_gap: f32) -> ClockMetrics {
+/// 字号断点：按页面区高度取 hero/real 档；断点 token 与字号档后缀一一对应
+/// （`readout_breakpoint_lg` ↔ `readout_hero_lg`/`readout_real_lg`）。盒高按实际字体
+/// 的 InkKind 取（hero/real 是 Barlow 数字 → Digits），不再用 MiSans Latin 盒型。
+fn clock_metrics(ctx: &egui::Context, page_h: f32, label_gap: f32) -> ClockMetrics {
     let pair = |hero_key: &str, real_key: &str| {
         (
             crate::theme::layout_f32(hero_key),
             crate::theme::layout_f32(real_key),
         )
     };
-    let (hero, real) = if page_h >= 720.0 {
+    let (hero, real) = if page_h >= crate::theme::layout_f32("readout_breakpoint_lg") {
         pair("readout_hero_lg", "readout_real_lg")
-    } else if page_h >= 600.0 {
+    } else if page_h >= crate::theme::layout_f32("readout_breakpoint_md") {
         pair("readout_hero_md", "readout_real_md")
-    } else if page_h >= 520.0 {
+    } else if page_h >= crate::theme::layout_f32("readout_breakpoint_sm") {
         pair("readout_hero_sm", "readout_real_sm")
-    } else if page_h >= 440.0 {
+    } else if page_h >= crate::theme::layout_f32("readout_breakpoint_xs") {
         pair("readout_hero_xs", "readout_real_xs")
     } else {
         pair("readout_hero_xxs", "readout_real_xxs")
     };
-    let cjk = |size: f32| crate::font_profile::get().for_size(size).h;
-    let latin = |size: f32| crate::font_profile::get().for_size(size).h_latin;
-    let label_h = cjk(crate::theme::font_size("meta"));
-    let value_row_h = latin(hero)
-        .max(latin(real))
-        .max(cjk(crate::theme::font_size("section")));
+    let label_h = crate::widgets::text_metrics::height(
+        ctx,
+        &crate::theme::font_medium(crate::theme::font_size("meta")),
+        InkKind::Cjk,
+    );
+    let value_row_h =
+        crate::widgets::text_metrics::height(ctx, &digits::digit_font(hero), InkKind::Digits)
+            .max(crate::widgets::text_metrics::height(
+                ctx,
+                &digits::digit_font(real),
+                InkKind::Digits,
+            ))
+            .max(crate::widgets::text_metrics::height(
+                ctx,
+                &crate::theme::font_semibold(crate::theme::font_size("section")),
+                InkKind::Cjk,
+            ));
     ClockMetrics {
         hero,
         real,
@@ -1232,7 +1267,10 @@ fn draw_readout(
     let day_num_text = format!("{day:03}");
     let w_num = digits::text_width(ui.painter(), "000", &day_num_font);
     let w_tian = measure("天", &day_font);
-    let day_gap = 2.0;
+    let day_gap = crate::theme::layout_f32("readout_day_gap");
+    let center_gap = crate::theme::layout_f32("readout_center_gap");
+    let date_time_gap = crate::theme::layout_f32("readout_date_time_gap");
+    let min_avail = crate::theme::layout_f32("readout_min_avail_w");
     let day_w = w_di + day_gap + w_num + day_gap + w_tian;
 
     // 数值行盒底 = 时间盒底
@@ -1241,14 +1279,14 @@ fn draw_readout(
 
     // 左区右对齐到 center-20；右区左对齐到 center+20
     let readout_min = crate::theme::layout_f32("readout_size_min");
-    let left_avail = (center_x - 20.0 - area.left() - day_w - 12.0).max(40.0);
+    let left_avail = (center_x - center_gap - area.left() - day_w - date_time_gap).max(min_avail);
     let hero_size = readout_fit_size(base, left_avail, readout_min, |size| {
         digits::text_width(ui.painter(), &day_text, &digits::digit_font(size))
     });
     let hero_font = digits::digit_font(hero_size);
     let hero_w = digits::text_width(ui.painter(), &day_text, &hero_font);
-    let left_time_x = center_x - 20.0 - hero_w;
-    let day_left = left_time_x - 12.0 - day_w;
+    let left_time_x = center_x - center_gap - hero_w;
+    let day_left = left_time_x - date_time_gap - day_w;
     let value_bottom = area.bottom();
 
     let label_h = crate::widgets::text_metrics::height(ui.ctx(), &label_font, InkKind::Cjk);
@@ -1279,7 +1317,7 @@ fn draw_readout(
         "现实",
         &label_font,
         InkKind::Cjk,
-        egui::pos2(center_x + 20.0, label_y),
+        egui::pos2(center_x + center_gap, label_y),
         egui::Align2::LEFT_TOP,
     );
     crate::text_probe::boxed_line(
@@ -1288,7 +1326,7 @@ fn draw_readout(
         "现实",
         &label_font,
         InkKind::Cjk,
-        egui::pos2(center_x + 20.0, label_y),
+        egui::pos2(center_x + center_gap, label_y),
         egui::Align2::LEFT_TOP,
         label_bottom,
     );
@@ -1300,7 +1338,7 @@ fn draw_readout(
         accent,
     );
     ui.painter().text(
-        egui::pos2(center_x + 20.0, label_y),
+        egui::pos2(center_x + center_gap, label_y),
         egui::Align2::LEFT_TOP,
         "现实",
         label_font,
@@ -1380,9 +1418,9 @@ fn draw_readout(
     );
 
     let real_text = time_part(&info.standard_datetime);
-    let real_label_x = center_x + 20.0;
-    let real_time_x = real_label_x + day_w + 12.0;
-    let real_avail = (area.right() - real_time_x).max(40.0);
+    let real_label_x = center_x + center_gap;
+    let real_time_x = real_label_x + day_w + date_time_gap;
+    let real_avail = (area.right() - real_time_x).max(min_avail);
     let real_size = readout_fit_size(m.real, real_avail, readout_min, |size| {
         digits::text_width(ui.painter(), real_text, &digits::digit_font(size))
     });
@@ -1422,7 +1460,7 @@ fn draw_readout(
     );
 }
 
-/// 短倍率条：宽 220–360、6px 轨、1×/365× 端标；固定 73.0 盒
+/// 短倍率条：宽 220–360、6px 轨、1×/365× 端标；高 = max(标签 11.5, body Latin 12.5) + 5 + 24 + 5 + 10.0 + 5 + 11.5 = 73.0（rate_strip::height 现算）
 fn draw_rate(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bus::Bus) {
     let (min, max) = state.rate_bounds;
     let mut rate = state.rate;
@@ -1448,8 +1486,8 @@ fn draw_rate(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bu
 // ===== src/pages/clock.rs 说明区 =====
 // 输入：UiState（Tick 快照/倍率域）；输出：星盘 + readout + 倍率条 + SetRate/ApplyRate
 // 逻辑步骤：12h 星盘（60 刻度 + 四针 + 金圈 + AM/PM 胶囊）→ 盘下 readout
-//   （标签 11.5 + 5 + 数值行盒）→ 倍率条 73.0
-// 设计理由（PL023/PL024）：页头 26.0/块 32.0；星盘盒 = min(剩余高, 页宽−164).max(120)；
+//   （标签 11.5 + 5 + 数值行盒）→ 倍率条高 = max(11.5, 12.5) + 5 + 24 + 5 + 10.0 + 5 + 11.5 = 73.0
+// 设计理由（PL023/PL024）：页头高 = max(日期 15.5, 农历块 11.5×2 + 3 = 26.0)，块高 = 26.0 + 5 + 1 = 32.0；星盘盒 = min(剩余高, 页宽−164).max(120)；
 //   盘内 320 母版，scale = dial_d/320，几何/字号/线宽/尾长/光晕全乘 scale；
 //   四针固定 60/90/110/100，胶囊固定；读数三盒盒底对齐；倍率四固定盒
 // 异常处理：time 为 None 显示读取中；各 hand/parse 异常回 0；读数横向按表跌落
@@ -1478,6 +1516,16 @@ mod tests {
         // 900 宽足够：完整两行
         let mode = header_mode(900.0, 720.0, 190.0, 400.0, 110.0, 380.0);
         assert!(mode.full_text && mode.two_line);
+    }
+
+    #[test]
+    fn readout_height_uses_digit_boxes() {
+        // PATCH002：readout_hero_md=48 的数字盒高是 34.0（Digits），不是
+        // MiSans Latin 的 36.5；readout_h = 标签 11.5 + gap 5 + 34.0 = 50.5
+        let ctx = egui::Context::default();
+        let m = clock_metrics(&ctx, 600.0, 5.0);
+        assert_eq!((m.hero, m.real), (48.0, 32.0));
+        assert!((m.readout_h - 50.5).abs() < 1e-5, "got {}", m.readout_h);
     }
 
     #[test]
