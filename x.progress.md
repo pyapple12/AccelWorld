@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.7.6（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口）
+> 当前版本：0.6.7.7（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 布局已实施（闹钟页对齐倒计时，接线待后续）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：796 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 22/22。
+> 当前状态：798 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
@@ -1176,10 +1176,10 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PL034.01 [P1] 闹钟卡盒子化与重复圆按钮 —— 新增 `alarm_row_boxes` + `AlarmRowMetrics` 与 `alarm_row_pad_left/right/y`、`alarm_row_gap_switch_time/time_repeat/rows/label_delete`、`alarm_repeat_gap`、`alarm_row_delete_size/icon` token；卡片两行：第一行“起床”section 20 居中，行间 5；第二行 pad 10 + 开关/时刻/8 圆按钮/删除，项目间距 5，全部同一水平中线；8 圆按钮夹在时刻与删除之间均分、间距 5（当前单个 17.875），一次金 / 星期绿；删除盒 16×16 且图标同 16；字体用 meta 12，删除 10px 档；新增 `alarm_row_boxes_follow_tokens` 测试；调试盒线框已移除。
 - [x] PL034.02 [P1] 重复与启动补提醒逻辑 —— 圆按钮点击切换 `repeat_days` 并发 `ReplaceAlarm`：点“次”清空全部星期，点星期切换选中，全部取消自动回单次；`AlarmManager::replace_alarm` 在循环→单次时刷新 `created_at` 重新排期；单次正常触发删卡（循环保留）；`last_run_at` 持久化，进程就绪后 5s 发 `CheckMissedAlarms`，单次错过删卡、循环保留；循环只补当天错过的星期，不跨日；睡眠唤醒按同一窗口补普通闹钟；新增 `missed_since_single_and_weekly`、`take_missed_since_removes_single_keeps_weekly`、`startup_missed_alarms_delete_single_keep_weekly` 与 replace 刷新测试；测试 269 通过（app 118 + bin 1 + core 150）。
 
-### PATCH002: 盒型修正与布局 token 化（时钟/世界/天气/设置/闹钟） [patch#PATCH002]（版本 V0.6.7.6）
+### PATCH002: 盒型修正与布局 token 化（时钟/世界/天气/设置/闹钟） [patch#PATCH002]（版本 V0.6.7.7）
 
 > 方案：`z.plan.md` 附录 PATCH002；修正 `clock_metrics` 与 `rate_strip` 的字体/盒型配对，断点与页头/读数间距 token 化；倒计时页脚 4:6 永久豁免；补充世界/天气/设置盒型收口。
-> 本组状态：已实施（22/22）。
+> 本组状态：已实施（23/23）。
 
 - [x] PATCH002.01 [P1] `clock_metrics` 盒型修正 —— hero/real 从 MiSans `h_latin` 改 `InkKind::Digits`（48 档 36.5→34.0）；标签 Cjk、`天` section Cjk；统一走 `text_metrics::height()`；新增 `readout_height_uses_digit_boxes`。验证：测试通过，读数区少 2.5px、星盘回收 2.5px。
 - [x] PATCH002.02 [P1] `rate_strip` 同类修正 —— MiSans 的 `×N`/`1×`/`365×` 从 `Digits` 改 `Latin`；`height(ctx)` 走 `text_metrics`；测试改传 `Context`。验证：行高仍 73.0，基线不再套 Barlow 盒型。
@@ -1192,7 +1192,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PATCH002.09 [P1] 天气 B3 行高 —— `week_metrics` 与 `draw_week` 均 `row_h = text_h`（11.5）；图标盒独立取 `weather_week_icon_size`（12）居中；7 天高度求解少 3.5px。验证：UI_SHOT 七日行正常。
 - [x] PATCH002.10 [P3] 天气 B8 注释 —— 日期“盒内左对齐”改“槽内居中”，绘制不变。
 - [x] PATCH002.11 [P2] 设置开关行 —— `switch_row_h = body_h`（15.5）；36×20 开关垂直居中，上下各溢出 2.25，不裁切；两行共省 9px。验证：UI_SHOT 开关上下边缘完整。
-- [x] PATCH002.12 [P1] 闹钟行高单源 —— 每张卡一份 `AlarmRowMetrics`；`main_h = time_h`（19.5），`row_height` 64.0；开关/删除/8 圆按钮按主行中线居中。验证：`alarm_row_boxes_follow_tokens` 增加 64.0 断言；UI_SHOT 闹钟行正常。
+- [x] PATCH002.12 [P1] 闹钟行高单源 —— 每张卡一份 `AlarmRowMetrics`；`main_h = max(time_h, switch_h, delete_size) = 20`，`row_height` 64.5；开关/删除/8 圆按钮按主行中线居中。验证：`alarm_row_boxes_follow_tokens` 64.5 断言；UI_SHOT 闹钟行正常。
 - [x] PATCH002.13 [P1] 闹钟长标签截断 —— 标签盒限内容宽，`text_fit::fit` 截断并重新居中；hover 全文；删除 `truncate_to_width`。验证：ci 通过，短标签截图正常。
 - [x] PATCH002.14 [P2] 页脚 4:6 token 独立 —— 新增 `countdown_footer_name_ratio/time_ratio` 与 `alarm_footer_label_ratio/time_ratio`（0.4/0.6）；闹钟页脚删除 `.max(80)`；倒计时/闹钟互不共享。验证：UI_SHOT 两页页脚正常。
 - [x] PATCH002.15 [P2] 比例永久豁免 —— 闹钟 hero 7:3、页脚 4:6，倒计时 4:6，天气三列均分；`z.plan` 永久表新增/更新 4 行。验证：文档对账。
@@ -1203,3 +1203,5 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PATCH002.20 [P2] token 隔离拆分 —— 新增 `alarm_delete_focus_*` / `alarm_quick_focus_stroke` / `weather_block_pad_y`；卡焦点环与天气首块不再共用。验证：ci/UI_SHOT。
 - [x] PATCH002.21 [P3] T9 滚动浮钮命中 token —— 新增 `scroll_thumb_hit_pad_x=6`；视觉不变。验证：ci。
 - [x] PATCH002.22 [P3] O4 定案 —— 文档公式值只作参考，不新增测试；关闭。验证：文档对账。
+- [x] PATCH002.23 [P1] 闹钟矮高度跌落与抽屉滚动条 —— 抽屉正文裁剪右扩 `scroll_bar_gap + scroll_bar_w + scroll_thumb_hit_pad_x`，金色拉杆回到「卡片右边 → 抽屉右边」间隔正中且命中域可拖拽；闹钟列表照倒计时跌落：新增 `alarm_row_height` 统一行高，`list_rect.height() + list_visible_eps >= row_h` 才画列表，不足一行整块不画；行高改取 max(时刻/开关/删除) = 64.5；560×420 UI_SHOT 验证 Hero/快捷行/Footer 完整、卡片不穿页脚。验证：clippy + 560×420 截图；`alarm_row_boxes_follow_tokens` 64.5 断言。
+- [x] PATCH002.24 [P1] toast 形式收口与严格文字盒 —— 卡内边距拆成上 10 / 下 10 / 左右 12（`toast_pad_x/pad_top/pad_bottom`），标题→正文间距 5，正文行间新增 `toast_line_gap=3`；正文先用 egui wrap 取逐行文本，再逐行按 meta CJK 11.5 文字盒盒底对齐绘制，删除 `line_height` 行布局；删除关闭键与 `toast_close_*` 三个 token，TTL 4000→5000ms；红色左条同步按上下内边距取卡片顶/底。验证：ci ALL_GREEN；UI_SHOT 960×720 toast 右上 20/20、卡高 85px（68 逻辑），无关闭键。

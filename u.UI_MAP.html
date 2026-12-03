@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.6</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.7</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -1920,8 +1920,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.7.6</span>
-        <span class="badge">V0.6.7.6</span>
+        <span class="badge gold">基线 V0.6.7.7</span>
+        <span class="badge">V0.6.7.7</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -3534,7 +3534,7 @@
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I8</span
                         ><span class="slabel">版本</span
-                        ><span class="svalue">0.6.7.6</span>
+                        ><span class="svalue">0.6.7.7</span>
                       </div>
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I9</span
@@ -3634,7 +3634,7 @@
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.7.6</td>
+                <td class="ds">只读；当前 0.6.7.7</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
@@ -3896,7 +3896,9 @@
           </div>
           <div class="component-card">
             <h4>J1 · 应用内 toast</h4>
-            <p class="cdesc">右上堆叠；左侧色条 + 标题 + 正文</p>
+            <p class="cdesc">
+              右上堆叠；左侧色条 + 标题 + 正文；5s 自动消失，无关闭键
+            </p>
             <div class="demo-toast" style="margin-bottom: 6px">
               <div class="tt">天气拉取失败</div>
               <div class="tb">正在显示 5 分钟前的缓存</div>
@@ -4202,6 +4204,19 @@
                 <td>toast 宽</td>
                 <td>260；&lt;600 窗口全宽 −32，下限 180</td>
                 <td><code>toast_width</code></td>
+              </tr>
+              <tr>
+                <td>toast 内边距 / 行距</td>
+                <td>上 10 / 下 10 / 左右 12；标题→正文 5；正文行间 3</td>
+                <td>
+                  <code>toast_pad_*</code> / <code>toast_gap</code> /
+                  <code>toast_line_gap</code>
+                </td>
+              </tr>
+              <tr>
+                <td>toast 存活</td>
+                <td>5s 自动消失</td>
+                <td><code>motion.toast_ttl_ms</code></td>
               </tr>
             </tbody>
           </table>
@@ -4535,7 +4550,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.6</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.7</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span

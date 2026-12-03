@@ -133,34 +133,38 @@ impl crate::pages::Page for crate::pages::AlarmPage {
             if list_rect.height() >= crate::widgets::empty::min_height(ui) {
                 crate::widgets::empty::card_at(ui, list_rect, "还没有闹钟", "用下方表单新建闹钟");
             }
-        } else if list_rect.height() > crate::theme::layout_f64("list_visible_eps") {
-            crate::widgets::list_scroll::show(
-                ui,
-                list_rect,
-                "alarm_list",
-                "LAYOUT_ALARM_LIST",
-                &mut self.list_scroll,
-                |ui| {
-                    let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
-                    let alarms = state.alarms.clone();
-                    let pulse = crate::widgets::motion::list_pulse(state, "alarm");
-                    let last = alarms.len().saturating_sub(1);
-                    let label_max_w = (ui.available_width()
-                        - crate::theme::layout_f32("alarm_row_pad_left")
-                        - crate::theme::layout_f32("alarm_row_pad_right"))
-                    .max(0.0);
-                    for (i, alarm) in alarms.iter().enumerate() {
-                        let m = alarm_row_metrics(ui, alarm, label_max_w);
-                        let rect = stack.next(ui, row_height(&m));
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                            if i == last && pulse < 1.0 {
-                                ui.set_opacity(0.55 + 0.45 * pulse);
-                            }
-                            draw_alarm_row(ui, rect, state, bus, alarm, &m, &ink);
-                        });
-                    }
-                },
-            );
+        } else {
+            // PL034：照倒计时跌落——视口不足一行时整块不画，避免卡片穿到 Footer
+            let row_h = alarm_row_height(ui);
+            if list_rect.height() + crate::theme::layout_f64("list_visible_eps") >= row_h {
+                crate::widgets::list_scroll::show(
+                    ui,
+                    list_rect,
+                    "alarm_list",
+                    "LAYOUT_ALARM_LIST",
+                    &mut self.list_scroll,
+                    |ui| {
+                        let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
+                        let alarms = state.alarms.clone();
+                        let pulse = crate::widgets::motion::list_pulse(state, "alarm");
+                        let last = alarms.len().saturating_sub(1);
+                        let label_max_w = (ui.available_width()
+                            - crate::theme::layout_f32("alarm_row_pad_left")
+                            - crate::theme::layout_f32("alarm_row_pad_right"))
+                        .max(0.0);
+                        for (i, alarm) in alarms.iter().enumerate() {
+                            let m = alarm_row_metrics(ui, alarm, label_max_w);
+                            let rect = stack.next(ui, row_h);
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                                if i == last && pulse < 1.0 {
+                                    ui.set_opacity(0.55 + 0.45 * pulse);
+                                }
+                                draw_alarm_row(ui, rect, state, bus, alarm, &m, &ink);
+                            });
+                        }
+                    },
+                );
+            }
         }
 
         ui.scope_builder(egui::UiBuilder::new().max_rect(footer_rect), |ui| {
@@ -625,12 +629,30 @@ fn alarm_row_boxes(rect: egui::Rect, m: &AlarmRowMetrics) -> AlarmRowBoxes {
     }
 }
 
-/// 闹钟行高：上 pad + 标签行 + 行间 gap + 文字主行 + 下 pad；全部来自同一份度量
-fn row_height(m: &AlarmRowMetrics) -> f32 {
+/// 闹钟行高：上 pad + 标签行 + 行间 gap + 主行最高盒 + 下 pad
+fn row_height_parts(time_h: f32, label_h: f32) -> f32 {
+    let main_h = time_h
+        .max(switch::height())
+        .max(crate::theme::layout_f32("alarm_row_delete_size"));
     2.0 * crate::theme::layout_f32("alarm_row_pad_y")
-        + m.label_h
+        + label_h
         + crate::theme::layout_f32("alarm_row_gap_rows")
-        + m.time_h
+        + main_h
+}
+
+/// 页级一行高（列表跌落门槛与行布局同源）
+fn alarm_row_height(ui: &egui::Ui) -> f32 {
+    let time_h = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &digits::digit_font(crate::theme::font_size("title")),
+        crate::widgets::text_ink::InkKind::Digits,
+    );
+    let label_h = crate::widgets::text_metrics::height(
+        ui.ctx(),
+        &crate::theme::font_regular(crate::theme::font_size("section")),
+        crate::widgets::text_ink::InkKind::Cjk,
+    );
+    row_height_parts(time_h, label_h)
 }
 
 /// 闹钟行：开关 + 时刻 + 标签/重复 + Trash；尺寸统一由同一份 AlarmRowMetrics 提供
@@ -974,7 +996,7 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
 mod tests {
     use super::{
         AlarmRowMetrics, alarm_add_error, alarm_row_boxes, format_countdown, hero_columns,
-        quick_label, remaining_secs, reset_box, row_height, truncate_chars, valid_hhmm,
+        quick_label, remaining_secs, reset_box, row_height_parts, truncate_chars, valid_hhmm,
     };
 
     #[test]
@@ -1037,7 +1059,7 @@ mod tests {
     #[test]
     fn alarm_row_boxes_follow_tokens() {
         // PL034：标签单独一行居中；主行 pad 10、gap 10；删除 16；8 圆按钮均分
-        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(336.0, 64.0));
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(336.0, 64.5));
         let m = AlarmRowMetrics {
             time_w: 71.0,
             time_h: 19.5,
@@ -1050,7 +1072,7 @@ mod tests {
             label_truncated: false,
         };
         let boxes = alarm_row_boxes(rect, &m);
-        assert!((row_height(&m) - 64.0).abs() < 1e-4);
+        assert!((row_height_parts(19.5, 19.5) - 64.5).abs() < 1e-4);
         assert!((boxes.switch.left() - (rect.left() + 10.0)).abs() < 1e-4);
         assert!((boxes.switch.right() - (rect.left() + 46.0)).abs() < 1e-4);
         assert!((boxes.time.left() - (boxes.switch.right() + 5.0)).abs() < 1e-4);

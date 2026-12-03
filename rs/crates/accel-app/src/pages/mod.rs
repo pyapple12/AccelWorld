@@ -203,8 +203,19 @@ impl Pages {
                         // 抽屉开合动画早期宽度不足：内容不画，避免负宽度触发 egui panic
                         if drawer_w > 2.0 * content_pad_x + content_min_w {
                             content.show(area, |body| {
-                                // 所有抽屉页正文共用：只在抽屉内容区内绘制
-                                body.set_clip_rect(body.clip_rect().intersect(body.max_rect()));
+                                // 所有抽屉页正文共用：正文裁到内容区，并为右侧滚动条
+                                // 让出「内容右边 → 抽屉右边」间隔中的绘制/命中空间
+                                let bar_room = crate::theme::layout_f32("scroll_bar_gap")
+                                    + crate::theme::layout_f32("scroll_bar_w")
+                                    + crate::theme::layout_f32("scroll_thumb_hit_pad_x");
+                                let clip = body.clip_rect().intersect(egui::Rect::from_min_max(
+                                    body.max_rect().min,
+                                    egui::pos2(
+                                        body.max_rect().right() + bar_room,
+                                        body.max_rect().bottom(),
+                                    ),
+                                ));
+                                body.set_clip_rect(clip);
                                 if self.drawer_settings {
                                     settings::ui(body, state, bus);
                                 } else {

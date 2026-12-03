@@ -259,7 +259,7 @@ impl eframe::App for AppHandle {
         });
 
         // 应用内 toast（PL016.07：右上堆叠；存活期自提频，零忙转不破）
-        crate::widgets::toast::paint(&ctx, &mut self.state.toasts);
+        crate::widgets::toast::paint(&ctx, &mut self.state.toasts, ui.max_rect());
 
         // PL018.01：落点日志 + 首帧早期截图（仅探针环境；一次性）
         self.probe_extras_tick(&ctx, frame);
@@ -1516,7 +1516,7 @@ mod tests {
     #[test]
     fn window_title_reads_version() {
         // FIX013.30：标题版本单一来源，不再固定写死
-        assert_eq!(window_title("0.6.7.5"), "天宫时计 · V0.6.7.5");
+        assert_eq!(window_title("0.6.7.7"), "天宫时计 · V0.6.7.7");
     }
 
     #[test]
