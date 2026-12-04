@@ -59,22 +59,17 @@ pub struct UserConfig {
     pub last_city: String,
     pub world_pins: Vec<String>,
     pub window_geometry: Option<String>,
-    /// 闹钟列表（PL012 落地 Alarm 强类型；本期透传 JSON 形态，兼容既有存档）
+    /// 闹钟列表（JSON 透传；强类型在 AlarmManager，兼容既有存档）
     pub alarms: Vec<Value>,
     /// 倒计时目标列表（PL014.06；唯一存储形态，无旧格式兼容）
-    #[serde(default)]
     pub countdown_targets: Vec<CountdownTarget>,
     /// 世界时钟 hero 城市（PL028；城市名，默认 world_pins 第一项）
-    #[serde(default)]
     pub world_hero_city: String,
     /// 天气是否允许使用代理（PL027；false=仅直连）
-    #[serde(default)]
     pub weather_use_proxy: bool,
     /// 天气代理服务器（PL027；空=跟随系统代理，支持 host:port 或 http(s)://）
-    #[serde(default)]
     pub weather_proxy: String,
     /// 上次运行时刻（PL034：启动补提醒窗口起点；本地 ISO，空=首次运行）
-    #[serde(default)]
     pub last_run_at: String,
 }
 
@@ -278,7 +273,27 @@ fn normalize_world_pins(pins: &mut Vec<String>) {
 }
 
 /// 保存用户配置（Python save_config 对等）：原子写，白名单外/IO 失败记日志返 false
+#[cfg(test)]
+static FAIL_SAVE_PATH: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// 测试专用：让指定路径的保存确定失败（FIX018.06；不影响其它路径/其它测试）。
+#[cfg(test)]
+pub(crate) fn set_fail_save_path(path: Option<std::path::PathBuf>) {
+    if let Ok(mut guard) = FAIL_SAVE_PATH.lock() {
+        *guard = path;
+    }
+}
+
 pub fn save(path: &Path, config: &UserConfig) -> bool {
+    // FIX018.06：测试注入的定向写失败，用于覆盖补提醒主分支
+    #[cfg(test)]
+    if FAIL_SAVE_PATH
+        .lock()
+        .ok()
+        .is_some_and(|p| p.as_deref() == Some(path))
+    {
+        return false;
+    }
     match file_io::write_json(path, &config.to_json_value()) {
         Ok(()) => true,
         Err(e) => {

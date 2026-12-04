@@ -60,6 +60,11 @@ pub mod hotkey {
             Vec::new()
         }
 
+        /// 与 Windows 同接口：非 Windows 永远没有注册热键
+        pub fn has_any(&self) -> bool {
+            false
+        }
+
         /// 与 Windows 同接口：非 Windows 永远没有退出热键（FIX014.3）
         pub fn has_quit(&self) -> bool {
             false

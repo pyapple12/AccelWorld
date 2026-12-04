@@ -15,7 +15,7 @@ pub fn format_sound_button_name(path: &str) -> String {
 // 输入：铃声路径；输出：文件名展示文案（纯函数）
 // 逻辑步骤：basename 取尾段 → 截 15 字符 → 📁 前缀
 // 设计理由：文案规则单一来源（Python PL001.07 同因）；FIX006.14 保留待铃声选择器
-// 异常处理：空路径回退原串，无索引/越界路径
+// 异常处理：空路径返回「📁 」占位，不 panic
 // 关联配置：无（纯函数）；消费方：暂无（选择器落地后 pages/alarm.rs）
 #[cfg(test)]
 mod tests {

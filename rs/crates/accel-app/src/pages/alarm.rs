@@ -885,15 +885,15 @@ pub fn alarm_add_error(
     if alarms.len() >= max {
         return Some(format!("最多 {max} 个闹钟，请先删除"));
     }
-    // FIX017.07：标签 trim、时间按 HH:MM 归一后判重（旧档 HH:MM:SS 同分钟视为重复）
-    let label = label.trim();
+    // FIX017.07/FIX018.05：标签 trim/空回退“新闹钟”，时间按 HH:MM 归一后判重
+    let label = accel_core::alarm::normalize_alarm_label(label);
     let time_key = accel_core::alarm::parse_alarm_hhmm(time);
     if alarms.iter().any(|a| {
         let same_time = match (time_key, accel_core::alarm::parse_alarm_hhmm(&a.time)) {
             (Some(x), Some(y)) => x == y,
             _ => a.time == time,
         };
-        same_time && a.label.trim() == label
+        same_time && a.label.trim() == label.as_str()
     }) {
         return Some("已存在相同时间和标签的闹钟".to_string());
     }
@@ -970,8 +970,9 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
         let max = accel_core::static_config::Static::get()
             .base_i64("max_alarms")
             .max(1) as usize;
+        let effective_label = accel_core::alarm::normalize_alarm_label(&state.alarm_draft_label);
         match alarm_add_error(
-            &state.alarm_draft_label,
+            &effective_label,
             &state.alarm_draft_time,
             &state.alarms,
             max,
@@ -982,8 +983,8 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
             }
             None => {
                 state.alarm_draft_error = None;
-                // FIX017.07：发送前 trim，后端与 pending 使用同一标签形态
-                let label = state.alarm_draft_label.trim().to_string();
+                // FIX017.07/FIX018.05：发送与 pending 使用同一 fallback 标签
+                let label = effective_label;
                 // FIX014.13：草稿等 AlarmsChanged 出现同 time+label 后再清
                 state.alarm_pending_add = Some((label.clone(), state.alarm_draft_time.clone()));
                 bus.send(FrontendCommand::AddAlarm(accel_core::alarm::AlarmDraft {
@@ -1237,6 +1238,12 @@ mod tests {
             "旧档 HH:MM:SS 应归一为 HH:MM 判重"
         );
         assert!(alarm_add_error("", "07:30", &[], 10).is_none());
+        let mut default_label = alarm.clone();
+        default_label.label = "新闹钟".into();
+        assert!(
+            alarm_add_error("   ", "07:30", &[default_label], 10).is_some(),
+            "空标签应按“新闹钟”判重"
+        );
     }
 
     #[test]

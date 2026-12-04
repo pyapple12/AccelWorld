@@ -274,6 +274,8 @@ impl WorldSearch {
         self.sync_seed_table_impl(true)
     }
 
+    /// 种子表同步：force=false 仅行数不符时补；force=true 强制整表复制。
+    /// ATTACH 必须在事务外，失败清理 tmp；列清单与 seed 表严格对应。
     fn sync_seed_table_impl(&self, force: bool) -> rusqlite::Result<()> {
         let mut conn = self.open()?;
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM city", [], |r| r.get(0))?;
@@ -340,7 +342,8 @@ impl WorldSearch {
             }
             if matches!(e.country_code.as_str(), "CN" | "HK" | "TW" | "MO") {
                 let (pinyin, _) = world_cities::pinyin_of(&e.name);
-                if e.name_en != pinyin {
+                // FIX018.23：ASCII 自定义名无拼音时保留原 name_en，不清空
+                if !pinyin.is_empty() && e.name_en != pinyin {
                     e.name_en = pinyin;
                     changed = true;
                 }
@@ -1068,6 +1071,7 @@ fn epoch_secs() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     /// 测试临时目录（项目根 .temp/，Drop 自动清理；不写用户临时目录）
     struct TempDir(PathBuf);
@@ -1140,6 +1144,21 @@ mod tests {
     }
 
     #[test]
+    fn seed_country_admin1_consistency() {
+        // FIX018.02：种子三行国家/省份与坐标/时区一致性锚定
+        let (search, _dir) = temp_search("seed_geo");
+        for (name, country, admin1) in [
+            ("根特", "比利时", "东佛兰德省"),
+            ("塞维利亚", "西班牙", "安达卢西亚"),
+            ("卢塞恩", "瑞士", "卢塞恩州"),
+        ] {
+            let entry = search.entry_by_name(name).expect("内置城市应存在");
+            assert_eq!(entry.country, country, "{name} country");
+            assert_eq!(entry.admin1, admin1, "{name} admin1");
+        }
+    }
+
+    #[test]
     fn local_matches_dedups_non_adjacent_same_name() {
         // FIX016.17：同名不同 rank 不相邻时仍只保留一条
         let (mut search, _dir) = temp_search("dedup_non_adjacent");
@@ -1162,6 +1181,35 @@ mod tests {
             1,
             "同名候选应全局去重"
         );
+    }
+
+    #[test]
+    fn ascii_custom_name_keeps_name_en_on_migration() {
+        // FIX018.23：ASCII 自定义名无拼音时，迁移不得把 name_en 覆盖为空
+        let (search, _dir) = temp_search("ascii_migrate");
+        let entry = WorldCityEntry {
+            name: "Testville".to_string(),
+            name_en: "Testville".to_string(),
+            pinyin: String::new(),
+            initials: String::new(),
+            country: "中国".to_string(),
+            country_code: "CN".to_string(),
+            admin1: String::new(),
+            feature_code: "PPL".to_string(),
+            population: 90_000,
+            tz: "Asia/Shanghai".to_string(),
+            lat: 30.0,
+            lon: 120.0,
+        };
+        assert!(search.add_custom(&entry));
+        search.migrate_custom_cities();
+        let got = search
+            .custom_cities()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|e| e.name == "Testville")
+            .expect("自定义城市应保留");
+        assert_eq!(got.name_en, "Testville", "空拼音不得清空 name_en");
     }
 
     #[test]
@@ -1200,7 +1248,6 @@ mod tests {
     #[test]
     fn city_time_offsets_and_day_rel() {
         // PATCH001：世界时钟换算单源——+8 / -8 / +5:45 / 跨日 / 非法时区
-        use chrono::TimeZone;
         let utc = Utc.with_ymd_and_hms(2026, 11, 21, 12, 0, 0).unwrap();
         let local = NaiveDate::from_ymd_opt(2026, 11, 21).unwrap();
         let sh = city_time("Asia/Shanghai", utc, local).expect("上海可解析");

@@ -7,6 +7,15 @@
 
 ---
 
+## 版本 0.6.7.12 的 MileStone（A018 审计修复收口与观察项顺手修，2026-12-05 发布）
+
+1. FIX018 收口：18 项审计修复 + 2 项条件豁免 + 1 项永久豁免；O6/O2 两个观察项顺手修 ✅
+2. 世界：种子三行国家/省份订正、11 行 admin1 简体化；ASCII 自定义名 name_en 守卫；AddWorldCityEntry trim/tz 预检同口径 ✅
+3. 闹钟：空标签回退“新闹钟”；CheckMissed 保存失败主分支测试；设置死 serde 属性清理 ✅
+4. UI/系统：托盘隐藏前保存几何；事件通道断开 warn；空热键节奏收紧；TEST_POS 独立生效；搜索弹层外点/Esc 关闭；空态 52.0 ✅
+5. 测试/文档/CI：世界页测试 guard 清理、启动快照注入 weather cache；u map h_digit/C10/结构树；CI permissions + action SHA ✅
+6. 测试 318 通过（app 137 + bin 1 + core 180）；`ci.ps1` ALL_GREEN；UI_SHOT 960×720/560×420 六页 ok ✅
+
 ## 版本 0.6.7.11 的 MileStone（A017 观察项收口与世界 hero 脉冲修正，2026-12-05 发布）
 
 1. A017 21 行观察项归拢：6 行去重/部分覆盖，8 项永久、11 项条件；原观察表删除 ✅

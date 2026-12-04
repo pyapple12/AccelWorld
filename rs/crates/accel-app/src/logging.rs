@@ -151,6 +151,7 @@ pub fn set_crash_log_path_for_test(path: PathBuf) {
     let _ = PANIC_LOG_PATH.set(path);
 }
 
+/// 崩溃日志文件名（本地日期，独立于普通日志滚动）
 fn crash_file_name() -> String {
     format!("crash-{}.log", chrono::Local::now().format("%Y-%m-%d"))
 }

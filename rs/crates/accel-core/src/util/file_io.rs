@@ -153,7 +153,8 @@ pub fn backup_corrupted(path: &Path) -> Option<PathBuf> {
 
 // ===== src/util/file_io.rs 说明区 =====
 // 输入：目标路径 + JSON 值/文本；输出：read Option / write Result / 转存 Option
-// 逻辑步骤：白名单 roots（env 注入根 + exe 目录 + temp）→ resolve 判定 → 原子写
+// 逻辑步骤：白名单 roots（env 注入根 + exe 目录 + temp + cfg(test) 项目 .temp）
+//   → resolve 判定 → 原子写
 // 设计理由：对齐 Python file_utils 三契约——越界 ValueError 上抛（编程错误不吞）、
 //   rename 失败清理中间文件返错（A011 订正：write 直写失败不清理，.tmp 可能残留——
 //   小体量且带进程号，无功能影响）、转存白名单外跳过；中间文件带进程号防多进程互踩；
@@ -163,7 +164,8 @@ pub fn backup_corrupted(path: &Path) -> Option<PathBuf> {
 //   backup 仅日志不外抛（对齐 Python logger.error 语义）
 // 已知偏移：serde_json::to_string_pretty 缩进为 2，Python json.dumps indent=4——
 //   落盘字节与 Python 版不一致（解析语义一致）；如需字节级一致在 settings 层后处理
-// 关联依赖：serde_json / tracing；消费方：settings（load/save/转存）
+// 关联依赖：serde_json / tracing；消费方：settings（load/save/转存）/
+//   day_cache（原子写）/weather（磁盘缓存）/window（测试临时目录）
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -172,7 +172,7 @@ fn draw_hero(
         let pulse_base = crate::theme::layout_f64("list_pulse_base");
         let pulse_span = crate::theme::layout_f64("list_pulse_span");
         ui.set_opacity(pulse_base + pulse_span * pulse);
-        // FIX017.22：painter 必须在 set_opacity 之后取，卡片背景/描边才随脉冲淡入
+        // FIX017.21：painter 必须在 set_opacity 之后取，卡片背景/描边才随脉冲淡入
         let painter = ui.painter().with_clip_rect(rect);
         let walk = world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
             .map(|c| c.hms)
@@ -761,7 +761,7 @@ fn draw_search_results(
     let y = anchor_top - gap - menu_h;
     let mut picked: Option<WorldCityEntry> = None;
     let mut close = false;
-    egui::Area::new(egui::Id::unique("world_search_results"))
+    let popup = egui::Area::new(egui::Id::unique("world_search_results"))
         .order(egui::Order::Foreground)
         .fixed_pos(egui::pos2(footer_rect.left(), y))
         .show(ui.ctx(), |ui| {
@@ -1068,6 +1068,16 @@ fn draw_search_results(
                     }
                 });
         });
+    // FIX018.15：点击弹层外关闭；Esc 由 Pages 在全局关闭前优先清弹层
+    let popup_rect = popup.response.rect;
+    if ui.input(|i| {
+        i.pointer.any_click()
+            && i.pointer
+                .interact_pos()
+                .is_some_and(|pos| !popup_rect.contains(pos))
+    }) {
+        close = true;
+    }
     if close {
         state.world_search_results.clear();
         state.world_search_error = None;
@@ -1095,33 +1105,44 @@ fn draw_search_results(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn init_cities() {
+    static ACTIVE_WORLD_TESTS: AtomicUsize = AtomicUsize::new(0);
+
+    fn init_cities() -> WorldGuard {
         // FIX015.11 连带：多个世界页测试并行初始化同一临时库会互相抢锁，
         // 首次空快照会让 tz_of 全 miss；Once 串行一次，避免测试非确定性
         static INIT: std::sync::Once = std::sync::Once::new();
         INIT.call_once(|| {
-            // FIX015.26/FIX016.30：项目 .temp/ 落点；启动先清旧 pid，避免跨轮累积
+            // FIX018.12：项目 .temp/ 落点；不删其它 pid 目录（避免误删并发进程）
             let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../../.temp/world_page");
-            let pid = std::process::id().to_string();
-            if let Ok(entries) = std::fs::read_dir(&root) {
-                for entry in entries.flatten() {
-                    if entry.file_name().to_string_lossy() != pid {
-                        let _ = std::fs::remove_dir_all(entry.path());
-                    }
-                }
-            }
-            let dir = root.join(&pid);
+            let dir = root.join(std::process::id().to_string());
             let _ = std::fs::create_dir_all(&dir);
             let _ =
                 accel_core::world_search::WorldSearch::with_path(dir.join("world_cache.sqlite"));
         });
+        ACTIVE_WORLD_TESTS.fetch_add(1, Ordering::SeqCst);
+        WorldGuard
+    }
+
+    /// 世界页测试 guard：最后一个用例结束时清理当前 pid 目录。
+    struct WorldGuard;
+
+    impl Drop for WorldGuard {
+        fn drop(&mut self) {
+            if ACTIVE_WORLD_TESTS.fetch_sub(1, Ordering::SeqCst) == 1 {
+                let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../.temp/world_page");
+                let _ = std::fs::remove_dir_all(root.join(std::process::id().to_string()));
+                let _ = std::fs::remove_dir(root);
+            }
+        }
     }
 
     #[test]
     fn default_pins_are_unique_city_names_with_walk() {
-        init_cities();
+        let _world = init_cities();
         let pins = accel_core::static_config::Static::get().base_str_list("default_world_pins");
         assert!(pins.len() >= 4);
         let mut sorted = pins.clone();
@@ -1140,7 +1161,7 @@ mod tests {
 
     #[test]
     fn tz_of_is_name_domain_only() {
-        init_cities();
+        let _world = init_cities();
         assert_eq!(accel_core::world_search::tz_of("东京"), Some("Asia/Tokyo"));
         assert!(
             accel_core::world_search::tz_of("Asia/Tokyo").is_none(),

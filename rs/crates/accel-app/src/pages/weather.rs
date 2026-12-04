@@ -187,10 +187,11 @@ impl WeatherLayoutMetrics {
             + days.saturating_sub(1) as f32 * self.week_row_gap
     }
 
-    /// 块列表成本：顶层间隔 + Σ(块高 + gap_after)
+    /// 块列表成本：顶层补足间隔 + Σ(块高 + gap_after)
+    /// FIX018.14：Frame 已扣 top_pad，实际只补 gap-top_pad，不能再算满 gap
     fn cost(&self, days: usize, gap: f32, show_week: bool) -> f32 {
-        let mut total =
-            gap.max(self.top_pad) + self.hero_h + gap + self.metrics_h + gap + self.chart_min_h;
+        let top_extra = (gap - self.top_pad).max(0.0);
+        let mut total = top_extra + self.hero_h + gap + self.metrics_h + gap + self.chart_min_h;
         if show_week {
             total += self.week_gap + self.week_h(days);
         }

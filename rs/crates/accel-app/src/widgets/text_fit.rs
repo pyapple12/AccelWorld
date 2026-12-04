@@ -138,4 +138,5 @@ mod tests {
 //   （多行/异常字体回退逐字符），留出「…」宽 → 补省略号
 // 设计理由：FIX013.31/32 四页长文本缺陷共用一套算法；按字符切保证 CJK UTF-8 边界安全
 // 异常处理：空串返回空；max_w ≤ 0 时返回空串并标记截断；无 panic 面
-// 关联配置：调用方传入各自盒宽；消费方：pages/weather、pages/countdown、pages/world、pages/alarm
+// 关联配置：调用方传入各自盒宽；消费方：pages/weather、pages/countdown、
+//   pages/world、pages/alarm、widgets/toast

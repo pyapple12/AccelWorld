@@ -125,4 +125,4 @@ pub fn show_fixed_with_label(
 // 设计理由（PL023）：label 盒底对齐；输入框是原生 TextEdit 的外盒，原生尺寸可以不变，
 //   但盒子高度/位置只由文字盒 + padding 决定；输入行高也取文字布局盒，不再写 12 常量
 // 异常处理：无 panic 面；输入行高下限 1px
-// 关联配置：scale.meta/body、spacing.xs、layout.field_pad_x/field_input_pad/field_border
+// 关联配置：scale.meta、layout.field_pad_x/field_input_pad/field_label_gap/field_border

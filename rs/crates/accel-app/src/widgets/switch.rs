@@ -84,7 +84,7 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, on: bool) -> bool {
 
 // ===== src/widgets/switch.rs 说明区 =====
 // 输入：Ui + 稳定 Id + on；输出：点击 Response
-// 逻辑步骤：36×20 命中 → 0.1s 动效（reduce 直取终态）→ 轨道填充 + 1px 内描边
+// 逻辑步骤：36×20 命中 → switch_ms 动效（reduce 直取终态）→ 轨道填充 + 1px 内描边
 //   → 14px 旋钮 + 下投影（左/右为主信号）→ 焦点环 → 指针对
 // 设计理由（PL017/PL032）：原闹钟开关内联且 on=品牌金，与“金=数据”冲突；抽件后闹钟/
 //   设置共用，on 改语义绿、位置仍独立可读；PL032 参考 Collection canvas-ui SwitchRow

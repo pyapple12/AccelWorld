@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn known_country_codes_map() {
-        // FIX017.23：主要大洲映射锚定（表值变更时立即失败）
+        // FIX017.22：主要大洲映射锚定（表值变更时立即失败）
         assert_eq!(continent_of("CN"), Some("亚洲"));
         assert_eq!(continent_of("DE"), Some("欧洲"));
         assert_eq!(continent_of("US"), Some("北美洲"));

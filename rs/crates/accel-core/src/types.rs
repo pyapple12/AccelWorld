@@ -282,7 +282,8 @@ pub enum BackendEvent {
 //   内置名由后端内置优先）与 SetTheme（仅深色定案后零生产调用）
 // 协议 v1.7（2026-12-04，FIX014.4）：SaveNow 带 request_id；BackendEvent 扩
 //   SaveNowDone（退出保存专用回执，避免几何 ConfigSaved 提前放行）
-// 关联依赖：serde/chrono/alarm（数据形状）；消费方：interface（分发）/ app bus
+// 关联依赖：serde/chrono/alarm（数据形状）/world_search（城市条目）；
+// 消费方：interface（分发）/ app bus
 #[cfg(test)]
 mod tests {
     use super::ThemePref;

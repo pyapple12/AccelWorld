@@ -230,7 +230,9 @@ pub fn paint(ctx: &egui::Context, toasts: &mut Vec<Toast>, screen: egui::Rect) {
 //   手写零依赖且动画参数/主题全走 ui.json motion 段（自持纪律）；出场选滑出
 //   而非淡出（Frame 无 alpha 管线，滑出同样成立且实现干净）
 // 异常处理：空队列零绘制零提频；reduce_motion 直出直隐（PL016.06 开关联动）
-// 关联配置：motion.toast_{ttl,in,out}_ms + layout.toast_{step,margin,pad_x,pad_top,pad_bottom,gap,line_gap,edge_w,border}；消费方：window.rs（每帧调用）
+// 关联配置：motion.toast_{ttl,in,out}_ms + layout.toast_{step,margin,pad_x,pad_top,
+//   pad_bottom,gap,line_gap,edge_w,border,w_breakpoint,w_max,w_min,slide}；
+//   消费方：window.rs（每帧调用）
 #[cfg(test)]
 mod tests {
     use super::toast_width;

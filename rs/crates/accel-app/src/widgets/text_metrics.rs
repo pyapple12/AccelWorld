@@ -1,10 +1,11 @@
 //! 全局文字盒高（PL023.37）：盒高按 font_profile 查表，不再写死常量。
 //! 数字槽宽仍按 0–9 最大 advance 缓存。
 
-use egui::{Color32, Context, FontId};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
+
+use egui::{Color32, Context, FontId};
 
 use super::text_ink::InkKind;
 
@@ -97,7 +98,8 @@ pub fn digit_cell(ctx: &Context, font: &FontId) -> f32 {
 // 设计理由（PL023.37）：盒高只由字体组合表决定，同字号恒等；字形真实下探允许画出盒底，
 //   盒子不裁切；组件高度不再另立 line_height 第二套
 // 异常处理：锁中毒取回内部数据；槽宽下限 = 字号×0.5
-// 关联依赖：font_profile；消费方：pages/*、widgets/digits
+// 关联依赖：font_profile；消费方：pages/*、widgets/{digits,toast,dock,field,
+//   page_header,rate_strip,empty,primary_button}
 
 #[cfg(test)]
 mod tests {

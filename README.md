@@ -1,6 +1,6 @@
 # ACCELWORLD Clock —— 天宫时计
 
-[![Version](https://img.shields.io/badge/Version-0.6.7.11-blue.svg)](rs/config/static/base.json)
+[![Version](https://img.shields.io/badge/Version-0.6.7.12-blue.svg)](rs/config/static/base.json)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rs/rust-toolchain.toml)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -109,7 +109,6 @@ rs/ # cargo workspace 根（全部命令在此执行）
 │ ├── holidays.json # 法定节假日（逐年导出）
 │ └── continents.json # 国家/地区 → 大洲映射（世界页第二行）
 ├── data/ # weather_codes 生产；timezones 仅测试/数据表校验
-├── assets/world_cache.sqlite # 世界时钟城市主表（预置 SQLite，291 城；天气跟随 hero 取坐标）
 ├── crates/
 │ ├── accel-core/ # 纯业务（零 GUI 依赖，CI 强制）
 │ │ └── src/ # interface/types/time_dilation/chinese_calendar/weather/
@@ -122,8 +121,8 @@ rs/ # cargo workspace 根（全部命令在此执行）
 │ │ # ring_glow/scroll_kit/text_fit/text_ink/text_metrics/tooltip）
 │ ├── tools/ # 展示运算纯函数
 │ └── platform/ # 系统集成（tray/notify/hotkey）
-├── assets/ # 托盘图标/窗口图标；fonts/（MiSans Regular/Medium/Semibold 子集 + Barlow Medium 数字族）
-└── .logs/ # 运行日志（gitignore）
+├── assets/ # world_cache.sqlite（世界城市主表，291 城）+ 托盘/窗口图标；fonts/（MiSans + Barlow）
+└── .logs/ # 运行日志（exe 同目录；cargo run 为 target/debug/.logs，gitignore）
 
 ```
 

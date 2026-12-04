@@ -34,7 +34,6 @@ rs/                              # cargo workspace 根
     ui.json                      # 字体/布局 tokens/颜色
     holidays.json                # 法定节假日（历年导出）
     continents.json              # 国家/地区 → 大洲映射
-  assets/world_cache.sqlite      # 世界时钟城市主表（预置 SQLite，291 城；天气跟随 hero 取坐标）
   crates/accel-core/             # 纯业务 crate（零 GUI 依赖，CI 机器强制）
     src/interface.rs             # AppInterface（七域契约）+ FrontendCommand/BackendEvent 总线 + spawn
     src/types.rs                 # 协议类型转出（TimeInfo/WeatherData/Alarm/DTO/ThemePref/LunarParts）
@@ -62,8 +61,9 @@ rs/                              # cargo workspace 根
     src/widgets/                 # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/empty/rate_strip/slider/toast/box_stack/interaction/list_scroll/motion/ring_glow/scroll_kit/text_fit/text_ink/text_metrics/tooltip）
     src/tools/                   # 展示运算纯函数（countdown 剩余时间/alarm_text/motion）
     src/platform/                # 系统集成（tray/notify/hotkey，非 Windows 桩化）
-  assets/                        # 托盘图标等内嵌资源
-  .logs/                         # 运行日志（每日独立文件，gitignore）
+  assets/                        # world_cache.sqlite（291 城）+ 托盘图标等内嵌资源
+  .logs/                         # 运行日志（exe 同目录；cargo run 为 target/debug/.logs）
+
 ```
 
 架构一句话：`accel-core（纯业务 + interface 契约 + 命令/事件总线）← accel-app（egui 前端）`，依赖单向；app 写操作经总线、只读可直取（A005 #12），core 不感知 egui（CI 关卡 4 机器强制）；`main.rs` 只做装配与运行时挂载。
@@ -147,7 +147,7 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 - `clock.rs`：单环 12h 四针表盘（60 刻度 + 12/3/6/9 内侧；时/分/秒走现实，黄针走加速 12h；AM/PM 胶囊当前半日文字金色、填充仍橙红/淡蓝；金圈=加速日进度色谱，2–10×scale，跨日 1s 平滑）；盘内以 320 为母版严格等比（scale = dial_d / 320；指针固定 60/90/110/100；刻度/字号/线宽/光晕/尾长全乘 scale；胶囊固定）；盘下 readout 铺满页面宽、竖线居中；整数 1–365 倍率条 + 量化行（365 档显示 1 年）；页头盒子模型（高 560 + 右栏实测宽决定行数；日期盒与右栏实测宽决定完整/精简；日期盒（CJK label）15.5 与农历块（11.5×2 + 3 = 26.0）按盒中线对齐）；星盘盒边长 = min(剩余高, 页宽 − 2×82)，下限 120、无上限；82 = 内容边→药丸 10 + 药丸 52 + 药丸→盘盒 20；可见盘 = 盒 − 20
 - 抽屉页统一盒模型（PL021/PL023）：页头 20 + 标题盒 27.5 + 10 = 57.5；内容上边距 10；区域用 `BoxStack` 固定盒高 + 10 间距；盒高与基线按 `ui.json font_profile` 查表：`trim_grids = size / grid − cjk_ink_grids`，`h_cjk = size − step × trim_grids`（`step = grid − top_ratio − bottom_ratio`），`top = top_ratio × trim_grids`，`bottom = bottom_ratio × trim_grids`，`B = 盒底 − bottom`，`P = B − dy`；默认盒底对盒底，混排不拿基线做外部对齐；盒子位置不由字墨反推；滚动行用 `next` 登记整行高度
 - 字体组合参数表（PL023.36–44）：`font_profile` 按“中文字体 + 数字字体”索引，每档存 `size / cjk_ink_grids / latin_ink_grids / digit_ink_grids / dy_cjk_grids / dy_latin_grids / dy_digit_grids / trim_grids`；三个写死常量 `grid 0.8 / top_ratio 0.2 / bottom_ratio 0.1`，四个实测值 `m_cjk`（中文上缘 + 下探）、`m_latin`（`a–z A–Z` 剔除 `g/j/p/q/y` 后的最大墨迹）、`m_digit`（`0–9` 最大墨迹）、`dy`（中文基线下最大下探）；`trim_grids = size / grid − cjk_ink_grids`，`h_cjk = size − (grid − top_ratio − bottom_ratio) × trim_grids`，`step = grid − top_ratio − bottom_ratio`；英文/数字按各自最大墨迹 `m_latin / m_digit` 走 `raw = m + 0.2 + 0.1`、`h = ceil(raw / step) × step`，`pad = h − raw` 按 0.1 单位分配（0.1 补下、0.2/0.4 均分、0.3 上 0.1 下 0.2），`bottom_latin / bottom_digit` 随之下移；英文/数字/混排 `dy = 0`，中文保留 `dy_cjk`，基线 = 盒底 − bottom；读数 10 档独立建档（hero 56/48/44/40/36，real 36/32/28/28/24），横向按表内档位跌落（≤基准、≥24，取最大可装档），不连续缩放；换字体只换表，不改公式；仅换数字字形且 `latin_ink` 仍由 MiSans 决定、`digit_ink` 仍按同一 `0–9` 口径、最大 advance 差 <0.5% 时可保留原表（PL026 Barlow Medium 已登记）；测量用 `ACCELWORLD_TEXT_MATRIX=1`，`t96` 为上缘、`a96` 为下探
-- 倒计时：E2 hero 与 E7 近期节日固定为页头，不参与滚动；只有 E9 目标卡列表独立滚动（卡片右缘 +8px 的 4px 金色浮钮 + 上下 16px 渐隐 + 滚动时呼吸的小三角），列表视口高不足一张卡 50.0 时整块隐藏；E9 目标卡 50.0（10 + 15.5 + 5 + 9.5 + 10）；E15 页脚 101.5（标签 11.5 + 5 + 输入 19.5 + 10 + 按钮 35.5 + 20）；空态两行盒 15.5 + 5 + 11.5 整体居中，最小 54.0；目标时刻支持 `YYYY` / `YYYY-M` / `YYYY-M-D` / `M-D` / 完整时分，回车与添加等价
+- 倒计时：E2 hero 与 E7 近期节日固定为页头，不参与滚动；只有 E9 目标卡列表独立滚动（卡片右缘 +8px 的 4px 金色浮钮 + 上下 16px 渐隐 + 滚动时呼吸的小三角），列表视口高不足一张卡 50.0 时整块隐藏；E9 目标卡 50.0（10 + 15.5 + 5 + 9.5 + 10）；E15 页脚 101.5（标签 11.5 + 5 + 输入 19.5 + 10 + 按钮 35.5 + 20）；空态两行盒 15.5 + 5 + 11.5 整体居中，最小 52.0；目标时刻支持 `YYYY` / `YYYY-M` / `YYYY-M-D` / `M-D` / 完整时分，回车与添加等价
 - 设置：无 ScrollArea；主题单行、减少动效/代理开关、代理字段、关于标题 20/600 + 10 + 2px 横线 + 10、版本/数据来源/字体三行 10；行高取最高盒、盒中线对齐；组内 10、组间 20；数据来源 `Open-Meteo`（无图标），字体 `MiSans / Barlow Medium (OFL)`；尾签右对齐、距抽屉内容底 20；高度不足按关于标题→字体→数据来源→尾签间隔 20→10 逐档跌落，版本/横线/尾签不撤；删关于后横线顶部按物理相位修正，无 0.5 token
 - `theme.rs`：ui.json `colors.*` 深色实心单板（仅深色定案）→ egui Visuals + 语义色（strong/body/muted/meta/success 五层，对比度全矩阵 ≥4.5:1 实测）/input_border/border_strong/字号/间距/圆角访问器；MiSans Regular/Medium/Semibold 三档字重 + Barlow Medium 数字族（内嵌）+ Tabler 图标族；选中底 `selection` #2A3552 + `ink.strong` 文字
 - `widgets/`：digits（等宽数字位）/ icons（Tabler 子集字体绘制）/ dock（悬浮带标签）/ page_header / field（show_fixed）/ switch / empty / rate_strip / slider（仅倍率映射）/ toast / primary_button / text_fit / motion / box_stack / scroll_kit（列表浮杆/渐隐/三角）
@@ -167,7 +167,7 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 - 布局同倒计时：固定 hero（城市名 + 大号 24h 时间；日期周几 + `+8 时区` 偏移）→ `widgets/list_scroll` 可滚动列表 → 固定底部搜索；`footer_bottom = 20`。
 - 滚动套件与倒计时共用：`ListScrollState` + `show(id_salt, probe_tag, …)`；渐隐/金色三角/4px 浮钮/拖拽统一。
 - hero 城市不进入列表；行常显 pin（删除左侧），hover 只变色，点击替换 hero；hero 不能直接删，先 pin 新城市。
-- 291 城 SQLite 主表（预置 db；12 中国 + 279 境外；中文/英文/拼音/首字母，不跑 geocoding）；国内表外城市走 Open-Meteo geocoding（英文名用拼音），境外只用本地表；多结果用户选择；结果/自定义城市落 `world_cache.sqlite`（rusqlite bundled），再次搜索命中缓存；候选第一行 `中文名 + 10px + 英文名 + 右对齐 [昨天/今天/明天 + 5px + 当地时间]`，第一/第二行盒间距 10px；第二行 `大陆 · 国家 · admin1 · 时区 · N 万`，大陆由 `continents.json`（ISO2）映射。搜索仅保留 `PPL*` 居民点且人口 ≥5 万，机场/县级乡级驻地/小地方不出现。
+- 291 城 SQLite 主表（预置 db；12 中国 + 279 境外；中文/英文/拼音/首字母，不跑 geocoding）；国内表外城市走 Open-Meteo geocoding（英文名用拼音），境外只用本地表；多结果用户选择；结果/自定义城市落 `world_cache.sqlite`（rusqlite bundled），再次搜索命中缓存；候选第一行 `中文名 + 10px + 英文名 + 右对齐 [昨天/今天/明天 + 5px + 当地时间]`，第一/第二行盒间距 10px；第二行 `大陆 · 国家 · admin1 · 时区 · N 万`，大陆由 `continents.json`（ISO2）映射。geocoding 候选仅保留 `PPL*` 居民点且人口 ≥5 万，机场/县级乡级驻地/小地方不出现；内置 291 城为 curated 表，含极端时区小地区例外。
 - `SetBaseTimezone` / `base_timezone` / `last_timezone` / `default_timezone` 已退役； persisted `world_hero_city`（城市名）。
 
 ## 4. 代码风格观察

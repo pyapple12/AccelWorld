@@ -21,7 +21,7 @@ pub fn exe_dir() -> PathBuf {
 //   职责而 app 侧复用（依赖方向 app→core 单向不破坏）
 // 异常处理：current_exe 失败（极罕见：进程已被删除等）回退 CWD，不 panic
 // 关联配置：base.json user_config / logs_dir token（相对本基准解析）；
-//   消费方：interface.rs / app logging.rs
+//   消费方：interface/world_search/weather/day_cache/file_io/window/logging/main
 #[cfg(test)]
 mod tests {
     use super::exe_dir;

@@ -98,4 +98,26 @@ pub fn card_at(ui: &egui::Ui, rect: egui::Rect, title: &str, body: &str) {
 // 设计理由（PL023 盒模型）：虚线框高度由页面剩余空间决定，文字盒位置只由盒高与
 //   间距计算；块对框是盒中线对盒中线，行内默认盒底；不再用两行中点反推
 // 异常处理：无 panic 面
-// 关联依赖：theme/border/ink、text_metrics/text_ink；消费方：倒计时/世界/闹钟
+// 关联依赖：theme/border/ink、text_metrics/text_ink；消费方：倒计时/世界/天气/闹钟
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn min_height_is_52() {
+        // FIX018.16：标题 15.5 + 正文 11.5 + 行距 5 + 上下 pad 2×10 = 52.0
+        let ctx = egui::Context::default();
+        crate::window::install_fonts(&ctx);
+        ctx.begin_pass(egui::RawInput::default());
+        let mut height = 0.0;
+        egui::Area::new(egui::Id::unique("empty_min_height")).show(&ctx, |ui| {
+            height = min_height(ui);
+        });
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
+        assert!(
+            (height - 52.0).abs() < 0.01,
+            "空态最小高应为 52.0: {height}"
+        );
+    }
+}

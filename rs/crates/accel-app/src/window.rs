@@ -4,6 +4,25 @@
 //! 玻璃管线/Acrylic/透明窗口整体废弃——标准不透明桌面应用（UIR 定案）
 
 use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(windows)]
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+#[cfg(windows)]
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DwmSetWindowAttribute,
+};
+#[cfg(windows)]
+use windows::Win32::Graphics::Gdi::{
+    BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromPoint, ReleaseDC, SelectObject,
+};
+#[cfg(windows)]
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 use accel_core::interface::AppInterface;
 use accel_core::types::FrontendCommand;
@@ -277,7 +296,12 @@ impl eframe::App for AppHandle {
         // A005 #27：有平台集成（托盘/热键）时间隔收紧到 ≤200ms——平台事件仅在帧内
         // 轮询，1s 兜底会让隐藏期菜单/热键响应最坏延迟 1s（收紧后 ≤200ms，成本 5 帧/s）
         let mut interval = self.state.next_repaint_interval();
-        if self.tray.is_some() || self.hotkeys.is_some() {
+        // FIX018.11：空热键句柄不代表有平台事件，避免无托盘时空注册仍 5fps
+        let hotkeys_active = self
+            .hotkeys
+            .as_ref()
+            .is_some_and(crate::platform::hotkey::HotkeyHandles::has_any);
+        if self.tray.is_some() || hotkeys_active {
             interval = interval.min(std::time::Duration::from_millis(200));
         }
         ctx.request_repaint_after(interval);
@@ -503,35 +527,8 @@ impl AppHandle {
                         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                     }
                     self.exit_save_started = Some(std::time::Instant::now());
-                    // UIR.7：退出前存档窗口几何（外框矩形 "x,y,w,h"；无外框信息跳过）
-                    // FIX011.19：最小化态跳过——Windows 最小化窗口 OS 矩形惯例
-                    // (-32000,-32000)，存档将被 parse_window_geometry 越域拒绝
-                    // FIX013.11：最大化态同样跳过——inner=屏幕宽，重启会被误判超屏
-                    let minimized = ctx.input(|i| i.viewport().minimized) == Some(true);
-                    let maximized = ctx.input(|i| i.viewport().maximized) == Some(true);
-                    let inner = ctx.input(|i| i.viewport().inner_rect);
-                    let outer = ctx.input(|i| i.viewport().outer_rect);
-                    if should_save_geometry(
-                        minimized,
-                        maximized,
-                        self.window_hidden,
-                        self.test_no_save,
-                        outer.is_some(),
-                        inner.is_some(),
-                    ) && let (Some(outer), Some(inner)) = (outer, inner)
-                    {
-                        // PL017.01：只保存 inner 尺寸（含标题栏的 outer 会逐次撑大）；
-                        // FIX015.17：隐藏态/缺 inner 直接跳过，保留上次有效存档
-                        self.bus.send(FrontendCommand::SetWindowGeometry {
-                            geometry: format!(
-                                "{:.0},{:.0},{:.0},{:.0}",
-                                outer.min.x,
-                                outer.min.y,
-                                inner.width(),
-                                inner.height()
-                            ),
-                        });
-                    }
+                    // UIR.7：退出前存档窗口几何（FIX018.09：共用隐藏前保存 helper）
+                    self.save_geometry_now(ctx, self.window_hidden);
                     // FIX014.4：退出 SaveNow 用非 0 请求 ID；只有匹配的
                     // SaveNowDone 才能放行，几何等 ConfigSaved 不再能冒充
                     self.next_save_id = self.next_save_id.wrapping_add(1).max(1);
@@ -569,8 +566,39 @@ impl AppHandle {
         // 倍率等改动经 ApplyRate 内聚实时落盘）
         if !self.quit_sent && close_requested {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            // FIX018.09：隐藏前保存最后有效几何，避免托盘退出时 hidden 跳过保存
+            self.save_geometry_now(ctx, false);
             self.window_hidden = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+    }
+
+    /// 保存当前窗口几何（FIX018.09）：退出与关闭到托盘共用；
+    /// hidden 参数保留退出路径既有语义（隐藏态跳过，避免标题栏尺寸回写）。
+    fn save_geometry_now(&self, ctx: &Context, hidden: bool) {
+        let minimized = ctx.input(|i| i.viewport().minimized) == Some(true);
+        let maximized = ctx.input(|i| i.viewport().maximized) == Some(true);
+        let inner = ctx.input(|i| i.viewport().inner_rect);
+        let outer = ctx.input(|i| i.viewport().outer_rect);
+        if should_save_geometry(
+            minimized,
+            maximized,
+            hidden,
+            self.test_no_save,
+            outer.is_some(),
+            inner.is_some(),
+        ) && let (Some(outer), Some(inner)) = (outer, inner)
+        {
+            // PL017.01：只保存 inner 尺寸（含标题栏的 outer 会逐次撑大）
+            self.bus.send(FrontendCommand::SetWindowGeometry {
+                geometry: format!(
+                    "{:.0},{:.0},{:.0},{:.0}",
+                    outer.min.x,
+                    outer.min.y,
+                    inner.width(),
+                    inner.height()
+                ),
+            });
         }
     }
 
@@ -897,10 +925,6 @@ pub fn clamp_geometry_to_monitor(
 /// Win32 rcWork 是物理像素；坐标与尺寸按当前 ppp 换回逻辑点
 #[cfg(windows)]
 fn monitor_work_area(saved: (f32, f32, f32, f32), ppp: f32) -> Option<(f32, f32, f32, f32)> {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
-    };
     let ppp = ppp.max(0.01);
     let point = POINT {
         x: (saved.0 * ppp).round() as i32,
@@ -1005,15 +1029,7 @@ fn page_shot_name(page: PageId) -> &'static str {
 /// GetDIBits 读 BGRA → 转 RGBA → PNG 落盘；任何环节失败返 false 不 panic
 #[cfg(windows)]
 fn capture_window_png(hwnd: isize, path: &std::path::Path) -> bool {
-    use windows::Win32::Foundation::{HWND, RECT};
-    use windows::Win32::Graphics::Gdi::{
-        BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS,
-        DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
-    };
     // windows-rs 分类 quirks：PrintWindow 归属 Storage::Xps（UIR.2 实测）
-    use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
-    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
-
     unsafe {
         let hwnd = HWND(hwnd as *mut _);
         let mut rc = RECT::default();
@@ -1073,11 +1089,6 @@ fn capture_window_png(_hwnd: isize, _path: &std::path::Path) -> bool {
 /// 原双 `let _ =` 完全静默，标题栏不同色时无从诊断）
 #[cfg(windows)]
 fn apply_caption_color(hwnd: isize, color: egui::Color32) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{
-        DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DwmSetWindowAttribute,
-    };
     static WARNED: AtomicBool = AtomicBool::new(false);
     // COLORREF = 0x00BBGGRR（egui 0.37 预乘存储，实心色 alpha=255 无预乘损耗）
     let colorref =
@@ -1149,7 +1160,9 @@ pub fn run_with_counter(
     // UI_SHOT 是开发期探针：自动豁免窗口几何存档，避免覆盖用户落点
     let test_no_save = std::env::var("ACCELWORLD_TEST_NO_SAVE").is_ok_and(|v| v == "1")
         || ui_shot_dir.is_some()
-        || probe_close_secs.is_some();
+        || probe_close_secs.is_some()
+        // FIX018.13：TEST_POS 是独立落点探针，同样不得覆盖用户几何存档
+        || std::env::var("ACCELWORLD_TEST_POS").is_ok();
     let probe_expect_pos = std::env::var("ACCELWORLD_EXPECT_POS")
         .ok()
         .and_then(|v| parse_expect_pos(&v));
@@ -1191,14 +1204,14 @@ pub fn run_with_counter(
         y = 80.0;
         w = sw;
         h = sh;
-        // PL018.01：落点探针可指定名义位置（仅探针；配合 TEST_NO_SAVE 不写存档）
-        if let Some((px, py)) = std::env::var("ACCELWORLD_TEST_POS")
-            .ok()
-            .and_then(|v| parse_expect_pos(&v))
-        {
-            x = px;
-            y = py;
-        }
+    }
+    // FIX018.13：TEST_POS 独立于 UI_SHOT；只设落点探针时也必须生效
+    if let Some((px, py)) = std::env::var("ACCELWORLD_TEST_POS")
+        .ok()
+        .and_then(|v| parse_expect_pos(&v))
+    {
+        x = px;
+        y = py;
     }
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(Vec2::new(w, h))
@@ -1723,10 +1736,22 @@ mod tests {
             "配置应落盘: {}",
             path.display()
         );
-        // FIX015.26：城市库也注入沙箱，不读 exe 同目录 world_cache.sqlite
+        // FIX015.26/FIX018.12：城市库与天气磁盘缓存都注入沙箱，不读 exe 同目录缓存
         let world =
             accel_core::world_search::WorldSearch::with_path(dir.join("world_cache.sqlite"));
-        let iface = AppInterface::with_config_path_and_world(path, world);
+        let weather = accel_core::weather::WeatherClient::custom(
+            "http://127.0.0.1".to_string(),
+            accel_core::util::retry::RetrySpec {
+                retries: 1,
+                delay: std::time::Duration::ZERO,
+            },
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(3600),
+            7,
+            24,
+        )
+        .with_disk_cache(dir.join("weather_cache"));
+        let iface = AppInterface::with_config_path_and_world(path, world).with_weather(weather);
         let mut state = UiState {
             prefs: iface.get_ui_preferences(),
             ..UiState::default()

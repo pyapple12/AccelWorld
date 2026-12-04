@@ -62,9 +62,17 @@ impl Pages {
     /// 滚动由各页 list_scroll 承担，无整页 ScrollArea），星盘主仪恒驻页面区。
     pub fn ui(&mut self, ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
         self.current = state.current_page;
-        // ESC：优先关设置，否则回时钟（页头关闭的键盘等价）
+        // ESC：优先关世界搜索弹层，再关设置，否则回时钟（FIX018.15）
+        let world_search_open = state.current_page == PageId::World
+            && (!state.world_search_results.is_empty()
+                || state.world_search_error.is_some()
+                || state.world_searching);
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if state.settings_open {
+            if world_search_open {
+                state.world_search_results.clear();
+                state.world_search_error = None;
+                state.world_searching = false;
+            } else if state.settings_open {
                 state.settings_open = false;
             } else if state.current_page != PageId::Clock {
                 state.current_page = PageId::Clock;

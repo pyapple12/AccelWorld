@@ -1,5 +1,7 @@
 //! 抽屉列表滚动套件（PL028）：渐隐 + 金色三角 + 右侧金色浮钮 + 拖拽回写。
-//! 倒计时与世界时钟共用；`scroll_kit` 只保留纯视觉原语。
+//! 倒计时、世界时钟与闹钟共用；`scroll_kit` 只保留纯视觉原语。
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// 列表滚动状态（每页各一份；跨帧保留）
 #[derive(Default)]
@@ -74,7 +76,6 @@ fn draw_scroll(
     let max_offset = (out.content_size.y - viewport.height()).max(0.0);
     let scrollable = max_offset > 1.0;
     if crate::layout_probe::layout_on() {
-        use std::sync::atomic::{AtomicU64, Ordering};
         static FRAME: AtomicU64 = AtomicU64::new(0);
         if FRAME.fetch_add(1, Ordering::Relaxed).is_multiple_of(30) {
             eprintln!(

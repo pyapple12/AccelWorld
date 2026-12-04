@@ -74,6 +74,11 @@ impl HotkeyHandles {
         })
     }
 
+    /// 是否有任一热键真正注册成功（FIX018.11：空注册时 new 仍返回 Ok）
+    pub fn has_any(&self) -> bool {
+        !self.ids.is_empty()
+    }
+
     /// 退出热键是否真正注册成功（FIX013.10：空注册时 new 仍返回 Ok，
     /// is_some() 不能代表具备退出能力）
     pub fn has_quit(&self) -> bool {

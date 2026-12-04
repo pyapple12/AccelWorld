@@ -1017,6 +1017,7 @@ fn merge_channel_err(direct: FetchErr, proxy: FetchErr, label: &str) -> FetchErr
 mod tests {
     use super::*;
     use serde_json::json;
+    use tokio::io::AsyncWriteExt;
 
     /// 测试用北京坐标（与 SQLite city 表一致；PL029 起坐标由调用方传入）
     const BEIJING: (f64, f64) = (39.9042, 116.4074);
@@ -1168,7 +1169,6 @@ mod tests {
     #[tokio::test]
     async fn body_timeout_classified_as_network() {
         // FIX017.16：headers 已到、body 停住时必须归 Network（可重试），不是 Parse
-        use tokio::io::AsyncWriteExt;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("绑定本地端口");

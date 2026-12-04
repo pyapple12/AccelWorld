@@ -1,5 +1,5 @@
 //! 信号总线消费侧（z.plan 修订一新增件，前后端解耦的 app 侧半边）
-//! UiState 持后端事实快照；update() 每帧 drain 事件逐一 apply；锁不跨帧
+//! UiState 持后端事实快照；Bus::drain 每帧消费事件逐一 apply；锁不跨帧
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -385,6 +385,7 @@ struct CmdQueue {
 const PENDING_CAP: usize = 256;
 
 impl CmdQueue {
+    /// 建立待发队列（通道 + pending 上限；命令统一经 push/flush）
     fn new(tx: Sender<FrontendCommand>) -> CmdQueue {
         CmdQueue {
             tx,
@@ -494,7 +495,16 @@ impl Bus {
         state.toasts.retain(|t| t.born.elapsed() < ttl);
         let mut need_reload = false;
         let mut need_rate_resync = false;
-        while let Ok(evt) = self.evt_rx.try_recv() {
+        loop {
+            // FIX018.10：区分 Empty 与 Disconnected，core 异常退出不再静默冻结
+            let evt = match self.evt_rx.try_recv() {
+                Ok(evt) => evt,
+                Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                    tracing::warn!("后端事件通道已断开，UI 停止接收 Tick/闹钟/天气事件");
+                    break;
+                }
+            };
             match &evt {
                 BackendEvent::AlarmTriggered(alarm) => {
                     // 系统通知 + 铃声经工作线程（失败皆降级不阻塞；触发事实已由

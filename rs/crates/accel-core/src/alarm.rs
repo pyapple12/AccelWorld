@@ -129,8 +129,8 @@ impl Alarm {
             return None;
         }
         Some(Alarm {
-            // FIX017.07：标签首尾空白不落盘；时间保留原串，判重时归一
-            label: draft.label.trim().to_string(),
+            // FIX017.07/FIX018.05：空白标签回退“新闹钟”，时间保留原串
+            label: normalize_alarm_label(&draft.label),
             time: draft.time,
             sound_type: draft.sound_type,
             sound_value: draft.sound_value,
@@ -150,7 +150,7 @@ impl Alarm {
             tracing::warn!("闹钟 created_at 类型非法，整条跳过: {ca:?}");
             return None;
         }
-        let label = obj.get("label").and_then(Value::as_str)?.trim().to_string();
+        let label = normalize_alarm_label(obj.get("label").and_then(Value::as_str)?);
         let time = obj.get("time").and_then(Value::as_str)?.to_string();
         // sound_type Literal 两值之外一律回退 preset（Python 类型过滤语义）
         let sound_type = match obj.get("sound_type").and_then(Value::as_str) {
@@ -340,6 +340,16 @@ pub fn parse_alarm_hhmm(t: &str) -> Option<(u32, u32)> {
         }
     }
     Some((hour, minute))
+}
+
+/// 闹钟标签规范化（FIX018.05）：trim；空/纯空白回退“新闹钟”。
+pub fn normalize_alarm_label(label: &str) -> String {
+    let label = label.trim();
+    if label.is_empty() {
+        "新闹钟".to_string()
+    } else {
+        label.to_string()
+    }
 }
 
 /// 闹钟判重键（FIX017.07）：时间按 HH:MM 归一、标签 trim；
@@ -1053,6 +1063,30 @@ mod tests {
         ))
         .expect("旧档条目");
         assert!(!m.add_alarm(legacy, local(2026, 5, 1, 7, 0)));
+    }
+
+    #[test]
+    fn empty_label_falls_back_to_default() {
+        // FIX018.05：空/纯空白标签回退“新闹钟”，草稿与旧档同口径
+        let draft = Alarm::from_draft(AlarmDraft {
+            label: "   ".into(),
+            time: "07:30".into(),
+            sound_type: "preset".into(),
+            sound_value: "classic".into(),
+            repeat_days: vec![],
+            enabled: true,
+        })
+        .expect("合法草稿");
+        assert_eq!(draft.label, "新闹钟");
+        let legacy = Alarm::from_json_value(&alarm_json(
+            "legacy-empty",
+            "   ",
+            "07:30",
+            serde_json::json!([]),
+            "2026-05-01T07:00:00",
+        ))
+        .expect("旧档条目");
+        assert_eq!(legacy.label, "新闹钟");
     }
 
     #[test]

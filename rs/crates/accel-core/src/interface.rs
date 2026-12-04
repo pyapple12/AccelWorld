@@ -1085,10 +1085,13 @@ impl AppInterface {
                                 });
                                 *self.search_task.lock().expect("搜索任务锁中毒") = Some(handle);
                             }
-                            Some(FrontendCommand::AddWorldCityEntry(entry)) => {
+                            Some(FrontendCommand::AddWorldCityEntry(mut entry)) => {
                                 // PL028/PATCH001：内置名由方法内置优先；非法不发 ConfigSaved
-                                if !entry.name.trim().is_empty()
-                                    && world_search::valid_timezone(&entry.tz)
+                                // FIX018.24：先 trim；内置名不要求 tz（方法内置分支不消费 tz）
+                                entry.name = entry.name.trim().to_string();
+                                let builtin = world_search::builtin_entry(&entry.name).is_some();
+                                if !entry.name.is_empty()
+                                    && (builtin || world_search::valid_timezone(&entry.tz))
                                 {
                                     let ok = self.add_world_city_entry(&entry);
                                     let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
@@ -1830,6 +1833,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn check_missed_save_failure_main_branch_events_order() {
+        // FIX018.06：missed 非空主分支——删单次卡、保存失败、事件顺序
+        struct FailGuard;
+        impl Drop for FailGuard {
+            fn drop(&mut self) {
+                settings::set_fail_save_path(None);
+            }
+        }
+        let _guard = FailGuard;
+        let sandbox = SandboxDir::new("missedfailmain");
+        let path = sandbox.path();
+        let mut config = UserConfig {
+            last_run_at: "2026-06-01T09:00:00".into(),
+            ..UserConfig::default()
+        };
+        config.alarms = vec![serde_json::json!({
+            "label": "单次", "time": "10:00", "repeat_days": [],
+            "enabled": true, "id": "mf1", "created_at": "2026-06-01T08:00:00",
+        })];
+        assert!(settings::save(&path, &config));
+        let itf = Arc::new(iface(&path));
+        let (cmd_tx, mut evt_rx) = AppInterface::spawn(Arc::clone(&itf));
+        settings::set_fail_save_path(Some(path.clone()));
+        cmd_tx
+            .send(FrontendCommand::CheckMissedAlarms)
+            .await
+            .expect("发送失败");
+        let mut saved_false = false;
+        let mut missed = false;
+        let mut changed_empty = false;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            match evt_rx.recv().await {
+                Some(BackendEvent::ConfigSaved(false)) => saved_false = true,
+                Some(BackendEvent::MissedAlarms(list)) => {
+                    missed = list.len() == 1 && saved_false;
+                }
+                Some(BackendEvent::AlarmsChanged(list)) => {
+                    changed_empty = missed && list.is_empty();
+                    break;
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+        assert!(
+            saved_false && missed && changed_empty,
+            "失败回执、补提醒、空列表顺序不符"
+        );
+        assert_eq!(itf.get_alarms().len(), 0, "单次卡应在主分支删除");
+    }
+
+    #[tokio::test]
     async fn quick_alarm_starts_overwrites_and_triggers_once() {
         // PL033 验收：启动回推 Started；重复点击覆盖目标；到点只触发一次并清空
         use chrono::TimeZone;
@@ -2194,6 +2250,53 @@ mod tests {
         // 非法值拒绝
         assert!(!itf.add_world_city("不存在城"));
         assert!(!itf.set_world_hero("Mars/Olympus"));
+    }
+
+    #[tokio::test]
+    async fn add_world_city_entry_trims_and_allows_builtin_bad_tz() {
+        // FIX018.24：名称先 trim；内置名不要求 tz（方法内置分支不消费 tz）
+        let sandbox = SandboxDir::new("citytrim");
+        let path = sandbox.path();
+        let itf = Arc::new(iface(&path));
+        let (cmd_tx, mut evt_rx) = AppInterface::spawn(Arc::clone(&itf));
+        let entry = WorldCityEntry {
+            name: " 大阪 ".into(),
+            name_en: "Osaka".into(),
+            pinyin: "daban".into(),
+            initials: "db".into(),
+            country: "日本".into(),
+            country_code: "JP".into(),
+            admin1: "大阪府".into(),
+            tz: "Not/AZone".into(),
+            lat: 34.69,
+            lon: 135.5,
+            feature_code: "PPLA".into(),
+            population: 2_690_000,
+        };
+        cmd_tx
+            .send(FrontendCommand::AddWorldCityEntry(entry))
+            .await
+            .expect("发送失败");
+        let mut saved = false;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if matches!(evt_rx.recv().await, Some(BackendEvent::ConfigSaved(true))) {
+                saved = true;
+                break;
+            }
+        }
+        assert!(saved, "内置名 trim 后应允许添加");
+        assert!(
+            itf.get_world_pins().iter().any(|p| p == "大阪"),
+            "应以 trim 后的内置名落 pin"
+        );
+        assert!(
+            itf.get_world_custom_cities()
+                .unwrap_or_default()
+                .iter()
+                .all(|e| e.name != " 大阪 " && e.name != "大阪"),
+            "内置名不得落 custom"
+        );
     }
 
     #[test]
@@ -2663,7 +2766,7 @@ mod tests {
 
     #[tokio::test]
     async fn config_command_rejections_do_not_push_config_saved() {
-        // A011 #1（FIX011.01）验收：六个配置写命令的拒绝路径不得回推 ConfigSaved
+        // A011 #1（FIX011.01）验收：五个配置写命令的拒绝路径不得回推 ConfigSaved
         // ——与闹钟域 FIX010.1 同口径（false 收敛为纯 IO 失败信号，拒绝不再误弹
         // 「配置保存失败」toast）；success 侧保留回推（bus need_reload 依赖）
         let sandbox = SandboxDir::new("cfgreject");
