@@ -122,7 +122,8 @@ impl TimeDilation {
         self.rate
     }
 
-    /// 整数日长（Python custom_hours_per_day 对等）
+    /// 整数日长（Python custom_hours_per_day 对等；仅测试锚定）
+    #[cfg(test)]
     pub fn day_hours(&self) -> i64 {
         self.day_hours
     }

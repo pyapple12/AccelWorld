@@ -9,9 +9,74 @@ use accel_core::static_config::Static;
 use egui::{Color32, Context, Visuals};
 use serde_json::Value;
 
+/// 颜色 token 必填键（FIX015.21：启动期校验，坏键/缺键带键名 warn 一次）
+const REQUIRED_COLORS: &[&str] = &[
+    "window_bg",
+    "sidebar_bg",
+    "card_bg",
+    "hover_bg",
+    "border",
+    "border_strong",
+    "input_bg",
+    "input_border",
+    "selection",
+    "track",
+    "tick_idle",
+    "accent",
+    "on_accent",
+    "hand_minute",
+    "hand_second",
+    "half_am",
+    "half_pm",
+    "ring_start",
+    "ring_06",
+    "ring_12",
+    "ring_18",
+    "ring_end",
+    "lume",
+    "danger",
+    "success",
+    "star",
+    "text_strong",
+    "text_body",
+    "text_muted",
+    "text_meta",
+    "knob",
+];
+
+/// 收集 colors 域问题（缺键/非对象/非法 hex）；供启动校验与单测共用
+fn color_issues(colors: Option<&Value>) -> Vec<String> {
+    let Some(obj) = colors.and_then(Value::as_object) else {
+        return vec!["colors 域缺失或非对象".to_string()];
+    };
+    let mut issues = Vec::new();
+    for key in REQUIRED_COLORS {
+        if !obj.contains_key(*key) {
+            issues.push(format!("缺键 {key}"));
+        }
+    }
+    for (key, value) in obj {
+        if value.as_str().and_then(parse_hex).is_none() {
+            issues.push(format!("非法 {key}={value}"));
+        }
+    }
+    issues
+}
+
+/// 启动期颜色校验（FIX015.21）：缺键/非法 hex 只 warn，不改变既有兜底行为
+fn validate_colors() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        for issue in color_issues(Static::get().ui.get("colors")) {
+            tracing::warn!("ui.json colors: {issue}");
+        }
+    });
+}
+
 /// 应用到 egui 上下文（A008 #2 定案仅深色）：偏好钉深 + 双槽位都注入深色
 /// Visuals——即便 egui 主题被切到 Light 槽也是同款深色，浅色体系无分叉残留
 pub fn apply(ctx: &Context) {
+    validate_colors();
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.set_visuals_of(egui::Theme::Dark, dark_visuals());
     ctx.set_visuals_of(egui::Theme::Light, dark_visuals());
@@ -70,7 +135,8 @@ pub fn accent_color() -> Color32 {
     color32_at("accent", 0xE8)
 }
 
-/// 金底上的前景色（colors.on_accent——对比度锚定 9.13:1 实测）
+/// 金底上的前景色（colors.on_accent——对比度锚定 9.13:1 实测；仅测试锚定）
+#[cfg(test)]
 pub fn on_accent_color() -> Color32 {
     color32_at("on_accent", 0x22)
 }
@@ -391,6 +457,16 @@ mod tests {
         // 语义色整组
         let ink = ink();
         assert_eq!(ink.strong, color32_at("text_strong", 0));
+    }
+
+    #[test]
+    fn color_validation_reports_missing_and_invalid() {
+        // FIX015.21：缺键与非法 hex 都能被校验函数捕获
+        let colors = serde_json::json!({"accent": "#E8B544", "danger": "#GGGGGG"});
+        let issues = color_issues(Some(&colors));
+        assert!(issues.iter().any(|i| i.contains("缺键 text_strong")));
+        assert!(issues.iter().any(|i| i.contains("非法 danger")));
+        assert!(color_issues(None).iter().any(|i| i.contains("colors 域")));
     }
 
     #[test]

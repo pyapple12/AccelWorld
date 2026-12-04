@@ -73,7 +73,7 @@ impl crate::pages::Page for crate::pages::WeatherPage {
         });
         let stack_gap = plan.map_or(block_gap, |p| p.gap);
 
-        // PL032：取消整页滚动，错误行不显示（失败只写日志）；正文由 Pages 统一裁剪。
+        // PL032：取消整页滚动，天气页不显示错误行；当前城市失败仍弹 toast；正文统一裁剪。
         // 内容区顶已有 drawer_content_pad_top；补足 plan.gap 后，
         // 第一个块距页头正好 gap
         ui.add_space(top_extra);
@@ -347,7 +347,8 @@ fn draw_weather_hero(
         let en_full = city_en;
         let (en, en_truncated) =
             crate::widgets::text_fit::fit(ui, city_en, &body_digit, cols[0].width());
-        let en_ink = text_ink::measure(ui, &en, &body_digit, InkKind::Latin);
+        // FIX015.24：Barlow 英文名按数字族盒型（FIX014.9 单源映射）
+        let en_ink = text_ink::measure(ui, &en, &body_digit, InkKind::Digits);
         painter.text(
             egui::pos2(cols[0].center().x, en_ink.top_for_bottom(row2_bottom)),
             egui::Align2::CENTER_TOP,
@@ -821,8 +822,8 @@ fn draw_week(
 //   日期固定 4 数字 + 连字符槽、槽内居中；日期后 token 图标盒（边长 token=12）；剩余
 //   宽度按 1:8:1 分给左右空隙与横线；温度固定“负号+2 数字+°+/+负号+2 数字+°”槽、右对齐；
 //   PL031 高度不足先减周块天数，再压三处 gap，最后关闭周块；hero 与指标不压缩；
-//   PL032 取消整页 ScrollArea 与 UI 错误行，失败只写日志；正文由 Pages 统一裁剪
-// 异常处理：无数据分加载/空态；失败保留旧值并静默（日志由 interface 记录）；<2 个逐小时点跳过
+//   PL032 取消整页 ScrollArea 与 UI 错误行；正文由 Pages 统一裁剪
+// 异常处理：无数据分加载/空态；失败保留旧值、天气页不显示错误行；当前城市失败仍弹 toast；<2 个逐小时点跳过
 // 关联配置：ui.json page_box_gap/drawer_content_pad_top/weather_* /
 //   weather_week_min_days/weather_degrade_gap_min/weather_degrade_gap_step；
 //   消费方：pages::Pages 抽屉

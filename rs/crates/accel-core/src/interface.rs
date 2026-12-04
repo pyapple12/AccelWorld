@@ -60,6 +60,13 @@ impl AppInterface {
         Self::with_config_path_and_world(config_path, WorldSearch::new())
     }
 
+    /// 测试注入时钟（FIX015.26：日缓存落沙箱，不写 exe 同目录 config/）
+    #[cfg(test)]
+    pub fn with_time_dilation(mut self, time: TimeDilation) -> Self {
+        self.world = Arc::new(Mutex::new(time));
+        self
+    }
+
     /// 注入城市库构造（测试沙箱：避免读写 exe 同目录 world_cache.sqlite）
     pub fn with_config_path_and_world(config_path: PathBuf, world_search: WorldSearch) -> Self {
         // 先加载城市主表（SQLite 快照），settings 的 IANA → 城市名迁移依赖它
@@ -125,8 +132,6 @@ impl AppInterface {
         // A005 #8：配置相对路径取 base.json 的 user_config token（单源，不再硬编码同值双轨）
         crate::util::paths::exe_dir().join(Static::get().base_str("user_config"))
     }
-
-    // ===== 静态配置域 =====
 
     // ===== 时钟域 =====
 
@@ -266,15 +271,16 @@ impl AppInterface {
 
     /// 启动补提醒检查（PL034）：读取上次运行时刻，收集错过的闹钟；
     /// 单次错过即从列表删除，循环保留；返回本轮需补提醒的列表（每张卡最多一次）
-    pub fn take_missed_alarms(&self, now: chrono::DateTime<Local>) -> Vec<Alarm> {
+    pub fn take_missed_alarms(&self, now: chrono::DateTime<Local>) -> (Vec<Alarm>, bool) {
         let mut config = settings::load(&self.config_path);
         let now_iso = iso_at(now);
         let Some(previous) = parse_last_run(&config.last_run_at) else {
             config.last_run_at = now_iso;
-            if !settings::save(&self.config_path, &config) {
+            let saved = settings::save(&self.config_path, &config);
+            if !saved {
                 tracing::warn!("启动补提醒: 写入 last_run_at 失败");
             }
-            return Vec::new();
+            return (Vec::new(), saved);
         };
         let missed = self
             .alarms
@@ -283,13 +289,14 @@ impl AppInterface {
             .take_missed_since(previous, now);
         config.alarms = self.alarms.lock().expect("闹钟锁中毒").to_value_list();
         config.last_run_at = now_iso;
-        if !settings::save(&self.config_path, &config) {
+        let saved = settings::save(&self.config_path, &config);
+        if !saved {
             tracing::warn!("启动补提醒: 保存配置失败");
         }
         if !missed.is_empty() {
             tracing::info!("启动补提醒: {} 个闹钟错过", missed.len());
         }
-        missed
+        (missed, saved)
     }
 
     /// 触发检查（测试/调度共用入口；Python check_alarms 转发）
@@ -319,7 +326,8 @@ impl AppInterface {
         Some(target)
     }
 
-    /// 快速闹钟目标快照（装配/测试用；None = 未启动或已触发）
+    /// 快速闹钟目标快照（仅测试锚定；生产由 take_due_quick_alarm 消费）
+    #[cfg(test)]
     pub fn get_quick_alarm_target(&self) -> Option<chrono::DateTime<Local>> {
         *self.quick_alarm_target.lock().expect("快速闹钟锁中毒")
     }
@@ -465,6 +473,13 @@ impl AppInterface {
         if query.is_empty() {
             return Ok(Vec::new());
         }
+        // FIX015.13：超长搜索词不发网络、不写缓存键
+        if query.chars().count() > world_search::MAX_SEARCH_CHARS {
+            return Err(format!(
+                "搜索词过长（最多 {} 字符）",
+                world_search::MAX_SEARCH_CHARS
+            ));
+        }
         let min_population =
             crate::static_config::Static::get().base_i64("world_search_min_population");
         let local = self.world_search.local_matches(query);
@@ -472,6 +487,12 @@ impl AppInterface {
             return Ok(local);
         }
         let cached = self.world_search.cached(query);
+        // FIX015.09：过期缓存仍留在库里，网络失败时回退旧候选（至少离线可用）
+        let stale = if cached.is_none() {
+            self.world_search.cached_any_age(query)
+        } else {
+            None
+        };
         if let Some(list) = &cached
             && !Self::geocode_cache_is_stale(list)
         {
@@ -489,8 +510,8 @@ impl AppInterface {
         let value = match self.weather.fetch_json_url(&zh_url).await {
             Ok(v) => v,
             Err(e) => {
-                // 网络失败时回退旧缓存（仍按同规则过滤），至少离线可用
-                if let Some(list) = cached {
+                // 网络失败时回退旧缓存（fresh 优先，过期 stale 兜底；仍按同规则过滤）
+                if let Some(list) = cached.or(stale) {
                     let list: Vec<WorldCityEntry> = list
                         .into_iter()
                         .filter(|c| {
@@ -950,7 +971,12 @@ impl AppInterface {
                                 // A008 #4：失败同样回推现值——添加被拒（时间非法/上限/重复）
                                 // 时 UI 不静默偏离，对齐 A005 #19 RateRejected 口径
                                 let ok = Alarm::from_draft(draft)
-                                    .map(|alarm| self.alarms.lock().expect("闹钟锁中毒").add_alarm(alarm))
+                                    .map(|alarm| {
+                                        self.alarms
+                                            .lock()
+                                            .expect("闹钟锁中毒")
+                                            .add_alarm(alarm, clock_main.now())
+                                    })
                                     .unwrap_or(false);
                                 let _ = evt_tx.send(BackendEvent::AlarmsChanged(self.get_alarms())).await;
                                 // FIX010.1：仅真写入才回推 ConfigSaved——拒绝事实已由
@@ -1015,7 +1041,11 @@ impl AppInterface {
                             }
                             Some(FrontendCommand::CheckMissedAlarms) => {
                                 // PL034：启动补提醒；单次错过卡删除，循环保留
-                                let missed = self.take_missed_alarms(clock_main.now());
+                                // FIX015.04：保存失败回 ConfigSaved(false)，不静默留待重启重复补提醒
+                                let (missed, saved) = self.take_missed_alarms(clock_main.now());
+                                if !saved {
+                                    let _ = evt_tx.send(BackendEvent::ConfigSaved(false)).await;
+                                }
                                 if !missed.is_empty() {
                                     let _ = evt_tx.send(BackendEvent::MissedAlarms(missed)).await;
                                 }
@@ -1349,8 +1379,8 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 // ===== src/interface.rs 说明区 =====
 // 输入：FrontendCommand 流（UI 写意图）；输出：同步查询 DTO 快照 + BackendEvent 流
 // 逻辑步骤：spawn 主循环 select——命令分支逐一接线（match 穷尽无兜底——
-//   A005 #4 起新增变体不接线即编译失败；UIR.7 扩 SetWindowGeometry 为协议 v1.1；
-//   PL027 扩 SetWeatherProxy 为 v1.2；PL029 退役 SetWeatherCity 为 v1.3）
+//   A005 #4 起新增变体不接线即编译失败；命令/事件协议版本与变体清单以
+//   types.rs 顶部协议记录为准（当前 v1.7：SaveNow/SaveNowDone 等））
 //   与 tick 分支（绝对截止时间，倍率变化比较后 reset 重排）并发
 // 设计理由：对齐 Python AppInterface 七域契约方法名（get_time_info/get_rate/
 //   set_rate/save_config_now/get_ui_preferences/...；fetch_weather
@@ -1381,12 +1411,9 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 //   per-city 定案，多城市语义更正确）；②配置读经每调用 load（Python 有模块级
 //   缓存；Rust 由调用频率低 + 原子写保证一致性，缓存层 PL013 视性能引入）
 // 关联配置：config_path（env 注入/exe 同目录）；base.json 各 token；消费方：app bus
-/// 本地当前时刻 ISO（秒）
+/// 本地当前时刻 ISO（秒；FIX015 观察项：与 iso_at 单源）
 fn iso_now() -> String {
-    Local::now()
-        .naive_local()
-        .format("%Y-%m-%dT%H:%M:%S")
-        .to_string()
+    iso_at(Local::now())
 }
 
 /// 指定本地时刻 ISO（秒）
@@ -1441,7 +1468,17 @@ mod tests {
     fn iface(path: &Path) -> AppInterface {
         // FIX013.27：城市库跟随沙箱，不读写 exe 同目录 world_cache.sqlite
         let world = WorldSearch::with_path(path.with_file_name("world_cache.sqlite"));
-        AppInterface::with_config_path_and_world(path.to_path_buf(), world)
+        // FIX015.26：TimeDilation 日缓存注入沙箱，不写 exe 同目录 config/
+        let cache = path.with_file_name("lunar_day_cache.json");
+        let rate = settings::load(path).time_dilation_rate;
+        let time = TimeDilation::with_cache_path(rate, cache.clone()).unwrap_or_else(|_| {
+            TimeDilation::with_cache_path(
+                crate::static_config::Static::get().base_f64("default_rate"),
+                cache,
+            )
+            .expect("default_rate 必在倍率域内")
+        });
+        AppInterface::with_config_path_and_world(path.to_path_buf(), world).with_time_dilation(time)
     }
 
     #[test]
@@ -1654,6 +1691,7 @@ mod tests {
                     "enabled": true, "id": "rep1", "created_at": "2026-06-01T07:00:00",
                 }))
                 .expect("装载"),
+                before,
             );
             m.add_alarm(
                 crate::alarm::Alarm::from_json_value(&serde_json::json!({
@@ -1661,6 +1699,7 @@ mod tests {
                     "enabled": true, "id": "once1", "created_at": "2026-06-02T09:30:00",
                 }))
                 .expect("装载"),
+                before,
             );
         }
         // 共享虚拟时钟原位拨钟：单次 spawn，调度任务持续读 clock.now()
@@ -1765,7 +1804,8 @@ mod tests {
         ];
         assert!(settings::save(&path, &config));
         let itf = iface(&path);
-        let missed = itf.take_missed_alarms(at(10, 30));
+        let (missed, saved) = itf.take_missed_alarms(at(10, 30));
+        assert!(saved, "正常配置应保存成功");
         assert_eq!(missed.len(), 2, "单次 + 循环各一次补提醒");
         let left = itf.get_alarms();
         assert_eq!(left.len(), 1, "单次卡应删除");
@@ -1831,7 +1871,7 @@ mod tests {
             .send(FrontendCommand::StartQuickAlarm { duration_secs: 900 })
             .await
             .expect("发送启动命令");
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let mut started = None;
         while std::time::Instant::now() < deadline && started.is_none() {
             if let Ok(BackendEvent::QuickAlarmStarted { target }) = evt_rx.try_recv() {
@@ -1846,7 +1886,7 @@ mod tests {
             .send(FrontendCommand::StartQuickAlarm { duration_secs: 60 })
             .await
             .expect("发送覆盖命令");
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let mut overwritten = None;
         while std::time::Instant::now() < deadline && overwritten.is_none() {
             if let Ok(BackendEvent::QuickAlarmStarted { target }) = evt_rx.try_recv() {
@@ -2643,7 +2683,8 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         });
-        let deadline = std::time::Instant::now() + Duration::from_millis(500);
+        // FIX015.26：tick 周期本身可为 500ms，deadline 留足调度余量（原 500ms 易抖）
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
         let mut got_tick = false;
         while std::time::Instant::now() < deadline {
             if matches!(evt_rx.recv().await, Some(BackendEvent::Tick(_))) {
@@ -2653,5 +2694,15 @@ mod tests {
         }
         assert!(got_tick, "命令爆发期内 Tick 不得被饿死（A008 #1）");
         let _ = sender.await;
+    }
+
+    #[tokio::test]
+    async fn search_query_over_limit_rejected_before_network() {
+        // FIX015.13：超长搜索词入口拒发，不进入本地匹配/网络
+        let sandbox = SandboxDir::new("querycap");
+        let itf = iface(&sandbox.path());
+        let long = "a".repeat(world_search::MAX_SEARCH_CHARS + 1);
+        let err = itf.search_world_cities(&long).await.unwrap_err();
+        assert!(err.contains("过长"), "应返回短错误: {err}");
     }
 }

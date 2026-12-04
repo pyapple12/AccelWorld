@@ -66,7 +66,8 @@ fn parse_time(text: &str) -> Option<(u32, u32, u32)> {
     Some((hour, minute, second))
 }
 
-/// 不带年的 M-D：取下一次该日期（今年已过则明年；2-29 找到下一个闰年）
+/// 不带年的 M-D：取下一次该日期（今年已过则明年；2-29 找下一个闰年）
+/// 扫描 0..=8 年：闰年最大间隔为 8（如 2096→2104，2100 非闰），再远必无解
 fn next_occurrence_year(now: NaiveDateTime, month: u32, day: u32) -> Option<u32> {
     let start = now.year().max(1) as u32;
     for offset in 0..=8 {
@@ -92,6 +93,21 @@ fn next_occurrence_year(now: NaiveDateTime, month: u32, day: u32) -> Option<u32>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leap_day_searches_across_century() {
+        // FIX015 观察项：2096-03-01 之后下一个 2-29 是 2104（2100 非闰年）
+        let now = NaiveDate::from_ymd_opt(2096, 3, 1)
+            .expect("日期合法")
+            .and_hms_opt(0, 0, 0)
+            .expect("时刻合法");
+        assert_eq!(
+            parse_target_text("2-29", now)
+                .expect("跨世纪闰日应解析")
+                .to_string(),
+            "2104-02-29 00:00:00"
+        );
+    }
 
     #[test]
     fn parse_partial_formats() {

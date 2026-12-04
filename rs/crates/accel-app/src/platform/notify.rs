@@ -57,7 +57,7 @@ fn show(title: &str, body: &str) -> bool {
 //   绝不影响闹钟已触发/保存流程本体
 // 已知偏移：通知时长由 WinRT toast 自管（notification_duration_ms token 已于 A005 #8 删除）
 // FIX006.28：tauri-winrt-notification 仅 Windows 依赖——`show` 走 cfg 分档，
-//   非 Windows 为编译期桩（仅日志返 false）；notify_alarm/notify_save_failed 不分档
+//   非 Windows 为编译期桩（直接返 false，不写日志）；notify_alarm/notify_save_failed 不分档
 // 关联依赖：tauri-winrt-notification（Windows 通知基础设施）；消费方：bus.rs drain
 #[cfg(test)]
 mod tests {

@@ -146,7 +146,8 @@ impl Static {
 //   可选消费（如未来新增的开关型 token）由调用方经 base.get 自行取 Value 判断，
 //   不在本层提供 Option 变体（避免双轨语义）
 // 关联依赖：serde_json；消费方：settings（默认值单源）/time_dilation（倍率域）/
-//   weather（TTL/重试参数）/ app theme·window（视觉与几何 token）
+//   weather（TTL/重试参数）/ world_search（geocode TTL）/ alarm（上限）/
+//   day_cache/interface（调度参数）/ app theme·window·logging·bus（视觉与几何 token）
 #[cfg(test)]
 mod tests {
     use super::Static;

@@ -118,7 +118,7 @@ fn build() -> Profile {
     Profile { grid, sizes: list }
 }
 
-/// 英文/数字盒高：最大墨迹 + 上 0.2 + 下 0.1，按 0.5 步长向上取整；
+/// 英文/数字盒高：最大墨迹 + 上 0.2 + 下 0.1，按 step（grid/top/bottom 派生，当前 0.5）向上取整；
 /// 取整余量按上 floor(pad/2)、下剩余分配（0.1 补下，0.2/0.4 均分，0.3 上 1 下 2）
 fn box_from_ink(m: f32, step: f32) -> (f32, f32) {
     let raw = m + 0.2 + 0.1;
@@ -142,7 +142,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn six_tokens_are_closed() {
+    fn five_tokens_are_closed() {
         for (size, want_h) in [
             (12.0, 11.5),
             (16.0, 15.5),

@@ -514,18 +514,21 @@ impl AppHandle {
                     if should_save_geometry(
                         minimized,
                         maximized,
+                        self.window_hidden,
                         self.test_no_save,
                         outer.is_some(),
-                    ) && let Some(outer) = outer
+                        inner.is_some(),
+                    ) && let (Some(outer), Some(inner)) = (outer, inner)
                     {
-                        // PL017.01：保存 inner 尺寸（含标题栏的 outer 会把窗口逐次撑大）
-                        let (gw, gh) = inner
-                            .map(|r| (r.width(), r.height()))
-                            .unwrap_or((outer.width(), outer.height()));
+                        // PL017.01：只保存 inner 尺寸（含标题栏的 outer 会逐次撑大）；
+                        // FIX015.17：隐藏态/缺 inner 直接跳过，保留上次有效存档
                         self.bus.send(FrontendCommand::SetWindowGeometry {
                             geometry: format!(
                                 "{:.0},{:.0},{:.0},{:.0}",
-                                outer.min.x, outer.min.y, gw, gh
+                                outer.min.x,
+                                outer.min.y,
+                                inner.width(),
+                                inner.height()
                             ),
                         });
                     }
@@ -783,10 +786,13 @@ fn logic_heartbeat_interval(
 fn should_save_geometry(
     minimized: bool,
     maximized: bool,
+    hidden: bool,
     test_no_save: bool,
     has_outer: bool,
+    has_inner: bool,
 ) -> bool {
-    !minimized && !maximized && !test_no_save && has_outer
+    // FIX015.17：隐藏态与缺 inner 都跳过，避免 outer 标题栏尺寸写回后逐次撑大
+    !minimized && !maximized && !hidden && !test_no_save && has_outer && has_inner
 }
 
 /// 退出保存放行判定（A005 #28 纯逻辑）：收到保存回执或等待超时即放行 Close
@@ -1505,13 +1511,20 @@ mod tests {
     }
 
     #[test]
-    fn maximized_and_minimized_skip_geometry_save() {
-        // FIX013.11：最大化/最小化都不写几何；普通态、有外框、非探针才写
-        assert!(!should_save_geometry(false, true, false, true));
-        assert!(!should_save_geometry(true, false, false, true));
-        assert!(!should_save_geometry(false, false, true, true));
-        assert!(!should_save_geometry(false, false, false, false));
-        assert!(should_save_geometry(false, false, false, true));
+    fn maximized_minimized_hidden_or_missing_inner_skip_geometry_save() {
+        // FIX013.11 + FIX015.17：最大化/最小化/隐藏/缺 inner 都不写几何；
+        // 普通态、有外框与 inner、非探针才写
+        assert!(!should_save_geometry(false, true, false, false, true, true));
+        assert!(!should_save_geometry(true, false, false, false, true, true));
+        assert!(!should_save_geometry(false, false, true, false, true, true));
+        assert!(!should_save_geometry(false, false, false, true, true, true));
+        assert!(!should_save_geometry(
+            false, false, false, false, false, true
+        ));
+        assert!(!should_save_geometry(
+            false, false, false, false, true, false
+        ));
+        assert!(should_save_geometry(false, false, false, false, true, true));
     }
 
     #[test]
@@ -1532,8 +1545,8 @@ mod tests {
 
     #[test]
     fn window_title_reads_version() {
-        // FIX013.30：标题版本单一来源，不再固定写死
-        assert_eq!(window_title("0.6.7.7"), "天宫时计 · V0.6.7.7");
+        // FIX013.30：标题版本单一来源，不再固定写死；用合成串避免绑定当前版本
+        assert_eq!(window_title("1.2.3.4"), "天宫时计 · V1.2.3.4");
     }
 
     #[test]
@@ -1656,14 +1669,17 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
-        let dir = std::env::temp_dir().join(format!(
-            "accel_startup_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
+        // FIX015.26：exe 同目录 .temp/ 落点（用户 %TEMP% 零新增，写白名单内）
+        let dir = accel_core::util::paths::exe_dir()
+            .join(".temp/startup")
+            .join(format!(
+                "{}_{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
         let _cleanup = RemoveOnDrop(dir.clone());
         std::fs::create_dir_all(&dir).expect("临时目录创建失败");
         let path = dir.join("user_config.json");
@@ -1690,7 +1706,10 @@ mod tests {
             "配置应落盘: {}",
             path.display()
         );
-        let iface = AppInterface::with_config_path(path);
+        // FIX015.26：城市库也注入沙箱，不读 exe 同目录 world_cache.sqlite
+        let world =
+            accel_core::world_search::WorldSearch::with_path(dir.join("world_cache.sqlite"));
+        let iface = AppInterface::with_config_path_and_world(path, world);
         let mut state = UiState {
             prefs: iface.get_ui_preferences(),
             ..UiState::default()

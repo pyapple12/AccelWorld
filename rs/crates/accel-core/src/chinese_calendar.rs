@@ -74,7 +74,7 @@ const WEEKDAY_NAMES: [&str; 7] = [
     "星期日",
 ];
 
-// 节假日表（T2：chinese-calendar [2024,2026] 全量导出，中文名已内嵌）
+// 节假日表（T2：chinese-calendar [2024,2027] 全量导出，中文名已内嵌）
 const HOLIDAYS_JSON: &str = include_str!("../../../config/static/holidays.json");
 
 /// 农历信息聚合（Python LunarInfo dataclass 镜像）
@@ -217,7 +217,7 @@ fn collapse_festival_spans(items: Vec<(NaiveDate, String)>) -> Vec<(NaiveDate, S
     out
 }
 
-/// 全年节日 chips 派生（PL014.07）：法定（holidays 当年+次年）+ 传统（农历规则 +
+/// 全年节日 chips 派生（PL014.07）：法定（holidays 去年+当年+次年三年轮）+ 传统（农历规则 +
 /// 清明节气 + 除夕回退）合并去重 → 连续假期跨度折叠 → 截 [now, now+365]
 /// 当前年缺数据告警（FIX014.20）：每年只触发一次，长驻跨年可重入
 fn warn_missing_years(year: i32) {
@@ -225,7 +225,8 @@ fn warn_missing_years(year: i32) {
         return;
     }
     let table = holidays_table();
-    for missing in [year, year + 1] {
+    // 年初 year_chips 会扫去年；告警同步覆盖 year-1（FIX015 观察项）
+    for missing in [year - 1, year, year + 1] {
         if !holidays_covers_year(table, missing) {
             tracing::warn!(
                 "holidays 数据不含 {missing} 年，法定节假日降级为固定日兜底——请更新导出数据"
@@ -495,13 +496,13 @@ mod tests {
 
     #[test]
     fn holidays_covers_year_check() {
-        // FIX013.04：数据上界已推进到 2027；2028 起才应触发装载期 warn
+        // FIX013.04：数据上界已推进到 2027；2028 起才应触发 year_chips warn
         let table = holidays_table();
         assert!(holidays_covers_year(table, 2026), "当年应覆盖");
         assert!(holidays_covers_year(table, 2027), "次年应覆盖");
         assert!(
             !holidays_covers_year(table, 2028),
-            "数据上界外年份应判不覆盖（触发装载期 warn）"
+            "数据上界外年份应判不覆盖（触发 year_chips warn）"
         );
     }
 

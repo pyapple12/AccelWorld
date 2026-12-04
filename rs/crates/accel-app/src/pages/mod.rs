@@ -58,7 +58,7 @@ impl Pages {
         }
     }
 
-    /// 总装配（PL017/PL032）：非时钟页/设置占右侧抽屉（PageHeader + 正文 + Footer；
+    /// 总装配（PL017/PL032）：非时钟页/设置占右侧抽屉（PageHeader + 正文 + 可选 Footer；
     /// 滚动由各页 list_scroll 承担，无整页 ScrollArea），星盘主仪恒驻页面区。
     pub fn ui(&mut self, ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
         self.current = state.current_page;
@@ -318,7 +318,7 @@ mod tests {
 // ===== src/pages/mod.rs 说明区 =====
 // 输入：UiState（current_page/settings_open 等）+ 各页自持临时输入态；输出：装配
 // 逻辑步骤：ESC 关设置/回时钟 → 设置关闭沿提交代理 → current 镜像 →
-//   非 Clock/设置右抽屉（PageHeader + 正文 + Footer；固定 350；<760 全宽）→
+//   非 Clock/设置右抽屉（PageHeader + 正文 + 可选 Footer；固定 350；<760 全宽）→
 //   正文统一裁到抽屉内容区 → 页面区星盘主仪恒驻
 // 设计理由（PL017/PL032）：时钟是「住在里面」的仪表——主仪永不下场，抽屉页是「查阅」
 //   用的临时面板；三段式让页脚添加控件永远可达；设置与四页同构，不再是三行浮窗；

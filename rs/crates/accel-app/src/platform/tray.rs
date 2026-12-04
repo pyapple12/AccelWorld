@@ -168,6 +168,10 @@ mod tests {
 
     #[test]
     fn tray_construct_and_status_smoke() {
+        // FIX015.26：默认不创建真实托盘；需要时 ACCELWORLD_TEST_TRAY=1
+        if std::env::var("ACCELWORLD_TEST_TRAY").as_deref() != Ok("1") {
+            return;
+        }
         // headless 托盘构造/销毁 smoke：交互会话应成功；受限环境允许失败但不 panic
         match TrayHandles::new() {
             Ok(tray) => {

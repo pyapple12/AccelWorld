@@ -1269,7 +1269,10 @@ mod tests {
         // 回退磁盘陈旧值（StaleServed 携带数据），重启后（新 client 同目录）同享
         let server = MockServer::start();
         let mut mock = stub(&server);
-        let sandbox = std::env::temp_dir().join(format!("accel_wcache_{}", std::process::id()));
+        // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
+        let sandbox = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/weather_cache")
+            .join(std::process::id().to_string());
         let _ = std::fs::remove_dir_all(&sandbox);
         let client = fast_client(server.base_url()).with_disk_cache(sandbox.clone());
         let fresh = client

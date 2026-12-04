@@ -293,6 +293,18 @@ impl Alarm {
     }
 }
 
+/// 触发去重键：日期 + 分钟（check 与建/改/启用预置共用，防格式漂移）
+fn minute_key(t: DateTime<Local>) -> String {
+    t.format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// 建/改/启用后预置当前分钟：当分钟不响，下周同分钟键不同正常触发
+fn arm_guard(last: &mut HashMap<String, String>, alarm: &Alarm, now: DateTime<Local>) {
+    if alarm.enabled && alarm.should_trigger_on(now) {
+        last.insert(alarm.id.clone(), minute_key(now));
+    }
+}
+
 /// HH:MM / HH:MM:SS 归一化解析（Python _parse_alarm_hhmm 对等：无冒号补 :00）
 /// 实测 Python 语义：小时须两位（"9:30" 拒绝）、范围 0-23/0-59、秒与微秒可选
 pub fn parse_alarm_hhmm(t: &str) -> Option<(u32, u32)> {
@@ -451,7 +463,8 @@ impl AlarmManager {
     }
 
     /// 添加：上限校验 + 同时间同标签去重（失败记日志返 false）
-    pub fn add_alarm(&mut self, alarm: Alarm) -> bool {
+    /// FIX015.01：now 用于当分钟预置去重键，避免刚添加就立即触发
+    pub fn add_alarm(&mut self, alarm: Alarm, now: DateTime<Local>) -> bool {
         if self.alarms.len() >= self.max_alarms {
             tracing::warn!("已达到最大闹钟数量限制 ({})", self.max_alarms);
             return false;
@@ -465,6 +478,8 @@ impl AlarmManager {
             return false;
         }
         self.alarms.push(alarm);
+        let (alarms, last) = (&self.alarms, &mut self.last_triggered);
+        arm_guard(last, &alarms[alarms.len() - 1], now);
         true
     }
 
@@ -509,6 +524,9 @@ impl AlarmManager {
         if let Some(pos) = self.alarms.iter().position(|e| e.id == alarm.id) {
             self.alarms[pos] = alarm;
             self.expired_on_load.remove(&self.alarms[pos].id);
+            // FIX015.01：编辑到当前分钟同样预置，避免替换后立即触发
+            let (alarms, last) = (&self.alarms, &mut self.last_triggered);
+            arm_guard(last, &alarms[pos], now);
             return true;
         }
         false
@@ -518,17 +536,22 @@ impl AlarmManager {
     /// 注意 is_expired_at 对 disabled 条目首行返回 false，这里直接按计划时刻判定
     pub fn toggle_alarm(&mut self, alarm_id: &str, now: DateTime<Local>) -> bool {
         if let Some(pos) = self.alarms.iter().position(|a| a.id == alarm_id) {
-            let alarm = &mut self.alarms[pos];
-            if !alarm.enabled
-                && alarm.is_one_time()
-                && alarm
-                    .scheduled_at()
-                    .is_some_and(|planned| planned < now.naive_local())
             {
-                alarm.created_at = iso_of(now.naive_local());
+                let alarm = &mut self.alarms[pos];
+                if !alarm.enabled
+                    && alarm.is_one_time()
+                    && alarm
+                        .scheduled_at()
+                        .is_some_and(|planned| planned < now.naive_local())
+                {
+                    alarm.created_at = iso_of(now.naive_local());
+                }
+                alarm.enabled = !alarm.enabled;
             }
-            alarm.enabled = !alarm.enabled;
             self.expired_on_load.remove(alarm_id);
+            // FIX015.01：启用方向在当前分钟预置；禁用方向 arm_guard 内 enabled=false 不写
+            let (alarms, last) = (&self.alarms, &mut self.last_triggered);
+            arm_guard(last, &alarms[pos], now);
             return true;
         }
         false
@@ -561,7 +584,7 @@ impl AlarmManager {
     /// 触发检查（Python check_alarms 对等）：disabled 跳过 → 同分钟去重 →
     /// 状态机命中收集并记录去重键；返回命中克隆列表
     pub fn check_alarms(&mut self, check_time: DateTime<Local>) -> Vec<Alarm> {
-        let time_str = check_time.format("%Y-%m-%d %H:%M").to_string();
+        let time_str = minute_key(check_time);
         let mut triggered = Vec::new();
         for alarm in &self.alarms {
             if !alarm.enabled {
@@ -941,7 +964,7 @@ mod tests {
             "2026-05-01T07:00:00",
         ))
         .unwrap();
-        assert!(m.add_alarm(a1.clone()));
+        assert!(m.add_alarm(a1.clone(), local(2026, 5, 1, 7, 0)));
         let dup = Alarm::from_json_value(&alarm_json(
             "id2",
             "a",
@@ -950,7 +973,10 @@ mod tests {
             "2026-05-02T07:00:00",
         ))
         .unwrap();
-        assert!(!m.add_alarm(dup), "同时间同标签应拒绝");
+        assert!(
+            !m.add_alarm(dup, local(2026, 5, 1, 7, 0)),
+            "同时间同标签应拒绝"
+        );
         // 编辑成重复拒且列表不变（FIX003.7：replace 去重排除自身）
         let mut edited = a1.clone();
         edited.label = "b".into();
@@ -964,7 +990,7 @@ mod tests {
             "2026-05-01T07:00:00",
         ))
         .unwrap();
-        assert!(m.add_alarm(other.clone()));
+        assert!(m.add_alarm(other.clone(), local(2026, 5, 1, 7, 0)));
         // 重复编辑目标（改成与 other 同时间同标签）应拒绝
         let mut clash = find(&m, &a1.id).clone();
         clash.label = "c".into();
@@ -996,7 +1022,7 @@ mod tests {
             "2026-05-01T07:00:00",
         ))
         .unwrap();
-        assert!(m.add_alarm(base));
+        assert!(m.add_alarm(base, local(2026, 5, 1, 7, 0)));
         let mut bad = find(&m, "r1").clone();
         bad.time = "9:30".into();
         assert!(
@@ -1085,8 +1111,8 @@ mod tests {
             "2026-05-01T09:00:00",
         ))
         .unwrap();
-        assert!(m.add_alarm(single));
-        assert!(m.add_alarm(weekly));
+        assert!(m.add_alarm(single, local(2026, 6, 1, 9, 30)));
+        assert!(m.add_alarm(weekly, local(2026, 6, 1, 9, 30)));
         let missed = m.take_missed_since(
             local(2026, 6, 1, 9, 30).naive_local(),
             local(2026, 6, 1, 10, 30),
@@ -1149,7 +1175,10 @@ mod tests {
             "2026-05-01T08:00:00",
         );
         value["enabled"] = serde_json::json!(false);
-        m.add_alarm(Alarm::from_json_value(&value).unwrap());
+        m.add_alarm(
+            Alarm::from_json_value(&value).unwrap(),
+            local(2026, 5, 2, 10, 0),
+        );
         assert!(!find(&m, "once").enabled);
         let now = local(2026, 5, 2, 10, 0);
         assert!(m.toggle_alarm("once", now));
@@ -1174,7 +1203,7 @@ mod tests {
             "2026-05-01T08:00:00",
         ))
         .unwrap();
-        m.add_alarm(a);
+        m.add_alarm(a, local(2026, 6, 1, 8, 0));
         let hits1 = m.check_alarms(local(2026, 6, 1, 9, 0));
         let hits2 = m.check_alarms(local(2026, 6, 1, 9, 0));
         assert_eq!(hits1.len(), 1);
@@ -1182,6 +1211,69 @@ mod tests {
         // 次周同日（周一）可再触发
         let hits3 = m.check_alarms(local(2026, 6, 8, 9, 0));
         assert_eq!(hits3.len(), 1);
+    }
+
+    #[test]
+    fn add_same_minute_does_not_trigger() {
+        // FIX015.01：10:00 添加 10:00 周一重复闹钟，当分钟不响；下周同分钟正常响
+        let mut m = AlarmManager::new();
+        let now = local(2026, 12, 7, 10, 0);
+        let a = Alarm::from_json_value(&alarm_json(
+            "same_add",
+            "添加",
+            "10:00",
+            serde_json::json!([0]),
+            "2026-12-07T09:00:00",
+        ))
+        .unwrap();
+        assert!(m.add_alarm(a, now));
+        assert!(m.check_alarms(now).is_empty(), "当分钟添加不应立即触发");
+        assert_eq!(
+            m.check_alarms(local(2026, 12, 14, 10, 0)).len(),
+            1,
+            "下周同分钟应触发"
+        );
+    }
+
+    #[test]
+    fn toggle_on_same_minute_does_not_trigger() {
+        // FIX015.01：禁用态添加后当分钟启用，同样不立即触发
+        let mut m = AlarmManager::new();
+        let now = local(2026, 12, 7, 10, 0);
+        let mut a = Alarm::from_json_value(&alarm_json(
+            "same_toggle",
+            "启用",
+            "10:00",
+            serde_json::json!([0]),
+            "2026-12-07T09:00:00",
+        ))
+        .unwrap();
+        a.enabled = false;
+        assert!(m.add_alarm(a, now));
+        assert!(m.toggle_alarm("same_toggle", now));
+        assert!(m.check_alarms(now).is_empty(), "当分钟启用不应立即触发");
+        assert_eq!(m.check_alarms(local(2026, 12, 14, 10, 0)).len(), 1);
+    }
+
+    #[test]
+    fn replace_same_minute_does_not_trigger() {
+        // FIX015.01：编辑到当前分钟（08:00 → 10:00），同样不立即触发
+        let mut m = AlarmManager::new();
+        let now = local(2026, 12, 7, 10, 0);
+        let a = Alarm::from_json_value(&alarm_json(
+            "same_replace",
+            "编辑",
+            "08:00",
+            serde_json::json!([0]),
+            "2026-12-07T07:00:00",
+        ))
+        .unwrap();
+        assert!(m.add_alarm(a, now));
+        let mut edited = find(&m, "same_replace").clone();
+        edited.time = "10:00".into();
+        assert!(m.replace_alarm(edited, now));
+        assert!(m.check_alarms(now).is_empty(), "当分钟编辑不应立即触发");
+        assert_eq!(m.check_alarms(local(2026, 12, 14, 10, 0)).len(), 1);
     }
 
     #[test]

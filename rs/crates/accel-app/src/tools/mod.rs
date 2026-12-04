@@ -1,5 +1,5 @@
 //! 展示运算纯函数总装（ui/tools/ 的 Rust 对等物）
-//! PL014 落地：时钟/倒计时/闹钟文本的纯展示运算（零 IO 零状态）
+//! PL014 落地：倒计时/闹钟文本/动效的纯展示运算（零 IO 零状态）
 
 pub mod alarm_text;
 pub mod countdown;

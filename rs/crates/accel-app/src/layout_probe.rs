@@ -14,12 +14,9 @@ pub fn layout_on() -> bool {
     *ON.get_or_init(|| std::env::var("ACCELWORLD_LAYOUT_PROBE").is_ok_and(|v| v == "1"))
 }
 
-/// 每个 tag 每 0.5s 最多打一次，避免每帧刷屏
-fn due(ui: &Ui, tag: &'static str) -> bool {
-    static MAP: OnceLock<Mutex<HashMap<&'static str, u64>>> = OnceLock::new();
-    let slot = (ui.input(|i| i.time) * 2.0) as u64;
-    let map = MAP.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut map = map.lock().unwrap();
+/// 0.5s 节流单源：同 tag 同 slot 只放行一次；锁中毒恢复继续节流（FIX015.22）
+fn claim_slot(map: &Mutex<HashMap<&'static str, u64>>, tag: &'static str, slot: u64) -> bool {
+    let mut map = map.lock().unwrap_or_else(|e| e.into_inner());
     if map.get(tag).copied() == Some(slot) {
         return false;
     }
@@ -27,17 +24,22 @@ fn due(ui: &Ui, tag: &'static str) -> bool {
     true
 }
 
+/// 节流判定（due / due_ink 共用同一实现，仅各自 map 独立）
+fn due_with(map: &Mutex<HashMap<&'static str, u64>>, ui: &Ui, tag: &'static str) -> bool {
+    let slot = (ui.input(|i| i.time) * 2.0) as u64;
+    claim_slot(map, tag, slot)
+}
+
+/// 每个 tag 每 0.5s 最多打一次，避免每帧刷屏
+fn due(ui: &Ui, tag: &'static str) -> bool {
+    static MAP: OnceLock<Mutex<HashMap<&'static str, u64>>> = OnceLock::new();
+    due_with(MAP.get_or_init(|| Mutex::new(HashMap::new())), ui, tag)
+}
+
 /// 实体墨迹每 tag 每 0.5s 最多打一次（与 [GLOW] 独立节流）
 fn due_ink(ui: &Ui, tag: &'static str) -> bool {
     static MAP: OnceLock<Mutex<HashMap<&'static str, u64>>> = OnceLock::new();
-    let slot = (ui.input(|i| i.time) * 2.0) as u64;
-    let map = MAP.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut map = map.lock().unwrap();
-    if map.get(tag).copied() == Some(slot) {
-        return false;
-    }
-    map.insert(tag, slot);
-    true
+    due_with(MAP.get_or_init(|| Mutex::new(HashMap::new())), ui, tag)
 }
 
 /// 文字盒：默认盒底对齐，打印盒顶、盒底、盒高与盒内基线
@@ -130,6 +132,24 @@ pub fn ink(ui: &Ui, tag: &'static str, text: &str, font: &FontId, pos: Pos2, ali
         right - left,
         bottom - top
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poisoned_throttle_lock_does_not_panic() {
+        // FIX015.22：锁中毒后 into_inner 继续节流，不逐帧 panic
+        let map = Mutex::new(HashMap::new());
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = map.lock().expect("首次加锁");
+            panic!("毒化节流锁");
+        }));
+        assert!(claim_slot(&map, "tag", 1));
+        assert!(!claim_slot(&map, "tag", 1), "同 slot 第二次应被节流");
+        assert!(claim_slot(&map, "tag", 2), "跨 slot 应放行");
+    }
 }
 
 // ===== src/layout_probe.rs 说明区 =====

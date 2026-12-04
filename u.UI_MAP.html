@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.7</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.7.8</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -1920,8 +1920,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.7.7</span>
-        <span class="badge">V0.6.7.7</span>
+        <span class="badge gold">基线 V0.6.7.8</span>
+        <span class="badge">V0.6.7.8</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -2535,7 +2535,8 @@
             <p>
               抽屉页。固定 hero：城市名 + 大号 24 小时时间 + 日期周几 + 「+8
               时区」；下方城市列表可滚动；底部固定搜索框与“搜索”按钮。 hero
-              城市不在列表重复；hover 行出现 pin（删除左侧），点击替换 hero。
+              城市不在列表重复；行常显 pin（删除左侧），hover 只变色，点击替换
+              hero。
             </p>
           </div>
         </div>
@@ -2710,7 +2711,8 @@
             </div>
             <figcaption>
               世界时钟页。hero 固定显示 pin 的城市；列表只列 hero 之外的城市；
-              hover 行出现 pin（删除左侧），点击替换 hero；底部搜索 + 候选弹层。
+              行常显 pin（删除左侧），hover 只变色，点击替换 hero；底部搜索 +
+              候选弹层。
             </figcaption>
           </figure>
           <aside class="legend-panel">
@@ -2734,7 +2736,7 @@
               <tr>
                 <td class="id">F4</td>
                 <td class="nm">Pin 固定</td>
-                <td class="ds">hover 出现，删除左侧；点击替换 hero</td>
+                <td class="ds">常显，删除左侧；hover 只变色，点击替换 hero</td>
               </tr>
               <tr>
                 <td class="id">F5</td>
@@ -2743,8 +2745,8 @@
               </tr>
               <tr>
                 <td class="id">F7</td>
-                <td class="nm">昼夜图标</td>
-                <td class="ds">Sun / Moon，14px；行宽 ≤280 跳过</td>
+                <td class="nm">昼夜图标（已退役）</td>
+                <td class="ds">`is_day` 未接 UI，城市行不绘制</td>
               </tr>
               <tr>
                 <td class="id">F8</td>
@@ -2775,7 +2777,8 @@
             <ul class="checklist">
               <li>Hero 两行：城市名 + 大号 24h；日期周几 + `+8 时区` 偏移。</li>
               <li>
-                Hero 城市不出现在列表；hover 行 pin 在删除左侧，点击替换 hero。
+                Hero 城市不出现在列表；行常显 pin 在删除左侧，hover
+                只变色，点击替换 hero。
               </li>
               <li>Hero 不能直接删；先 pin 新城市，旧 hero 回列表后删除。</li>
               <li>底部搜索支持中文/英文/拼音；多结果先选后加。</li>
@@ -3534,7 +3537,7 @@
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I8</span
                         ><span class="slabel">版本</span
-                        ><span class="svalue">0.6.7.7</span>
+                        ><span class="svalue">0.6.7.8</span>
                       </div>
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I9</span
@@ -3634,7 +3637,7 @@
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.7.7</td>
+                <td class="ds">只读；当前 0.6.7.8</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
@@ -4163,7 +4166,7 @@
               <tr>
                 <td>世界城市行 / 闹钟行</td>
                 <td>
-                  城市行 59.5（2×10 + 15.5 + 5 + max(19.5, 11.5)）/ 闹钟行
+                  城市行 60.0（2×10 + 15.5 + 5 + max(19.5, 11.5)）/ 闹钟行
                   64.5（2×10 + 19.5 + 5 + 20）
                 </td>
                 <td><code>world.rs</code> / <code>alarm.rs</code></td>
@@ -4235,11 +4238,10 @@
             <tbody>
               <tr>
                 <td>hero</td>
-                <td>72</td>
+                <td>—（无独立 token）</td>
                 <td>
                   读数大数按窗口高取
-                  56/48/44/40/36，再按可用宽从表内档位跌落取最大可装档；token
-                  为上限锚点
+                  56/48/44/40/36，再按可用宽从表内档位跌落取最大可装档
                 </td>
               </tr>
               <tr>
@@ -4535,7 +4537,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.7</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.7.8</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span

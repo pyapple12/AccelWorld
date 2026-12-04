@@ -1,6 +1,7 @@
 //! 世界时钟城市搜索（PL028）：291 城 SQLite 主表（预置 db）+ Open-Meteo geocoding 缓存。
 //! SQLite 落盘（exe 同目录 world_cache.sqlite）；中文/英文/拼音/首字母匹配。
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -113,7 +114,8 @@ pub fn name_of_tz(tz: &str) -> Option<&'static str> {
         .map(|c| c.name.as_str())
 }
 
-/// 全部城市名（默认 pins 校验/测试用）
+/// 全部城市名（仅 core 测试锚定；生产无消费）
+#[cfg(test)]
 pub fn all_names() -> Vec<&'static str> {
     global_cities().iter().map(|c| c.name.as_str()).collect()
 }
@@ -123,7 +125,7 @@ pub fn by_name(name: &str) -> Option<&'static WorldCityEntry> {
     global_cities().iter().find(|c| c.name == name)
 }
 
-/// 名称 → IANA 时区
+/// 名称 → IANA 时区（跨 crate 测试锚定，app pages/world 测试使用；生产走 SQLite 快照）
 pub fn tz_of(name: &str) -> Option<&'static str> {
     by_name(name).map(|c| c.tz.as_str())
 }
@@ -284,8 +286,9 @@ impl WorldSearch {
     /// 旧自定义城市补全：本地表同名覆盖；国内城市补国家代码与拼音英文名
     pub fn migrate_custom_cities(&self) {
         for mut e in self.custom_cities().unwrap_or_default() {
-            if let Some(b) = builtin_entry(&e.name) {
-                let _ = self.add_custom(&b);
+            if builtin_entry(&e.name).is_some() {
+                // FIX015.11：内置优先——删除同名 custom，避免内置 + custom 双份
+                self.remove_custom(&e.name);
                 continue;
             }
             let mut changed = false;
@@ -325,7 +328,9 @@ impl WorldSearch {
                 .filter(|e| matches_entry(e, &q)),
         );
         out.sort_by_key(|a| search_rank(a, &q));
-        out.dedup_by(|a, b| a.name == b.name);
+        // FIX015.11：同名不同 rank 可能不相邻，按 name 全局去重保序
+        let mut seen = HashSet::new();
+        out.retain(|e| seen.insert(e.name.clone()));
         out
     }
 
@@ -337,42 +342,82 @@ impl WorldSearch {
         self.custom_by_name(name)
     }
 
-    /// 缓存命中：返回该 query 的 geocoding 结果
+    /// 缓存命中（TTL 内）：返回该 query 的 geocoding 结果
     pub fn cached(&self, query: &str) -> Option<Vec<WorldCityEntry>> {
+        self.cached_rows(query, false)
+    }
+
+    /// 缓存命中（忽略 TTL）：供网络失败时离线回退旧候选（FIX015.09）
+    pub fn cached_any_age(&self, query: &str) -> Option<Vec<WorldCityEntry>> {
+        self.cached_rows(query, true)
+    }
+
+    /// 缓存读取单源：ignore_ttl=false 时按 FIX014.20 TTL 过期即未命中；
+    /// 读取失败逐级日志（FIX015.02：不再 `.ok()?` 静默）
+    fn cached_rows(&self, query: &str, ignore_ttl: bool) -> Option<Vec<WorldCityEntry>> {
         let q = normalize_query(query);
         if q.is_empty() {
             return None;
         }
-        let conn = self.open().ok()?;
-        let fetched: i64 = conn
-            .query_row(
-                "SELECT fetched_at FROM geo_cache WHERE query = ?1 LIMIT 1",
-                params![q],
-                |row| row.get(0),
-            )
-            .ok()?;
+        let conn = match self.open() {
+            Ok(conn) => conn,
+            Err(e) => {
+                tracing::warn!("世界城市缓存读取失败（打开）: {e}");
+                return None;
+            }
+        };
+        let fetched: i64 = match conn.query_row(
+            "SELECT fetched_at FROM geo_cache WHERE query = ?1 LIMIT 1",
+            params![q],
+            |row| row.get(0),
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("世界城市缓存读取失败（TTL 查询）: {e}");
+                return None;
+            }
+        };
         // FIX014.20：geocode 缓存 TTL，过期按未命中重新拉取
         let age = epoch_secs().saturating_sub(fetched).max(0) as u64;
-        if age > geocode_ttl_secs() {
+        if !ignore_ttl && age > geocode_ttl_secs() {
             return None;
         }
-        let mut stmt = conn
-            .prepare(
-                "SELECT name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population \
-                 FROM geo_result WHERE query=?1 ORDER BY rank",
-            )
-            .ok()?;
-        let rows = stmt
-            .query_map(params![q], row_to_entry)
-            .ok()?
-            .filter_map(Result::ok)
-            .collect::<Vec<_>>();
+        let mut stmt = match conn.prepare(
+            "SELECT name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population \
+             FROM geo_result WHERE query=?1 ORDER BY rank",
+        ) {
+            Ok(stmt) => stmt,
+            Err(e) => {
+                tracing::warn!("世界城市缓存读取失败（prepare）: {e}");
+                return None;
+            }
+        };
+        let rows = match stmt.query_map(params![q], row_to_entry) {
+            Ok(rows) => rows,
+            Err(e) => {
+                tracing::warn!("世界城市缓存读取失败（查询）: {e}");
+                return None;
+            }
+        };
+        let rows = match rows.collect::<Result<Vec<_>, _>>() {
+            Ok(rows) => rows,
+            Err(e) => {
+                tracing::warn!("世界城市缓存读取失败（行解码）: {e}");
+                return None;
+            }
+        };
         if rows.is_empty() { None } else { Some(rows) }
     }
 
     /// 写入 geocoding 结果（事务；失败仅日志）
     pub fn store_candidates(&self, query: &str, results: &[WorldCityEntry]) {
         let q = normalize_query(query);
+        // FIX015.12：落库前复用同一合法性过滤，防测试/未来调用方绕过解析层
+        let results: Vec<WorldCityEntry> = results
+            .iter()
+            .filter(|e| valid_geocode_entry(e))
+            .cloned()
+            .collect();
         if q.is_empty() || results.is_empty() {
             return;
         }
@@ -384,7 +429,7 @@ impl WorldSearch {
             return;
         };
         let now = epoch_secs();
-        // FIX014.20：顺手清理过期 query，避免 geo_result 无界增长
+        // FIX014.20：顺手清理过期 query，避免 geo_result 无界增长（清理失败不阻断主写）
         let cutoff = now.saturating_sub(geocode_ttl_secs() as i64);
         let _ = tx.execute(
             "DELETE FROM geo_result WHERE query IN (SELECT query FROM geo_cache WHERE fetched_at < ?1)",
@@ -394,33 +439,50 @@ impl WorldSearch {
             "DELETE FROM geo_cache WHERE fetched_at < ?1",
             params![cutoff],
         );
-        let _ = tx.execute("DELETE FROM geo_result WHERE query=?1", params![q]);
-        let _ = tx.execute(
-            "INSERT OR REPLACE INTO geo_cache(query,fetched_at) VALUES(?1,?2)",
-            params![q, now],
-        );
-        for (rank, e) in results.iter().enumerate() {
-            let _ = tx.execute(
-                "INSERT OR REPLACE INTO geo_result(
-                    query,rank,name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-                params![
-                    q,
-                    rank as i64,
-                    e.name,
-                    e.name_en,
-                    e.pinyin,
-                    e.initials,
-                    e.country,
-                    e.country_code,
-                    e.admin1,
-                    e.tz,
-                    e.lat,
-                    e.lon,
-                    e.feature_code,
-                    e.population
-                ],
-            );
+        // FIX015.02：主写路径逐条收集首错，不再 `let _ =` 全吞
+        let mut write_err = None;
+        if let Err(e) = tx.execute("DELETE FROM geo_result WHERE query=?1", params![q]) {
+            write_err = Some(e);
+        }
+        if write_err.is_none()
+            && let Err(e) = tx.execute(
+                "INSERT OR REPLACE INTO geo_cache(query,fetched_at) VALUES(?1,?2)",
+                params![q, now],
+            )
+        {
+            write_err = Some(e);
+        }
+        if write_err.is_none() {
+            for (rank, e) in results.iter().enumerate() {
+                if let Err(err) = tx.execute(
+                    "INSERT OR REPLACE INTO geo_result(
+                        query,rank,name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population
+                     ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                    params![
+                        q,
+                        rank as i64,
+                        e.name,
+                        e.name_en,
+                        e.pinyin,
+                        e.initials,
+                        e.country,
+                        e.country_code,
+                        e.admin1,
+                        e.tz,
+                        e.lat,
+                        e.lon,
+                        e.feature_code,
+                        e.population
+                    ],
+                ) {
+                    write_err = Some(err);
+                    break;
+                }
+            }
+        }
+        if let Some(e) = write_err {
+            tracing::warn!("世界城市缓存写入失败: {e}");
+            return;
         }
         if let Err(e) = tx.commit() {
             tracing::warn!("世界城市缓存写入失败: {e}");
@@ -448,7 +510,14 @@ impl WorldSearch {
             }
         };
         match stmt.query_map([], row_to_entry) {
-            Ok(rows) => Some(rows.filter_map(Result::ok).collect()),
+            // FIX015.02：行级解码失败不得静默丢行后返回 Some(空)——bus 会用空集合覆盖旧快照
+            Ok(rows) => match rows.collect::<Result<Vec<_>, _>>() {
+                Ok(rows) => Some(rows),
+                Err(e) => {
+                    tracing::warn!("自定义城市读取失败（行解码）: {e}");
+                    None
+                }
+            },
             Err(e) => {
                 tracing::warn!("自定义城市读取失败（query）: {e}");
                 None
@@ -456,24 +525,40 @@ impl WorldSearch {
         }
     }
 
-    /// 自定义城市按名查
+    /// 自定义城市按名查（失败日志；无此城市返回 None）
     pub fn custom_by_name(&self, name: &str) -> Option<WorldCityEntry> {
-        let conn = self.open().ok()?;
-        conn.query_row(
+        let conn = match self.open() {
+            Ok(conn) => conn,
+            Err(e) => {
+                tracing::warn!("自定义城市查询失败（打开）: {e}");
+                return None;
+            }
+        };
+        match conn.query_row(
             "SELECT name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population \
              FROM custom_city WHERE name=?1",
             params![name],
             row_to_entry,
-        )
-        .ok()
+        ) {
+            Ok(entry) => Some(entry),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => {
+                tracing::warn!("自定义城市查询失败: {e}");
+                None
+            }
+        }
     }
 
-    /// 新增/覆盖自定义城市
+    /// 新增/覆盖自定义城市（打开/写入失败日志）
     pub fn add_custom(&self, entry: &WorldCityEntry) -> bool {
-        let Ok(conn) = self.open() else {
-            return false;
+        let conn = match self.open() {
+            Ok(conn) => conn,
+            Err(e) => {
+                tracing::warn!("自定义城市写入失败（打开）: {e}");
+                return false;
+            }
         };
-        conn.execute(
+        match conn.execute(
             "INSERT OR REPLACE INTO custom_city(
                 name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population,created_at
              ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
@@ -492,14 +577,26 @@ impl WorldSearch {
                 entry.population,
                 epoch_secs()
             ],
-        )
-        .is_ok()
+        ) {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::warn!("自定义城市写入失败: {e}");
+                false
+            }
+        }
     }
 
-    /// 删除自定义城市
+    /// 删除自定义城市（打开/删除失败日志）
     pub fn remove_custom(&self, name: &str) {
-        if let Ok(conn) = self.open() {
-            let _ = conn.execute("DELETE FROM custom_city WHERE name=?1", params![name]);
+        let conn = match self.open() {
+            Ok(conn) => conn,
+            Err(e) => {
+                tracing::warn!("自定义城市删除失败（打开）: {e}");
+                return;
+            }
+        };
+        if let Err(e) = conn.execute("DELETE FROM custom_city WHERE name=?1", params![name]) {
+            tracing::warn!("自定义城市删除失败: {e}");
         }
     }
 
@@ -677,7 +774,17 @@ pub fn geocode_url(query: &str, language: &str) -> String {
     url.to_string()
 }
 
-/// 解析 geocoding 响应；缺失 name/tz/lat/lon 的条目跳过
+/// geocode 条目合法性：名称非空、IANA 可解析、经纬度有限且在定义域
+fn valid_geocode_entry(e: &WorldCityEntry) -> bool {
+    !e.name.trim().is_empty()
+        && valid_timezone(&e.tz)
+        && e.lat.is_finite()
+        && e.lon.is_finite()
+        && (-90.0..=90.0).contains(&e.lat)
+        && (-180.0..=180.0).contains(&e.lon)
+}
+
+/// 解析 geocoding 响应；名称/时区/经纬度非法条目跳过
 pub fn parse_geocode(value: &Value) -> Vec<WorldCityEntry> {
     let mut out = Vec::new();
     let Some(results) = value.get("results").and_then(Value::as_array) else {
@@ -687,6 +794,10 @@ pub fn parse_geocode(value: &Value) -> Vec<WorldCityEntry> {
         let Some(name) = item.get("name").and_then(Value::as_str) else {
             continue;
         };
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
         let Some(tz) = item.get("timezone").and_then(Value::as_str) else {
             continue;
         };
@@ -696,6 +807,15 @@ pub fn parse_geocode(value: &Value) -> Vec<WorldCityEntry> {
         let Some(lon) = item.get("longitude").and_then(Value::as_f64) else {
             continue;
         };
+        // FIX015.12：非法 tz / 非有限或越界坐标不得进入候选与缓存
+        if !valid_timezone(tz)
+            || !lat.is_finite()
+            || !lon.is_finite()
+            || !(-90.0..=90.0).contains(&lat)
+            || !(-180.0..=180.0).contains(&lon)
+        {
+            continue;
+        }
         let (pinyin, initials) = world_cities::pinyin_of(name);
         let country_code = item
             .get("country_code")
@@ -766,10 +886,16 @@ pub fn passes_city_filter(e: &WorldCityEntry, min_population: i64) -> bool {
     e.population >= min_population
 }
 
-/// 搜索串归一：小写、去空白/撇号/连字符/点（拼音/英文/中文共用）
+/// 搜索词最大字符数（core/UI 双层上限，FIX015.13）
+pub const MAX_SEARCH_CHARS: usize = 64;
+
+/// 搜索串归一：截断、小写、去空白/撇号/连字符/点（拼音/英文/中文共用）
 pub fn normalize_query(query: &str) -> String {
     query
         .trim()
+        .chars()
+        .take(MAX_SEARCH_CHARS)
+        .collect::<String>()
         .to_lowercase()
         .chars()
         .filter(|c| !c.is_whitespace() && !matches!(c, '\'' | '-' | '.' | '’'))
@@ -999,6 +1125,95 @@ mod tests {
     }
 
     #[test]
+    fn cached_any_age_survives_ttl_expiry() {
+        // FIX015.09：TTL 过期后 cached 不命中，cached_any_age 仍可取旧候选
+        let (search, _dir) = temp_search("cachettl");
+        let body = serde_json::json!({"results": [{
+            "name": "苏州", "latitude": 31.3, "longitude": 120.6,
+            "timezone": "Asia/Shanghai", "country": "中国", "admin1": "江苏"
+        }]});
+        search.store_candidates("suzhou", &parse_geocode(&body));
+        search
+            .open()
+            .expect("打开城市库")
+            .execute("UPDATE geo_cache SET fetched_at=1 WHERE query='suzhou'", [])
+            .expect("旧化缓存");
+        assert!(search.cached("suzhou").is_none(), "TTL 过期应 miss");
+        let stale = search.cached_any_age("suzhou").expect("忽略 TTL 应命中");
+        assert_eq!(stale[0].name, "苏州");
+    }
+
+    #[test]
+    fn custom_city_bad_row_returns_none_not_empty() {
+        // FIX015.02：行级解码失败必须 None（bus 保留旧快照），不得 filter_map 成 Some(空)
+        let (search, _dir) = temp_search("badcustom");
+        search
+            .open()
+            .expect("打开城市库")
+            .execute(
+                "INSERT INTO custom_city(
+                    name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population,created_at
+                 ) VALUES('坏行','','','','','','','', 'bad',0,'',0,0)",
+                [],
+            )
+            .expect("写入坏行");
+        assert!(search.custom_cities().is_none(), "行级解码失败应返回 None");
+    }
+
+    #[test]
+    fn same_name_dedup_and_builtin_migration_removes_custom() {
+        // FIX015.11：同名内置 + custom 只留一条；迁移删除内置同名 custom
+        let (search, _dir) = temp_search("dedupname");
+        let beijing_custom = WorldCityEntry {
+            name: "北京".to_string(),
+            name_en: "Beijing".to_string(),
+            pinyin: "beijing".to_string(),
+            initials: "bj".to_string(),
+            country: "中国".to_string(),
+            country_code: "CN".to_string(),
+            admin1: String::new(),
+            feature_code: "PPLC".to_string(),
+            population: 1,
+            tz: "Asia/Shanghai".to_string(),
+            lat: 39.9,
+            lon: 116.4,
+        };
+        assert!(search.add_custom(&beijing_custom));
+        assert_eq!(search.local_matches("北京").len(), 1, "同名只留一条");
+        search.migrate_custom_cities();
+        assert_eq!(search.local_matches("北京").len(), 1);
+        assert!(
+            search
+                .custom_cities()
+                .unwrap_or_default()
+                .iter()
+                .all(|e| e.name != "北京"),
+            "内置同名 custom 应删除"
+        );
+    }
+
+    #[test]
+    fn parse_geocode_rejects_invalid_entries() {
+        // FIX015.12：空名/非法 tz/越界坐标不得进入候选
+        let body = serde_json::json!({"results": [
+            {"name": "  ", "latitude": 1.0, "longitude": 2.0, "timezone": "Asia/Shanghai"},
+            {"name": "坏tz", "latitude": 1.0, "longitude": 2.0, "timezone": "Mars/Olympus"},
+            {"name": "坏纬", "latitude": 100.0, "longitude": 2.0, "timezone": "Asia/Shanghai"},
+            {"name": "好城", "latitude": 1.0, "longitude": 2.0, "timezone": "Asia/Shanghai"}
+        ]});
+        let results = parse_geocode(&body);
+        assert_eq!(results.len(), 1, "只保留合法条目");
+        assert_eq!(results[0].name, "好城");
+    }
+
+    #[test]
+    fn normalize_query_caps_length() {
+        // FIX015.13：core 归一化先截断到 64 字符
+        let long = "a".repeat(MAX_SEARCH_CHARS + 10);
+        assert_eq!(normalize_query(&long).chars().count(), MAX_SEARCH_CHARS);
+    }
+
+    #[test]
     fn custom_city_add_and_remove() {
         let (search, _dir) = temp_search("custom");
         let entry = WorldCityEntry {
@@ -1030,4 +1245,4 @@ mod tests {
 //   才请求 geocoding，结果落 exe 同目录 SQLite；拼音由 pinyin crate 本地生成。
 // 异常处理：SQLite 打开/写入失败仅日志并降级空；geocoding 缺字段条目跳过；
 //   无结果返回空列表，不 panic。
-// 关联配置：world_cache.sqlite（exe 同目录）；消费方：interface/world page
+// 关联配置：world_cache.sqlite（exe 同目录）；消费方：interface/world page/settings（pin 迁移）

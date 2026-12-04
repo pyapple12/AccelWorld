@@ -1057,6 +1057,14 @@ fn draw_footer(
     time_error: &mut bool,
 ) {
     let ink = crate::theme::ink();
+    // FIX015.23：后端回推列表出现待确认目标后才清草稿；失败/拒绝保留输入
+    if let Some(pending) = state.countdown_pending_add.clone()
+        && targets.iter().any(|(name, _)| name == &pending)
+    {
+        state.countdown_draft_name.clear();
+        state.countdown_draft_at.clear();
+        state.countdown_pending_add = None;
+    }
     let avail = ui.available_width();
     let gap = crate::theme::layout_f32("footer_gap");
     let button_w = crate::theme::layout_f32("button_width");
@@ -1079,11 +1087,17 @@ fn draw_footer(
                         Some(local) => (String::new(), Some(local)),
                         None => ("该时刻在本地时区不存在（夏令时切换跳过）".to_string(), None),
                     },
-                    Err(_) if draft_name_empty => (String::new(), None),
                     Err(e) => (e.to_string(), None),
                 }
             }
-            None if draft_at_empty => (String::new(), None),
+            None if draft_at_empty => (
+                if draft_name_empty {
+                    "名称不能为空".to_string()
+                } else {
+                    "请填写目标时刻".to_string()
+                },
+                None,
+            ),
             None => (
                 "时刻无法解析——格式应为 YYYY / YYYY-M / YYYY-M-D / M-D / YYYY-M-D HH:MM[:SS]"
                     .to_string(),
@@ -1116,6 +1130,7 @@ fn draw_footer(
         || at_resp.as_ref().is_some_and(|r| r.changed())
     {
         *time_error = false;
+        state.countdown_pending_add = None;
     }
     ui.add_space(gap);
     ui.horizontal(|ui| {
@@ -1144,29 +1159,39 @@ fn draw_footer(
         state.focus_countdown_name = false;
     }
     if do_add {
-        *time_error = local_at.is_none();
+        *time_error = !err_msg.is_empty();
     }
-    if do_add && local_at.is_none() && !err_msg.is_empty() {
-        tracing::warn!("倒计时添加失败（静默）: {err_msg}");
+    if do_add && !err_msg.is_empty() {
+        tracing::warn!("倒计时添加失败: {err_msg}");
     }
-    if do_add && let Some(local) = local_at {
+    if do_add
+        && err_msg.is_empty()
+        && state.countdown_pending_add.is_none()
+        && let Some(local) = local_at
+    {
+        // FIX015.23：只发合法草稿；草稿等列表回推同名目标后再清
+        let name = state.countdown_draft_name.trim().to_string();
         bus.send(FrontendCommand::AddCountdownTarget {
-            name: state.countdown_draft_name.trim().to_string(),
+            name: name.clone(),
             at: local,
         });
+        state.countdown_pending_add = Some(name);
         state.list_pulse = Some(("countdown".to_string(), std::time::Instant::now()));
-        state.countdown_draft_name.clear();
-        state.countdown_draft_at.clear();
     }
     if *time_error {
+        let msg = if err_msg.is_empty() {
+            "输入错误！"
+        } else {
+            err_msg.as_str()
+        };
         let font = crate::theme::font_semibold(crate::theme::font_size("meta"));
         let label_h = crate::widgets::text_metrics::height(ui.ctx(), &font, InkKind::Cjk);
         let rect = ui.max_rect();
-        let err_ink = text_ink::measure(ui, "输入错误！", &font, InkKind::Cjk);
+        let err_ink = text_ink::measure(ui, msg, &font, InkKind::Cjk);
         ui.painter().text(
             egui::pos2(rect.right(), err_ink.top_for_bottom(rect.top() + label_h)),
             egui::Align2::RIGHT_TOP,
-            "输入错误！",
+            msg,
             font,
             ink.danger,
         );

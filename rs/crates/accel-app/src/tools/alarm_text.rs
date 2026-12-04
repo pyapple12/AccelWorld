@@ -12,12 +12,11 @@ pub fn format_sound_button_name(path: &str) -> String {
 }
 
 // ===== src/tools/alarm_text.rs 说明区 =====
-// 输入：重复星期数字列表 / 铃声路径；输出：展示文案（纯函数）
-// 逻辑步骤：basename 取尾段字符截 15
-// 设计理由：文案规则单一来源（Python PL001.07 同因）；索引范围由 Alarm 规范化
-//   保证 0-6（越界字符跳过防御，与 Python 索引行为差异登记——Python 会 IndexError）
-// 异常处理：越界索引跳过不 panic（防御路径，正常数据不触发）
-// 关联配置：无（纯函数）；消费方：pages/alarm.rs（PL014.15）
+// 输入：铃声路径；输出：文件名展示文案（纯函数）
+// 逻辑步骤：basename 取尾段 → 截 15 字符 → 📁 前缀
+// 设计理由：文案规则单一来源（Python PL001.07 同因）；FIX006.14 保留待铃声选择器
+// 异常处理：空路径回退原串，无索引/越界路径
+// 关联配置：无（纯函数）；消费方：暂无（选择器落地后 pages/alarm.rs）
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -367,7 +367,7 @@ fn key_commit_due(last_step_s: f64, now_s: f64) -> bool {
 //   → 5 → 端标行 10.0（数字）→ 5 → 量化行 11.5（中文）；合计 73.0（text_metrics 现算）
 //   交互比例→整数档，拖动 on_change/松手 on_commit；键盘方向键按 rate_step 步进，400ms 无新步进后 on_commit
 // 设计理由（PL023）：四个固定盒，不随断点缩放；轨/端标/量化行都是盒子；金只做数据
-// 异常处理：max<=min 时 rate_to_ratio 返回 0；键步长 token 非法时钳 1
+// 异常处理：max<=min 时 rate_to_ratio 返 0、ratio_to_rate 返 min；键步长 token 非法时钳 1
 // 关联依赖：slider(rate_to_ratio/ratio_to_rate)/text_ink/theme；消费方：pages/clock
 
 #[cfg(test)]

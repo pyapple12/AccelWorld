@@ -619,7 +619,7 @@ fn popup_text_row(
     text: &str,
     font: egui::FontId,
     color: egui::Color32,
-) -> egui::Response {
+) -> (egui::Response, bool) {
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::click(),
@@ -630,7 +630,7 @@ fn popup_text_row(
         egui::pos2(rect.left() + pad_x, rect.center().y - text_h / 2.0),
         egui::vec2((rect.width() - 2.0 * pad_x).max(1.0), text_h),
     );
-    let (text, _) = crate::widgets::text_fit::fit(ui, text, &font, text_box.width());
+    let (text, truncated) = crate::widgets::text_fit::fit(ui, text, &font, text_box.width());
     let ink = text_ink::measure(ui, &text, &font, InkKind::Cjk);
     ui.painter().text(
         egui::pos2(text_box.left(), ink.top_for_bottom(text_box.bottom())),
@@ -639,7 +639,7 @@ fn popup_text_row(
         font,
         color,
     );
-    resp
+    (resp, truncated)
 }
 
 /// 页脚高度：搜索字段 + footer_gap + 搜索按钮 + footer_bottom
@@ -780,13 +780,19 @@ fn draw_search_results(
                     ui.spacing_mut().item_spacing.y = 0.0;
                     if state.world_searching {
                         let font = crate::theme::font_regular(crate::theme::font_size("body"));
-                        popup_text_row(ui, status_row_h, "搜索中…", font, ink.muted);
+                        let _ = popup_text_row(ui, status_row_h, "搜索中…", font, ink.muted);
                         return;
                     }
                     if let Some(err) = &state.world_search_error {
                         let font = crate::theme::font_regular(crate::theme::font_size("body"));
-                        let resp = popup_text_row(ui, status_row_h, err, font, ink.danger)
-                            .on_hover_text("点击关闭");
+                        let (resp, truncated) =
+                            popup_text_row(ui, status_row_h, err, font, ink.danger);
+                        // FIX015.14：截断时 hover 完整错误；未截断仍提示点击关闭
+                        let resp = if truncated {
+                            resp.on_hover_text(err)
+                        } else {
+                            resp.on_hover_text("点击关闭")
+                        };
                         if resp.clicked() {
                             close = true;
                         }
@@ -1089,9 +1095,18 @@ mod tests {
     use super::*;
 
     fn init_cities() {
-        let dir = std::env::temp_dir().join(format!("accel_world_page_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = accel_core::world_search::WorldSearch::with_path(dir.join("world_cache.sqlite"));
+        // FIX015.11 连带：多个世界页测试并行初始化同一临时库会互相抢锁，
+        // 首次空快照会让 tz_of 全 miss；Once 串行一次，避免测试非确定性
+        static INIT: std::sync::Once = std::sync::Once::new();
+        INIT.call_once(|| {
+            // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
+            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../.temp/world_page")
+                .join(std::process::id().to_string());
+            let _ = std::fs::create_dir_all(&dir);
+            let _ =
+                accel_core::world_search::WorldSearch::with_path(dir.join("world_cache.sqlite"));
+        });
     }
 
     #[test]

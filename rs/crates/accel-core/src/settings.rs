@@ -14,7 +14,8 @@ use crate::static_config::Static;
 use crate::util::file_io;
 
 /// 倒计时目标（PL014.06 新格式：列表化多目标）
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// FIX015.08：装载走手写 from_json_value，Deserialize derive 无生产消费，删除
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CountdownTarget {
     /// 目标名（去重键）
     pub name: String,
@@ -49,7 +50,8 @@ pub fn format_date_text(dt: NaiveDateTime) -> String {
 
 /// 用户配置聚合（Rust 现役配置；不再保留 Python 旧倒计时字段）
 /// serde 字段名与现役 user_config.json schema 一致（持久化硬约束）
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// FIX015.08：装载走 UserConfigRaw，Deserialize derive 无生产消费，删除
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct UserConfig {
     pub time_dilation_rate: f64,
     pub theme: String,
@@ -324,8 +326,10 @@ mod tests {
     impl SandboxDir {
         fn new(tag: &str) -> Self {
             // 每测试独立目录（并行测试同进程不得共用配置路径）；先清同 pid 上次残留
-            let dir =
-                std::env::temp_dir().join(format!("accel_settings_{tag}_{}", std::process::id()));
+            // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
+            let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../.temp/settings")
+                .join(format!("{tag}_{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("临时目录创建失败");
             Self(dir)
@@ -561,7 +565,9 @@ mod tests {
     #[test]
     fn missing_file_returns_defaults() {
         // 不存在 → 默认值且不转存
-        let dir = std::env::temp_dir().join(format!("accel_settings_ghost_{}", std::process::id()));
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/settings")
+            .join(format!("ghost_{}", std::process::id()));
         let path = dir.join("ghost.json");
         assert_eq!(load(&path), UserConfig::default());
         assert!(!path.with_file_name("ghost.json.bak").exists());

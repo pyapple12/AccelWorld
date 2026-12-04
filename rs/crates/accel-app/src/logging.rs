@@ -227,7 +227,9 @@ mod tests {
     #[test]
     fn local_daily_writer_uses_local_date() {
         // 文件名日期取 chrono::Local（不是 tracing-appender 的 UTC 日期）
-        let dir = std::env::temp_dir().join(format!("accel_local_log_{}", std::process::id()));
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/logging")
+            .join(format!("local_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("临时目录创建失败");
         let mut writer = LocalDailyWriter::new(dir.clone(), "accel-.log");
@@ -243,7 +245,9 @@ mod tests {
     fn crash_log_append_with_location() {
         // panic 写入断言：注入临时路径 → 触发一次真实 panic 捕获 → 文件含
         // "[panic]" 与源码行号；跨日滚动经路径注入覆盖（文件名即日期语义）
-        let dir = std::env::temp_dir().join(format!("accel_crash_{}", std::process::id()));
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/logging")
+            .join(format!("crash_{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("临时目录创建失败");
         let path = dir.join("crash-2027-01-01.log");
         set_crash_log_path_for_test(path.clone());

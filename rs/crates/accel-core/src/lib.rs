@@ -27,12 +27,13 @@ pub mod world_search;
 //   alarm.rs           ← modules/alarm_service.py（PL012 落地）
 //   settings.rs        ← config/settings.py（PL011.09）
 //   static_config.rs   ← config/static/static_config.py（PL011.05）
-//   data/              ← data/ 静态表（timezones/weather_codes/world_cities/continents；
-//                        天气与世界时钟两表职责分离）
+//   data/              ← weather_codes/continents 静态表 + timezones（仅测试）；
+//                        world_cities.rs 仅拼音工具，城市主表在 SQLite
 //   audio.rs           ← 铃声播放（core，平台失败降级）
 //   countdown_input.rs ← 倒计时输入解析
 //   day_cache.rs       ← 农历日缓存（本地日期 + pid tmp）
 //   util/              ← utils/（retry/file_io/paths；logger 由 app 侧 tracing 承接）
 //   world_search.rs    ← 世界城市搜索 + SQLite 城市主表/缓存（PL028；291 城）
-// 依赖方向单向：interface → 业务模块 → data/util；禁止反向与横向 import
+// 依赖方向：interface → 业务模块 → data/util；业务模块间只读依赖
+// （time_dilation→chinese_calendar、settings→world_search）需注释说明，禁止 app 依赖
 // utils/logger 的 Rust 对等物为 tracing（app 侧初始化），core 只发日志不配日志

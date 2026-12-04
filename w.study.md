@@ -120,7 +120,7 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 ```
 
 - PL029：天气页无独立城市下拉/刷新——天气城市 = 世界页 hero；`default_city`（上海）只作无 hero 时兜底，启动读到 hero 后立即替换并强制拉取；hero 变更即切城；程序打开期间每 `weather_auto_refresh_s`（1800s）自动刷新；旧 17 城天气坐标表与 `SetWeatherCity` 退役
-- PL029：daily 新增 `weather_code` 供周块行图标；标题“七日天气预测”，标题下 10px，日期后 10px 接图标盒（边长=行高），剩余宽度按 1:8:1 分给空隙与横线；温度负号槽/十位槽按本周是否出现负数/两位数动态生效；首块/指标三列内容水平居中
+- PL029：daily 新增 `weather_code` 供周块行图标；标题“七日天气预测”，标题下 10px，日期后 10px 接图标盒（边长 token=12，行高 11.5，盒内居中），剩余宽度按 1:8:1 分给空隙与横线；温度负号槽/十位槽按本周是否出现负数/两位数动态生效；首块/指标三列内容水平居中
 - PL031：周块按高度跌落——先 7→6→5→4→3 天，标题/范围跟随；3 日仍不足只压页头→hero、hero→体感、体感→折线三处 gap（`weather_degrade_gap_min`/`weather_degrade_gap_step` 控制，逐像素）；仍不足隐藏三日周块；hero 与体感三项不压缩，折线始终吃剩余高度
 - PL032：天气页删除整页 ScrollArea 与 UI 错误行（失败只写日志、保留旧值；当前城市失败仍弹应用内 toast）；天气/设置等所有抽屉正文由 `Pages` 统一裁到抽屉内容区，超出即消失；Foreground 搜索弹层、背光、tooltip 属独立层，不在正文裁剪内
 - `WeatherClient`：reqwest(rustls，禁重定向) + 按城缓存（仅存成功）+ `force` 清该城键 + 失败不缓存
@@ -163,7 +163,7 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 
 - 布局同倒计时：固定 hero（城市名 + 大号 24h 时间；日期周几 + `+8 时区` 偏移）→ `widgets/list_scroll` 可滚动列表 → 固定底部搜索；`footer_bottom = 20`。
 - 滚动套件与倒计时共用：`ListScrollState` + `show(id_salt, probe_tag, …)`；渐隐/金色三角/4px 浮钮/拖拽统一。
-- hero 城市不进入列表；hover 行出现 pin（删除左侧），点击替换 hero；hero 不能直接删，先 pin 新城市。
+- hero 城市不进入列表；行常显 pin（删除左侧），hover 只变色，点击替换 hero；hero 不能直接删，先 pin 新城市。
 - 291 城 SQLite 主表（预置 db；12 中国 + 279 境外；中文/英文/拼音/首字母，不跑 geocoding）；国内表外城市走 Open-Meteo geocoding（英文名用拼音），境外只用本地表；多结果用户选择；结果/自定义城市落 `world_cache.sqlite`（rusqlite bundled），再次搜索命中缓存；候选第一行 `中文名 + 10px + 英文名 + 右对齐 [昨天/今天/明天 + 5px + 当地时间]`，第一/第二行盒间距 10px；第二行 `大陆 · 国家 · admin1 · 时区 · N 万`，大陆由 `continents.json`（ISO2）映射。搜索仅保留 `PPL*` 居民点且人口 ≥5 万，机场/县级乡级驻地/小地方不出现。
 - `SetBaseTimezone` / `base_timezone` / `last_timezone` / `default_timezone` 已退役； persisted `world_hero_city`（城市名）。
 

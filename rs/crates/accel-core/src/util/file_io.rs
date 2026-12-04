@@ -170,7 +170,10 @@ mod tests {
     use serde_json::json;
 
     fn temp_root() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("accel_fileio_{}", std::process::id()));
+        // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/file_io")
+            .join(std::process::id().to_string());
         fs::create_dir_all(&dir).expect("临时目录创建失败");
         dir
     }

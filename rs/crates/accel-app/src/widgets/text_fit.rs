@@ -20,6 +20,10 @@ pub fn fit(ui: &egui::Ui, text: &str, font: &egui::FontId, max_w: f32) -> (Strin
         return (text.to_owned(), false);
     }
     let ell_w = width("…");
+    // FIX015.19：盒宽连一个省略号都放不下时返回空串，不得输出超宽「…」
+    if ell_w >= max_w {
+        return (String::new(), true);
+    }
     let mut out = String::new();
     for ch in text.chars() {
         let mut probe = out.clone();
@@ -31,6 +35,32 @@ pub fn fit(ui: &egui::Ui, text: &str, font: &egui::FontId, max_w: f32) -> (Strin
     }
     out.push('…');
     (out, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit;
+
+    fn fit_in_ui(text: &str, max_w: f32) -> (String, bool) {
+        let ctx = egui::Context::default();
+        crate::window::install_fonts(&ctx);
+        ctx.begin_pass(egui::RawInput::default());
+        let mut got = None;
+        egui::Area::new(egui::Id::unique("text_fit_test")).show(&ctx, |ui| {
+            got = Some(fit(ui, text, &egui::FontId::proportional(12.0), max_w));
+        });
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
+        got.expect("一帧应执行")
+    }
+
+    #[test]
+    fn narrower_than_ellipsis_returns_empty() {
+        // FIX015.19：盒宽连一个省略号都放不下时返回空串
+        let (text, truncated) = fit_in_ui("abcdef", 1.0);
+        assert!(text.is_empty(), "极窄盒不得输出超宽省略号");
+        assert!(truncated);
+    }
 }
 
 // ===== src/widgets/text_fit.rs 说明区 =====

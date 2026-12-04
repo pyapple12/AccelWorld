@@ -1491,7 +1491,7 @@ fn draw_rate(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bu
 //   盘内 320 母版，scale = dial_d/320，几何/字号/线宽/尾长/光晕全乘 scale；
 //   四针固定 60/90/110/100，胶囊固定；读数三盒盒底对齐；倍率四固定盒
 // 异常处理：time 为 None 显示读取中；各 hand/parse 异常回 0；读数横向按表跌落
-// 关联依赖：widgets(digits/motion/rate_strip)/tools::clock/theme 针色与半日色；消费方：pages::Pages
+// 关联依赖：widgets(digits/motion/rate_strip)/theme 针色与半日色；消费方：pages::Pages
 #[cfg(test)]
 mod tests {
     use super::*;

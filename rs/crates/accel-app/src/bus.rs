@@ -81,13 +81,14 @@ pub struct UiState {
     pub quick_alarm_target: Option<chrono::DateTime<chrono::Local>>,
     /// 会话偏好（启动时拉取；ThemePref 仅存档——A008 #2 定案仅深色，app 侧零消费）
     pub prefs: UiPreferences,
-    /// 设置页代理草稿（PATCH001：与后端事实 prefs 分离；保存回执后同步/回滚）
+    /// 设置页代理草稿（PATCH001：与后端事实 prefs 分离；FIX014.14：保存回执不再覆盖开着的草稿）
     pub proxy_draft: ProxyDraft,
-    /// 代理草稿仅在打开设置时从 prefs 初始化（FIX014.14：保存回执不再覆盖开着的草稿）
     /// 设置抽屉开合（.10）
     pub settings_open: bool,
     /// 倒计时目标列表（ConfigSaved 后由 drain 重拉 iface 同步快照）
     pub countdown_targets: Vec<accel_core::settings::CountdownTarget>,
+    /// 待确认的倒计时目标名（FIX015.23：列表出现同名后再清草稿）
+    pub countdown_pending_add: Option<String>,
     /// 近期节日快照（后端 get_upcoming_festivals，启动/跨日刷新；前端只消费）
     pub festivals: Vec<(chrono::NaiveDate, String)>,
     /// 节日快照对应日期（跨日刷新门）
@@ -193,6 +194,7 @@ impl Default for UiState {
             },
             settings_open: false,
             countdown_targets: Vec::new(),
+            countdown_pending_add: None,
             festivals: Vec::new(),
             festivals_date: None,
             spring_festival: None,
@@ -268,12 +270,13 @@ impl UiState {
             BackendEvent::AlarmsChanged(list) => self.alarms = list,
             BackendEvent::ConfigSaved(_) => {}
             BackendEvent::SaveNowDone { request_id, ok } => {
+                // FIX015.16：只有成功回执才放行退出；失败走超时兜底并留 error
                 // 0 = 热键/调度保存，不参与退出等待；不能覆盖已到账的退出 ID
-                if request_id != 0 {
+                if request_id != 0 && ok {
                     self.save_now_done = Some(request_id);
                 }
                 if !ok {
-                    tracing::warn!("SaveNow 落盘失败: request_id={request_id}");
+                    tracing::error!("SaveNow 落盘失败: request_id={request_id}");
                 }
             }
             BackendEvent::RateChanged(rate) => self.rate = rate,
@@ -628,8 +631,8 @@ fn is_allowed_audio_path(value: &str) -> bool {
 }
 
 // ===== src/bus.rs 说明区 =====
-// 输入：FrontendCommand/BackendEvent + AppInterface；输出：UiState 应用 + 副作用队列
-// 输入：BackendEvent 流（后端事实）+ 页/控件命令意图；输出：UiState 快照 + 命令出口 + 副作用线程
+// 输入：BackendEvent 流（后端事实）+ 页/控件命令意图 + AppInterface；
+//   输出：UiState 快照 + 命令出口 + 副作用线程
 // 逻辑步骤：drain 每帧「先 flush 待发命令 → while try_recv 消费事件 → apply 逐变体更新」
 //   → 渲染层只读 state
 // 设计理由：z.plan 修订一信号接口的 app 半边——UI 不直碰业务状态（页/控件只拿
@@ -881,5 +884,16 @@ mod tests {
             ok: true,
         });
         assert_eq!(state.save_now_done, Some(7), "热键/调度回执不得覆盖退出 ID");
+    }
+
+    #[test]
+    fn save_now_failure_does_not_ack_exit() {
+        // FIX015.16：ok=false 不得写入退出回执，退出走 300ms 超时兜底
+        let mut state = UiState::default();
+        state.apply(BackendEvent::SaveNowDone {
+            request_id: 9,
+            ok: false,
+        });
+        assert_eq!(state.save_now_done, None);
     }
 }

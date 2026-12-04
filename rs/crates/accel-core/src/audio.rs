@@ -70,15 +70,16 @@ pub fn play_preset(preset: PresetSound) -> bool {
 /// 播放音频文件（Python play_custom_sound 对等：rodio Decoder，mp3/wav 等）
 /// 失败记日志返 false 不 panic
 pub fn play_file(path: &std::path::Path) -> bool {
-    let Some(mixer) = mixer_handle() else {
-        return false;
-    };
+    // FIX015.26：先验证文件再开音频设备——缺文件测试不触发设备初始化
     let file = match File::open(path) {
         Ok(f) => f,
         Err(e) => {
             tracing::error!("播放自定义音频失败（打开文件）: {path:?} {e}");
             return false;
         }
+    };
+    let Some(mixer) = mixer_handle() else {
+        return false;
     };
     match rodio::Decoder::new(BufReader::new(file)) {
         Ok(decoder) => {
@@ -105,7 +106,7 @@ pub fn play_file(path: &std::path::Path) -> bool {
 //   Player.append 顺序语义对齐 winsound.Beep+sleep 串行听觉形态；正弦 0.2 增益
 //   对齐 basic 示例安全音量（满幅正弦爆音）
 // 异常处理：无音频设备/文件缺失/解码失败全路径记日志返 false（Python
-//   logger.exception 对等），绝不 panic（调度任务内调用）
+//   logger.exception 对等）；正常路径不 panic，锁中毒为不变量 expect
 // 已知偏移：①蜂鸣静默段用 44.1kHz Zero 源填充（winsound 为硬静默）——听觉等价；
 //   ②rodio 0.23 API（Player/Mixer）与 plan 预想 OutputStream/Sink 已变——按实测
 //   版本适配，登记 z.plan

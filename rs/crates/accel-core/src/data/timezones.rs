@@ -1,4 +1,4 @@
-//! 时区表（data/timezones.py 的 Rust 对等物）
+//! 时区表（data/timezones.py 的 Rust 对等物；仅测试/数据表校验）
 //! include_str 嵌入 rs/data/timezones.json（显示序一致），强类型检索
 
 use std::sync::OnceLock;
@@ -48,7 +48,7 @@ mod tests {
 
 // ===== src/data/timezones.rs 说明区 =====
 // 输入：rs/data/timezones.json（编译期嵌入，8 时区与 Python TIMEZONES 展示序一致）
-// 输出：all() 检索（数据表校验/测试用；世界页下拉已退役，FIX006.13 同步）
+// 输出：all() 检索（仅测试/数据表校验；世界页下拉已退役，FIX006.13 同步）
 // 逻辑步骤：OnceLock 惰性解析 → 线性查找（显示名含 DST 双档标注，E12 修正延续）
 // 设计理由：时区表外置复用（Python FIX002.15 同因）；巴黎双档显示名测试锚定
 // 异常处理：JSON 解析失败 expect 快速失败（嵌入产物损坏级）

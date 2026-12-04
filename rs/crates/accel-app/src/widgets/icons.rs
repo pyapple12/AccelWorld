@@ -7,7 +7,7 @@ use egui::{Color32, FontFamily, FontId, Painter, Pos2};
 /// 子集字体（29 个字形，约 9KB；fonttools 子集，见 `rs/assets/fonts/README.md`）
 pub const ICON_FONT: &[u8] = include_bytes!("../../../../assets/fonts/TablerIcons-sub.ttf");
 
-/// 图标集（导航五页 + 通用操作 + 天气/昼夜 + 表单；29 字体字形 + 1 自绘中国结）
+/// 图标集（导航五页 + 通用操作 + 天气；字体子集 29 字形，UI 消费 17 个）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     /// 时钟（时钟页）
@@ -30,16 +30,10 @@ pub enum Icon {
     Bell,
     /// 齿轮（设置）
     Gear,
-    /// 加号
-    Plus,
-    /// 减号
-    Minus,
     /// 垃圾桶（删除）
     Trash,
     /// 太阳（昼）
     Sun,
-    /// 月牙（夜）
-    Moon,
     /// 刷新
     Refresh,
     /// 对勾（确认）
@@ -48,31 +42,13 @@ pub enum Icon {
     Close,
     /// 定位/基准
     Pin,
-    /// 风
-    Wind,
-    /// 下拉箭头（Select）
-    ChevronDown,
-    /// 左箭头
-    ChevronLeft,
-    /// 右箭头
-    ChevronRight,
     /// 日历
     Calendar,
-    /// 搜索
-    Search,
-    /// 水滴（湿度）
-    Droplet,
-    /// 温度计（体感）
-    Thermometer,
-    /// 音量
-    Volume,
-    /// 静音
-    VolumeOff,
 }
 
 impl Icon {
-    /// 全部变体（冒烟/覆盖率测试；新增变体必须同步本数组）
-    pub const ALL: [Icon; 29] = [
+    /// 全部 UI 变体（冒烟/覆盖率测试；新增变体必须同步本数组）
+    pub const ALL: [Icon; 17] = [
         Icon::Clock,
         Icon::Hourglass,
         Icon::Globe,
@@ -83,25 +59,13 @@ impl Icon {
         Icon::Storm,
         Icon::Bell,
         Icon::Gear,
-        Icon::Plus,
-        Icon::Minus,
         Icon::Trash,
         Icon::Sun,
-        Icon::Moon,
         Icon::Refresh,
         Icon::Check,
         Icon::Close,
         Icon::Pin,
-        Icon::Wind,
-        Icon::ChevronDown,
-        Icon::ChevronLeft,
-        Icon::ChevronRight,
         Icon::Calendar,
-        Icon::Search,
-        Icon::Droplet,
-        Icon::Thermometer,
-        Icon::Volume,
-        Icon::VolumeOff,
     ];
 }
 
@@ -118,25 +82,13 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Storm => '\u{ea74}',
         Icon::Bell => '\u{ea35}',
         Icon::Gear => '\u{eb20}',
-        Icon::Plus => '\u{eb0b}',
-        Icon::Minus => '\u{eaf2}',
         Icon::Trash => '\u{eb41}',
         Icon::Sun => '\u{eb30}',
-        Icon::Moon => '\u{eaf8}',
         Icon::Refresh => '\u{eb13}',
         Icon::Check => '\u{ea5e}',
         Icon::Close => '\u{eb55}',
         Icon::Pin => '\u{ec9c}',
-        Icon::Wind => '\u{ec34}',
-        Icon::ChevronDown => '\u{ea5f}',
-        Icon::ChevronLeft => '\u{ea60}',
-        Icon::ChevronRight => '\u{ea61}',
         Icon::Calendar => '\u{ea53}',
-        Icon::Search => '\u{eb1c}',
-        Icon::Droplet => '\u{ea97}',
-        Icon::Thermometer => '\u{ef67}',
-        Icon::Volume => '\u{eb51}',
-        Icon::VolumeOff => '\u{f1c3}',
     }
 }
 
