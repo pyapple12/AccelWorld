@@ -51,12 +51,6 @@ pub fn load(path: &Path, year: i32, month: u32, day: u32) -> Option<DayCache> {
 
 /// 原子写指定路径的当日缓存；失败只记警告（缓存不是正确性依赖）
 pub fn save(path: &Path, cache: &DayCache) {
-    if let Some(dir) = path.parent()
-        && let Err(e) = std::fs::create_dir_all(dir)
-    {
-        tracing::warn!("农历日缓存目录创建失败: {e}");
-        return;
-    }
     let text = match serde_json::to_string_pretty(cache) {
         Ok(text) => text,
         Err(e) => {
@@ -64,15 +58,10 @@ pub fn save(path: &Path, cache: &DayCache) {
             return;
         }
     };
-    // tmp 带 pid：多实例同日写同一路径时互不覆盖
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    if let Err(e) = std::fs::write(&tmp, text) {
+    // FIX016.37：复用 file_io 原子写（tmp + rename + AV 占用重试），
+    // 失败只 warn，不阻塞时间推进
+    if let Err(e) = crate::util::file_io::write_text_atomic(path, &text) {
         tracing::warn!("农历日缓存写入失败: {e}");
-        return;
-    }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        tracing::warn!("农历日缓存替换失败: {e}");
-        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -80,10 +69,23 @@ pub fn save(path: &Path, cache: &DayCache) {
 mod tests {
     use super::*;
 
-    fn temp_path(tag: &str) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.temp/day_cache");
+    /// 测试沙箱（RAII：drop 即整目录清理；FIX016.30）
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_path(tag: &str) -> (PathBuf, TempDir) {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/day_cache")
+            .join(format!("{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("创建 .temp 测试目录");
-        dir.join(format!("{tag}_{}.json", std::process::id()))
+        let path = dir.join("cache.json");
+        (path, TempDir(dir))
     }
 
     fn sample(date: &str) -> DayCache {
@@ -108,23 +110,21 @@ mod tests {
 
     #[test]
     fn roundtrip_and_date_guard() {
-        let path = temp_path("roundtrip");
+        let (path, _guard) = temp_path("roundtrip");
         save(&path, &sample("2026-09-23"));
         let hit = load(&path, 2026, 9, 23).expect("同日应命中");
         assert_eq!(hit.lunar_info, sample("2026-09-23").lunar_info);
         assert_eq!(hit.lunar_parts, sample("2026-09-23").lunar_parts);
         assert!(load(&path, 2026, 9, 24).is_none(), "跨日应判过期");
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]
     fn version_mismatch_rejected() {
-        let path = temp_path("version");
+        let (path, _guard) = temp_path("version");
         let mut old = sample("2026-09-23");
         old.version = CACHE_VERSION - 1;
         save(&path, &old);
         assert!(load(&path, 2026, 9, 23).is_none(), "旧版本缓存应重算");
-        let _ = std::fs::remove_file(path);
     }
 }
 

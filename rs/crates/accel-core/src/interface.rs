@@ -402,8 +402,12 @@ impl AppInterface {
             tracing::info!("常驻城市不存在，移除无变更: {name}");
             return false;
         }
-        self.world_search.remove_custom(name);
-        settings::save(&self.config_path, &config)
+        let custom_removed = self.world_search.remove_custom(name);
+        let saved = settings::save(&self.config_path, &config);
+        if !custom_removed {
+            tracing::warn!("常驻城市已从配置移除，但自定义城市删除失败: {name}");
+        }
+        saved && custom_removed
     }
 
     /// 设置世界时钟 hero（PL028）：必须是已 pin 的城市；同值幂等
@@ -473,12 +477,14 @@ impl AppInterface {
         if query.is_empty() {
             return Ok(Vec::new());
         }
-        // FIX015.13：超长搜索词不发网络、不写缓存键
-        if query.chars().count() > world_search::MAX_SEARCH_CHARS {
-            return Err(format!(
-                "搜索词过长（最多 {} 字符）",
-                world_search::MAX_SEARCH_CHARS
-            ));
+        // FIX016.34：标点/空白经归一化后为空时不发 geocode
+        if world_search::normalize_query(query).is_empty() {
+            return Ok(Vec::new());
+        }
+        // FIX015.13/FIX016.15：超长搜索词不发网络、不写缓存键
+        let max_chars = world_search::max_query_chars();
+        if query.chars().count() > max_chars {
+            return Err(format!("搜索词过长（最多 {} 字符）", max_chars));
         }
         let min_population =
             crate::static_config::Static::get().base_i64("world_search_min_population");
@@ -505,7 +511,7 @@ impl AppInterface {
                 return Ok(list);
             }
         }
-        // 国内城市才走 Open-Meteo；境外城市只用本地 241 城表
+        // 国内城市才走 Open-Meteo；境外城市只用本地 291 城表（12 中国 + 279 境外）
         let zh_url = world_search::geocode_url(query, "zh");
         let value = match self.weather.fetch_json_url(&zh_url).await {
             Ok(v) => v,
@@ -739,11 +745,9 @@ impl AppInterface {
             loop {
                 let now_period = self.get_tick_interval_ms().max(1) as u64;
                 if now_period != period {
-                    // 倍率变化 → 新节奏即刻重排（保留原「SetRate 后下一轮即新节奏」语义）
+                    // FIX016.06：period 变化只更新后续节奏，不重置当前 tick 截止时间——
+                    // 拖动倍率时每帧 SetRate 若重置，会把 tick 连推后整周期导致冻结
                     period = now_period;
-                    tick_sleep
-                        .as_mut()
-                        .reset(tokio::time::Instant::now() + Duration::from_millis(period));
                 }
                 tokio::select! {
                     cmd = cmd_rx.recv() => {
@@ -869,7 +873,7 @@ impl AppInterface {
                                                     .await;
                                                 BackendEvent::WeatherFailed {
                                                     city: city_task.clone(),
-                                                    reason: stale_failure_reason(&source, age_secs),
+                                                    reason: stale_failure_reason(&source, age_secs, retryable),
                                                 }
                                             }
                                             Err(e) => BackendEvent::WeatherFailed {
@@ -1122,17 +1126,21 @@ impl AppInterface {
                                 }
                             }
                             Some(FrontendCommand::AddCountdownTarget { name, at }) => {
-                                // FIX011.01：空名/同名拒绝不发（同上口径）
+                                // FIX011.01/FIX016.14：预检与方法校验同口径（trim/过去/同名）；
+                                // 已知拒绝不发 ConfigSaved(false)，避免 bus 误报保存失败
+                                let now = clock_main.now();
+                                let name = name.trim().to_string();
                                 if !name.is_empty()
+                                    && at.naive_local() > now.naive_local()
                                     && !self
                                         .get_countdown_targets()
                                         .iter()
-                                        .any(|t| t.name == name)
+                                        .any(|t| t.name.trim() == name.as_str())
                                 {
-                                    let ok = self.add_countdown_target(&name, &at, clock_main.now());
+                                    let ok = self.add_countdown_target(&name, &at, now);
                                     let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
                                 } else {
-                                    tracing::warn!("倒计时目标空名或同名，拒绝添加: {name}");
+                                    tracing::warn!("倒计时目标空名/过去时刻/同名，拒绝添加: {name}");
                                 }
                             }
                             Some(FrontendCommand::RemoveCountdownTarget(name)) => {
@@ -1260,12 +1268,16 @@ fn retryable_failure_reason(err: &FetchErr) -> String {
     strip_urls(&format!("稍后自动重试；{err}"))
 }
 
-/// 有缓存回退的失败文案：动作前置 + 缓存年龄 + 底层原因
-fn stale_failure_reason(source: &FetchErr, age_secs: u64) -> String {
-    strip_urls(&format!(
-        "稍后自动重试；显示{}缓存；{source}",
-        crate::weather::humanize_age(age_secs)
-    ))
+/// 有缓存回退的失败文案：动作前置 + 缓存年龄 + 底层原因；
+/// FIX016.13：只有可重试源才承诺“稍后自动重试”
+fn stale_failure_reason(source: &FetchErr, age_secs: u64, retryable: bool) -> String {
+    let age = crate::weather::humanize_age(age_secs);
+    let text = if retryable {
+        format!("稍后自动重试；显示{age}缓存；{source}")
+    } else {
+        format!("显示{age}缓存；{source}")
+    };
+    strip_urls(&text)
 }
 
 /// 用户可见文案剥离 URL（FIX014.2）：日志保留完整 error_chain，UI 不展示 URL
@@ -1440,7 +1452,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    /// 测试沙箱目录（RAII：drop 即整目录清理——A008 #15；断言失败不再残留 %TEMP%/accel_iface_*）
+    /// 测试沙箱目录（RAII：drop 即整目录清理——A008 #15；断言失败不再残留 .temp/interface）
     struct SandboxDir(PathBuf);
 
     impl SandboxDir {
@@ -2360,10 +2372,15 @@ mod tests {
         let reason = retryable_failure_reason(&err);
         assert!(reason.starts_with("稍后自动重试；"), "{reason}");
         assert!(!reason.contains("点刷新"), "{reason}");
-        let stale = stale_failure_reason(&err, 7 * 24 * 3600);
+        let stale = stale_failure_reason(&err, 7 * 24 * 3600, true);
         assert!(stale.starts_with("稍后自动重试；"), "{stale}");
         assert!(stale.contains("7 天前"), "{stale}");
         assert!(!stale.contains("点刷新"), "{stale}");
+        // FIX016.13：不可重试源不得承诺自动重试
+        let parse = FetchErr::Parse("响应格式错误".into());
+        let stale_parse = stale_failure_reason(&parse, 60, false);
+        assert!(!stale_parse.starts_with("稍后自动重试；"), "{stale_parse}");
+        assert!(stale_parse.contains("1 分钟前"), "{stale_parse}");
     }
 
     #[test]
@@ -2670,29 +2687,52 @@ mod tests {
 
     #[tokio::test]
     async fn tick_not_starved_by_command_burst() {
-        // A008 #1 验收：命令爆发（模拟滑杆拖动每帧一发 SetRate）期间 Tick 仍按期到达
+        // A008 #1/FIX016.06 验收：命令爆发（模拟滑杆拖动每帧一发 SetRate）期间 Tick 仍按期到达
+        use std::sync::atomic::{AtomicBool, Ordering};
         let sandbox = SandboxDir::new("tickstarve");
         let path = sandbox.path();
         let itf = Arc::new(iface(&path));
+        // 预热农历日缓存：首个 Tick 不背 lunar-rust 初始化耗时（与 bus_tick_stream_flows 同因）
+        let _ = itf.get_time_info();
         let (cmd_tx, mut evt_rx) = AppInterface::spawn(itf);
+        let burst_done = Arc::new(AtomicBool::new(false));
+        let burst_done_tx = Arc::clone(&burst_done);
         let sender = tokio::spawn(async move {
-            for i in 0..60 {
+            // 合法整数档 11..60：period 在 90..16ms 间变化，旧实现会每 5ms 重置 tick
+            for i in 0..200 {
                 let _ = cmd_tx
-                    .send(FrontendCommand::SetRate(1.0 + (i % 10) as f64 * 0.5))
+                    .send(FrontendCommand::SetRate(11.0 + (i % 50) as f64))
                     .await;
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
+            burst_done_tx.store(true, Ordering::SeqCst);
         });
-        // FIX015.26：tick 周期本身可为 500ms，deadline 留足调度余量（原 500ms 易抖）
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        // 500ms 内必须收到 Tick；此时 sender 仍在爆发（约 1s），旧实现会被饿死
+        let deadline = std::time::Instant::now() + Duration::from_millis(500);
         let mut got_tick = false;
-        while std::time::Instant::now() < deadline {
-            if matches!(evt_rx.recv().await, Some(BackendEvent::Tick(_))) {
-                got_tick = true;
+        loop {
+            let remain = deadline.saturating_duration_since(std::time::Instant::now());
+            if remain.is_zero() {
                 break;
+            }
+            match tokio::time::timeout(remain, evt_rx.recv()).await {
+                Ok(Some(BackendEvent::Tick(_))) => {
+                    got_tick = true;
+                    break;
+                }
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => break,
             }
         }
         assert!(got_tick, "命令爆发期内 Tick 不得被饿死（A008 #1）");
+        assert!(
+            !burst_done.load(Ordering::SeqCst),
+            "Tick 应在命令爆发结束前到达（FIX016.06）"
+        );
+        // 收到 Tick 后继续 drain，避免主循环的 RateChanged 填满事件通道、sender 堵在命令通道
+        while !burst_done.load(Ordering::SeqCst) {
+            let _ = tokio::time::timeout(Duration::from_millis(100), evt_rx.recv()).await;
+        }
         let _ = sender.await;
     }
 
@@ -2701,8 +2741,20 @@ mod tests {
         // FIX015.13：超长搜索词入口拒发，不进入本地匹配/网络
         let sandbox = SandboxDir::new("querycap");
         let itf = iface(&sandbox.path());
-        let long = "a".repeat(world_search::MAX_SEARCH_CHARS + 1);
+        let long = "a".repeat(world_search::max_query_chars() + 1);
         let err = itf.search_world_cities(&long).await.unwrap_err();
         assert!(err.contains("过长"), "应返回短错误: {err}");
+    }
+
+    #[tokio::test]
+    async fn punctuation_only_query_returns_empty() {
+        // FIX016.34：归一化后为空时不发 geocode
+        let sandbox = SandboxDir::new("punctquery");
+        let itf = iface(&sandbox.path());
+        let out = tokio::time::timeout(Duration::from_secs(2), itf.search_world_cities("..."))
+            .await
+            .expect("不得进入网络等待")
+            .expect("空查询应返回空列表");
+        assert!(out.is_empty());
     }
 }

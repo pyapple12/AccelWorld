@@ -27,8 +27,9 @@ impl crate::pages::Page for crate::pages::WeatherPage {
         let fade = if crate::theme::reduce_motion(ui.ctx()) {
             1.0
         } else {
+            let fade_s = crate::theme::motion_ms("weather_fade_ms").max(1.0) / 1000.0;
             ui.ctx()
-                .animate_bool_with_time(egui::Id::unique("weather_fade"), !loading, 0.16)
+                .animate_bool_with_time(egui::Id::unique("weather_fade"), !loading, fade_s)
         };
         ui.set_opacity(0.72 + 0.28 * fade);
 

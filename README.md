@@ -1,6 +1,6 @@
 # ACCELWORLD Clock —— 天宫时计
 
-[![Version](https://img.shields.io/badge/Version-0.6.7.9-blue.svg)](rs/config/static/base.json)
+[![Version](https://img.shields.io/badge/Version-0.6.7.10-blue.svg)](rs/config/static/base.json)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rs/rust-toolchain.toml)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -108,7 +108,7 @@ rs/ # cargo workspace 根（全部命令在此执行）
 │ ├── ui.json # 字体/布局 tokens/颜色
 │ ├── holidays.json # 法定节假日（逐年导出）
 │ └── continents.json # 国家/地区 → 大洲映射（世界页第二行）
-├── data/ # weather_codes / timezones 静态表（天气与世界时钟）
+├── data/ # weather_codes 生产；timezones 仅测试/数据表校验
 ├── assets/world_cache.sqlite # 世界时钟城市主表（预置 SQLite，291 城；天气跟随 hero 取坐标）
 ├── crates/
 │ ├── accel-core/ # 纯业务（零 GUI 依赖，CI 强制）

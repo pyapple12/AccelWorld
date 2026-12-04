@@ -757,19 +757,17 @@ impl WeatherClient {
         };
         let payload = serde_json::json!({ "fetched_at": epoch, "data": data });
         let path = dir.join(format!("{}.json", city));
-        if let Some(parent) = path.parent()
-            && let Err(e) = std::fs::create_dir_all(parent)
-        {
-            tracing::warn!("天气磁盘缓存目录创建失败: {}（{e}）", parent.display());
-            return;
-        }
-        match serde_json::to_string(&payload) {
-            Ok(text) => {
-                if let Err(e) = std::fs::write(&path, text) {
-                    tracing::warn!("天气磁盘缓存写入失败: {}（{e}）", path.display());
-                }
+        let text = match serde_json::to_string(&payload) {
+            Ok(text) => text,
+            Err(e) => {
+                tracing::warn!("天气磁盘缓存序列化失败: {e}");
+                return;
             }
-            Err(e) => tracing::warn!("天气磁盘缓存序列化失败: {e}"),
+        };
+        // FIX016.33：复用 file_io 原子写（同目录 tmp + rename，含 10/20/30ms 重试），
+        // 崩溃/AV 占用不会留下半截最终文件
+        if let Err(e) = crate::util::file_io::write_text_atomic(&path, &text) {
+            tracing::warn!("天气磁盘缓存写入失败: {}（{e}）", path.display());
         }
     }
 
@@ -856,19 +854,21 @@ impl WeatherClient {
             // 完整 error_chain 已在上行日志留档。
             FetchErr::Network(network_reason(&e).to_string())
         })?;
-        let resp = resp.error_for_status().map_err(|e| {
-            let chain = error_chain(&e);
-            log_channel_failure(warn, format!("{label}{via}响应状态异常: {chain}"));
-            let reason = e
-                .status()
-                .map(|s| format!("服务器返回 {}", s.as_u16()))
-                .unwrap_or_else(|| network_reason(&e).to_string());
-            FetchErr::Network(reason)
-        })?;
+        // FIX016.11：显式判 2xx；3xx/4xx/5xx 都归网络类，进入快速重试
+        if !resp.status().is_success() {
+            let status = resp.status();
+            tracing::warn!("{label}{via}响应状态异常: 服务器返回 {}", status.as_u16());
+            return Err(FetchErr::Network(format!("服务器返回 {}", status.as_u16())));
+        }
         resp.json().await.map_err(|e| {
             let chain = error_chain(&e);
             log_channel_failure(warn, format!("{label}{via}响应解析失败: {chain}"));
-            FetchErr::Parse("响应格式错误".to_string())
+            if e.is_decode() {
+                FetchErr::Parse("响应格式错误".to_string())
+            } else {
+                // 读体超时/body I/O 属网络类，不能归 Parse 断掉重试
+                FetchErr::Network(network_reason(&e).to_string())
+            }
         })
     }
 
@@ -1136,6 +1136,28 @@ mod tests {
         body
     }
 
+    #[tokio::test]
+    async fn redirect_classified_as_network() {
+        // FIX016.11：禁重定向后 3xx 必须归网络类，进入重试阶梯
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(Method::GET).path("/v1/forecast");
+            then.status(302)
+                .header("location", "https://example.invalid/");
+        });
+        let client = fast_client(server.base_url());
+        let err = client
+            .fetch_by_coords(39.9042, 116.4074)
+            .await
+            .expect_err("3xx 不应解析成功");
+        assert!(
+            matches!(err, FetchErr::Network(ref m) if m.contains("302")),
+            "3xx 应为 Network: {err}"
+        );
+        // fast_client retries=3：3xx 归 Network 后会按 retry 次数重发
+        mock.assert_calls(3);
+    }
+
     fn stub(server: &MockServer) -> httpmock::Mock<'_> {
         server.mock(|when, then| {
             when.method(Method::GET)
@@ -1159,6 +1181,23 @@ mod tests {
             7,
             24,
         )
+    }
+
+    /// 测试沙箱（RAII：drop 即整目录清理；FIX016.30）
+    struct SandboxDir(std::path::PathBuf);
+
+    impl Drop for SandboxDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn sandbox(tag: &str) -> SandboxDir {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/weather_cache")
+            .join(format!("{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        SandboxDir(dir)
     }
 
     #[tokio::test]
@@ -1269,12 +1308,9 @@ mod tests {
         // 回退磁盘陈旧值（StaleServed 携带数据），重启后（新 client 同目录）同享
         let server = MockServer::start();
         let mut mock = stub(&server);
-        // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
-        let sandbox = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../.temp/weather_cache")
-            .join(std::process::id().to_string());
-        let _ = std::fs::remove_dir_all(&sandbox);
-        let client = fast_client(server.base_url()).with_disk_cache(sandbox.clone());
+        // FIX015.26/FIX016.30：项目 .temp/ 落点 + RAII 清理
+        let sandbox = sandbox("stale");
+        let client = fast_client(server.base_url()).with_disk_cache(sandbox.0.clone());
         let fresh = client
             .fetch_by_city("北京", BEIJING.0, BEIJING.1, false)
             .await
@@ -1305,14 +1341,66 @@ mod tests {
             other => panic!("应回退磁盘缓存，实际 {other:?}"),
         }
         // 重启等价：新 client 同目录（内存缓存为空 + force）仍可回退
-        let client2 = fast_client(server.base_url()).with_disk_cache(sandbox.clone());
+        let client2 = fast_client(server.base_url()).with_disk_cache(sandbox.0.clone());
         assert!(matches!(
             client2
                 .fetch_by_city("北京", BEIJING.0, BEIJING.1, true)
                 .await,
             Err(FetchErr::StaleServed { .. })
         ));
-        let _ = std::fs::remove_dir_all(&sandbox);
+    }
+
+    #[test]
+    fn proxy_label_hides_userinfo() {
+        // FIX016.17：代理日志标签不得泄露 userinfo
+        assert_eq!(
+            proxy_label("http://user:pass@127.0.0.1:1080"),
+            "***@127.0.0.1:1080"
+        );
+        assert_eq!(
+            proxy_label("http://127.0.0.1:1080"),
+            "http://127.0.0.1:1080"
+        );
+    }
+
+    #[test]
+    fn disk_cache_age_boundary() {
+        // FIX016.17：年龄上限内命中，超限/未来时间拒绝
+        let sandbox = sandbox("disk_age");
+        std::fs::create_dir_all(&sandbox.0).expect("创建缓存目录");
+        let client = fast_client("http://127.0.0.1".to_string()).with_disk_cache(sandbox.0.clone());
+        let data = parse_open_meteo(&full_body(0)).expect("样本可解析");
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("系统时间")
+            .as_secs();
+        let write = |age_secs: u64| {
+            let payload = serde_json::json!({
+                "fetched_at": now.saturating_sub(age_secs),
+                "data": data,
+            });
+            std::fs::write(
+                sandbox.0.join("边界城.json"),
+                serde_json::to_string(&payload).expect("序列化"),
+            )
+            .expect("写缓存");
+        };
+        let max = disk_cache_max_age_secs();
+        write(max);
+        assert!(client.cached_by_city("边界城").is_some(), "上限年龄应命中");
+        write(max + 1);
+        assert!(client.cached_by_city("边界城").is_none(), "超限应拒绝");
+        write(0); // 当前时间
+        let future = serde_json::json!({
+            "fetched_at": now + 3600,
+            "data": data,
+        });
+        std::fs::write(
+            sandbox.0.join("边界城.json"),
+            serde_json::to_string(&future).expect("序列化"),
+        )
+        .expect("写未来缓存");
+        assert!(client.cached_by_city("边界城").is_none(), "未来时间应拒绝");
     }
 
     #[test]

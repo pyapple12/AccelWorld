@@ -18,13 +18,22 @@ pub fn hover_t(ctx: &Context, id: Id, hovered: bool, ms: f32) -> f32 {
 }
 
 /// 列表添加后的淡入进度（时长读 motion.list_pulse_ms；1=已结束）
-pub fn list_pulse(state: &crate::bus::UiState, key: &str) -> f32 {
+/// FIX016.23：减少动效时直取 1.0；FIX016.02 按压入时刻供按目标名匹配
+pub fn pulse_progress(ctx: &Context, born: std::time::Instant) -> f32 {
+    if crate::theme::reduce_motion(ctx) {
+        return 1.0;
+    }
     let ms = crate::theme::motion_ms("list_pulse_ms").max(1.0);
+    (born.elapsed().as_secs_f32() / (ms / 1000.0)).min(1.0)
+}
+
+/// 列表添加后的淡入进度（按 key 匹配）
+pub fn list_pulse(ctx: &Context, state: &crate::bus::UiState, key: &str) -> f32 {
     state
         .list_pulse
         .as_ref()
         .filter(|(k, _)| k == key)
-        .map(|(_, t)| (t.elapsed().as_secs_f32() / (ms / 1000.0)).min(1.0))
+        .map(|(_, t)| pulse_progress(ctx, *t))
         .unwrap_or(1.0)
 }
 
@@ -42,3 +51,35 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 //   页面只描述目标状态，避免每个控件各写一套 0.1/0.2 魔法数
 // 异常处理：时长为 0 时钳 1ms，不 panic
 // 关联依赖：theme::reduce_motion；消费方：dock/world/countdown/switch/rate_strip
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn pulse_respects_reduce_motion() {
+        // FIX016.23：reduce 开启直取终态；关闭时按 elapsed 推进
+        let ctx = egui::Context::default();
+        let fresh = Instant::now();
+        assert!(pulse_progress(&ctx, fresh) < 1.0);
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("accel.reduce_motion"), true);
+        });
+        assert_eq!(
+            pulse_progress(&ctx, Instant::now() - Duration::from_secs(10)),
+            1.0
+        );
+    }
+
+    #[test]
+    fn list_pulse_matches_key() {
+        // FIX016.02：按 key 匹配，不误触发其他列表
+        let ctx = egui::Context::default();
+        let state = crate::bus::UiState {
+            list_pulse: Some(("countdown:甲".to_string(), Instant::now())),
+            ..Default::default()
+        };
+        assert!(list_pulse(&ctx, &state, "countdown:甲") < 1.0);
+        assert_eq!(list_pulse(&ctx, &state, "countdown:乙"), 1.0);
+    }
+}

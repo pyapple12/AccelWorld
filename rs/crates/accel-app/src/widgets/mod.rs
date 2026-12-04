@@ -9,6 +9,7 @@ pub mod dock;
 pub mod empty;
 pub mod field;
 pub mod icons;
+pub mod interaction;
 pub mod list_scroll;
 pub mod motion;
 pub mod page_header;

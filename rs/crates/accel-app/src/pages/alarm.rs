@@ -133,7 +133,7 @@ impl crate::pages::Page for crate::pages::AlarmPage {
                     |ui| {
                         let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
                         let alarms = state.alarms.clone();
-                        let pulse = crate::widgets::motion::list_pulse(state, "alarm");
+                        let pulse = crate::widgets::motion::list_pulse(ui.ctx(), state, "alarm");
                         let last = alarms.len().saturating_sub(1);
                         let label_max_w = (ui.available_width()
                             - crate::theme::layout_f32("alarm_row_pad_left")
@@ -359,6 +359,17 @@ fn draw_hero(
         0.0
     };
     let base_color = if enabled { ink.meta } else { ink.muted };
+    if reset_resp.has_focus() {
+        ui.painter().rect_stroke(
+            reset_rect.expand(1.0),
+            egui::epaint::CornerRadius::same(crate::theme::radius_px("md") as u8),
+            egui::Stroke::new(
+                crate::theme::layout_f64("alarm_quick_focus_stroke"),
+                ink.knob,
+            ),
+            egui::StrokeKind::Inside,
+        );
+    }
     icons::draw(
         &painter,
         reset_rect.center(),
@@ -366,7 +377,7 @@ fn draw_hero(
         icons::Icon::Refresh,
         crate::widgets::motion::lerp_color(base_color, crate::theme::accent_color(), hover),
     );
-    if enabled && reset_resp.clicked() {
+    if enabled && crate::widgets::interaction::clicked_or_keyboard(ui, &reset_resp) {
         bus.send(FrontendCommand::CancelQuickAlarm);
     }
 }
@@ -763,7 +774,7 @@ fn draw_alarm_row(
             "删除闹钟"
         })
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if del.clicked() {
+    if crate::widgets::interaction::clicked_or_keyboard(ui, &del) {
         if armed {
             bus.send(FrontendCommand::RemoveAlarm(alarm.id.clone()));
             state.armed_delete = None;
@@ -831,7 +842,17 @@ fn draw_alarm_row(
             repeat_font.clone(),
             text_color,
         );
-        if resp.clicked() {
+        if resp.has_focus() {
+            ui.painter().circle_stroke(
+                btn.center(),
+                radius + 1.5,
+                egui::Stroke::new(
+                    crate::theme::layout_f64("alarm_quick_focus_stroke"),
+                    ink.knob,
+                ),
+            );
+        }
+        if crate::widgets::interaction::clicked_or_keyboard(ui, &resp) {
             let mut days = alarm.repeat_days.clone();
             if i == 0 {
                 days.clear();
@@ -891,29 +912,52 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut do_add = false;
     let mut edited = false;
+    let mut label_resp: Option<egui::Response> = None;
+    let mut time_resp: Option<egui::Response> = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        edited |= field::show_fixed(
+        label_resp = Some(field::show_fixed(
             ui,
             "标签",
             "例如 起床",
             &mut state.alarm_draft_label,
             label_w,
-        )
-        .changed();
+        ));
         ui.add_space(gap);
-        edited |=
-            field::show_fixed(ui, "时间", "HH:MM", &mut state.alarm_draft_time, time_w).changed();
+        time_resp = Some(field::show_fixed(
+            ui,
+            "时间",
+            "HH:MM",
+            &mut state.alarm_draft_time,
+            time_w,
+        ));
+        edited |= label_resp.as_ref().is_some_and(|r| r.changed())
+            || time_resp.as_ref().is_some_and(|r| r.changed());
     });
     if edited {
         state.alarm_draft_error = None;
         state.alarm_pending_add = None;
     }
+    // FIX016.25：回车与点「添加」等价；标签框回车时若时间为空先跳焦
+    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        if time_resp.as_ref().is_some_and(|r| r.lost_focus()) {
+            do_add = true;
+        } else if label_resp.as_ref().is_some_and(|r| r.lost_focus()) {
+            if state.alarm_draft_time.trim().is_empty() {
+                if let Some(resp) = &time_resp {
+                    resp.request_focus();
+                }
+            } else {
+                do_add = true;
+            }
+        }
+    }
     ui.add_space(gap);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space((avail - button_w).max(0.0));
-        do_add = crate::widgets::primary_button::show(ui, "添加", button_w).clicked();
+        let add = crate::widgets::primary_button::show(ui, "添加", button_w);
+        do_add |= crate::widgets::interaction::clicked_or_keyboard(ui, &add);
     });
     if do_add {
         let max = accel_core::static_config::Static::get()

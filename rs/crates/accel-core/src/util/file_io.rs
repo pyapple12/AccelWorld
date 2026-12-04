@@ -169,19 +169,30 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn temp_root() -> PathBuf {
-        // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
+    /// 测试沙箱（RAII：drop 即整目录清理；FIX016.30）
+    struct TempRoot(PathBuf);
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_root(tag: &str) -> TempRoot {
+        // FIX015.26/FIX016.30：项目 .temp/ 落点，按测试 tag 隔离并自动清理
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../.temp/file_io")
-            .join(std::process::id().to_string());
+            .join(format!("{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("临时目录创建失败");
-        dir
+        TempRoot(dir)
     }
 
     #[test]
     fn roundtrip_json() {
         // 原子写 → 容错读往返：值等价（中间 .tmp 不残留）
-        let path = temp_root().join("round.json");
+        let root = temp_root("roundtrip");
+        let path = root.0.join("round.json");
         let data = json!({"rate": 2.0, "theme": "auto", "城市": "北京"});
         write_json(&path, &data).expect("白名单内写入应成功");
         assert_eq!(read_json(&path), Some(data));
@@ -192,12 +203,12 @@ mod tests {
     #[test]
     fn read_missing_or_corrupt_returns_none() {
         // 不存在 / 非 JSON / 非 UTF-8 三态均 None（Python read_json 对等）
-        let root = temp_root();
-        assert_eq!(read_json(&root.join("nope.json")), None);
-        let corrupt = root.join("corrupt.json");
+        let root = temp_root("corrupt");
+        assert_eq!(read_json(&root.0.join("nope.json")), None);
+        let corrupt = root.0.join("corrupt.json");
         fs::write(&corrupt, b"{ not json !!!").expect("写入失败");
         assert_eq!(read_json(&corrupt), None);
-        let non_utf8 = root.join("binary.json");
+        let non_utf8 = root.0.join("binary.json");
         fs::write(&non_utf8, [0xFF, 0xFE, 0x00]).expect("写入失败");
         assert_eq!(read_json(&non_utf8), None);
     }
@@ -216,14 +227,14 @@ mod tests {
     #[test]
     fn backup_corrupted_copies_and_throttles_none() {
         // 损坏转存：.bak 生成且内容一致；不存在源文件时返 None
-        let root = temp_root();
-        let cfg = root.join("cfg.json");
+        let root = temp_root("backup");
+        let cfg = root.0.join("cfg.json");
         fs::write(&cfg, "原始损坏内容").expect("写入失败");
         let bak = backup_corrupted(&cfg).expect("白名单内应转存");
         assert_eq!(
             fs::read_to_string(&bak).expect("转存文件应可读"),
             "原始损坏内容"
         );
-        assert!(backup_corrupted(&root.join("ghost.json")).is_none());
+        assert!(backup_corrupted(&root.0.join("ghost.json")).is_none());
     }
 }

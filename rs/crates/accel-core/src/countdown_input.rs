@@ -89,7 +89,7 @@ fn next_occurrence_year(now: NaiveDateTime, month: u32, day: u32) -> Option<u32>
 // 设计理由：PATCH001 把输入语法从 app 收回 core——前端只做展示与即时提示，
 //   存储语法由 settings::parse_date_text 单源（两者用途不同，互不替代）
 // 异常处理：非法格式/越界值/非法月日 parse 失败返 None，不 panic
-// 关联配置：无（纯函数）；消费方：pages/countdown、interface 测试
+// 关联配置：无（纯函数）；消费方：pages/countdown
 #[cfg(test)]
 mod tests {
     use super::*;

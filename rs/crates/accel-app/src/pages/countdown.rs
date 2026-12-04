@@ -4,7 +4,7 @@
 
 use crate::tools::countdown::format_remaining;
 use crate::widgets::text_ink::{self, InkKind};
-use crate::widgets::{digits, field, icons};
+use crate::widgets::{digits, field, icons, text_fit};
 use accel_core::types::FrontendCommand;
 use chrono::{NaiveDate, NaiveDateTime, TimeZone};
 
@@ -76,7 +76,7 @@ impl std::fmt::Display for AddErr {
         match self {
             AddErr::Empty => write!(f, "名称不能为空"),
             AddErr::Dup => write!(f, "同名目标已存在"),
-            AddErr::NotYet => write!(f, "目标时刻必须晚于当前时刻"),
+            AddErr::NotYet => write!(f, "必须晚于当前时刻"),
         }
     }
 }
@@ -108,11 +108,13 @@ impl crate::pages::Page for crate::pages::CountdownPage {
         {
             self.selected_festival = None;
         }
-        let targets: Vec<(String, NaiveDateTime)> = state
+        let mut targets: Vec<(String, NaiveDateTime)> = state
             .countdown_targets
             .iter()
             .filter_map(|t| t.parse_at().map(|at| (t.name.clone(), at)))
             .collect();
+        // FIX016.02：接口约定按 at 升序由页面层排序；稳定排序保留同刻原顺序
+        sort_targets(&mut targets);
         // hero 默认下一个春节（后端快照）；选中节日优先
         let hero: Option<(String, NaiveDateTime)> = self
             .selected_festival
@@ -282,14 +284,22 @@ impl crate::pages::Page for crate::pages::CountdownPage {
                 &mut self.list_scroll,
                 |ui| {
                     let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
-                    let pulse = crate::widgets::motion::list_pulse(state, "countdown");
                     let pulse_base = crate::theme::layout_f64("list_pulse_base");
                     let pulse_span = crate::theme::layout_f64("list_pulse_span");
-                    let last = targets.len().saturating_sub(1);
-                    for (i, (name, at)) in targets.iter().enumerate() {
+                    for (name, at) in targets.iter() {
+                        let pulse = state
+                            .list_pulse
+                            .as_ref()
+                            .filter(|(key, _)| {
+                                key.strip_prefix("countdown:") == Some(name.as_str())
+                            })
+                            .map(|(_, born)| {
+                                crate::widgets::motion::pulse_progress(ui.ctx(), *born)
+                            })
+                            .unwrap_or(1.0);
                         let rect = stack.next(ui, row_h);
                         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                            if i == last && pulse < 1.0 {
+                            if pulse < 1.0 {
                                 ui.set_opacity(pulse_base + pulse_span * pulse);
                             }
                             draw_target_row(ui, rect, state, bus, name, *at, now, &ink);
@@ -482,7 +492,7 @@ fn hero_height(ui: &egui::Ui) -> f32 {
     2.0 * pad_y + name_h + line_gap + line3 + line_gap + date_h
 }
 
-/// hero 卡：四行——下一个节日/春节、还剩 + 剩余（32px 右对齐）、到期日
+/// hero 卡：三行——下一个节日/春节、还剩 + 剩余（32px 右对齐）、到期日
 fn draw_hero(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -1017,7 +1027,7 @@ fn draw_target_row(
             "删除目标"
         })
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if del.clicked() {
+    if crate::widgets::interaction::clicked_or_keyboard(ui, &del) {
         if armed {
             bus.send(FrontendCommand::RemoveCountdownTarget(name.to_string()));
             state.armed_delete = None;
@@ -1045,6 +1055,11 @@ fn footer_height(ui: &egui::Ui) -> f32 {
         + crate::theme::layout_f32("footer_gap")
         + crate::widgets::primary_button::height(ui)
         + crate::theme::layout_f32("footer_bottom")
+}
+
+/// 目标按 at 升序（FIX016.02；稳定排序保留同刻原顺序）
+fn sort_targets(targets: &mut [(String, NaiveDateTime)]) {
+    targets.sort_by_key(|(_, at)| *at);
 }
 
 /// 页脚：名称 + 时刻 + 添加；固定盒布局；时刻错误显示在标签行右端
@@ -1085,7 +1100,7 @@ fn draw_footer(
                 match validate_add(&name, at, *now, &names) {
                     Ok(()) => match local_from_naive(at) {
                         Some(local) => (String::new(), Some(local)),
-                        None => ("该时刻在本地时区不存在（夏令时切换跳过）".to_string(), None),
+                        None => ("本地时刻不存在".to_string(), None),
                     },
                     Err(e) => (e.to_string(), None),
                 }
@@ -1098,11 +1113,7 @@ fn draw_footer(
                 },
                 None,
             ),
-            None => (
-                "时刻无法解析——格式应为 YYYY / YYYY-M / YYYY-M-D / M-D / YYYY-M-D HH:MM[:SS]"
-                    .to_string(),
-                None,
-            ),
+            None => ("时刻格式不支持".to_string(), None),
         }
     };
     let mut do_add = false;
@@ -1136,7 +1147,8 @@ fn draw_footer(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space((avail - button_w).max(0.0));
-        do_add = crate::widgets::primary_button::show(ui, "添加", button_w).clicked();
+        let add = crate::widgets::primary_button::show(ui, "添加", button_w);
+        do_add = crate::widgets::interaction::clicked_or_keyboard(ui, &add);
     });
     // 回车：单行 TextEdit 会先 lost_focus，所以按 lost_focus + Enter 判断
     if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -1175,8 +1187,8 @@ fn draw_footer(
             name: name.clone(),
             at: local,
         });
-        state.countdown_pending_add = Some(name);
-        state.list_pulse = Some(("countdown".to_string(), std::time::Instant::now()));
+        state.countdown_pending_add = Some(name.clone());
+        state.list_pulse = Some((format!("countdown:{name}"), std::time::Instant::now()));
     }
     if *time_error {
         let msg = if err_msg.is_empty() {
@@ -1185,13 +1197,39 @@ fn draw_footer(
             err_msg.as_str()
         };
         let font = crate::theme::font_semibold(crate::theme::font_size("meta"));
+        let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
         let label_h = crate::widgets::text_metrics::height(ui.ctx(), &font, InkKind::Cjk);
+        // FIX016.03：只占用「目标时刻」标签右侧空间，长文案先 fit 再画
+        let time_label_w = ui
+            .painter()
+            .layout_no_wrap("目标时刻".to_string(), label_font, ink.muted)
+            .rect
+            .width();
+        let err_max_w = (at_w - time_label_w - gap).max(0.0);
+        let (shown, truncated) = text_fit::fit(ui, msg, &font, err_max_w);
         let rect = ui.max_rect();
-        let err_ink = text_ink::measure(ui, msg, &font, InkKind::Cjk);
+        let err_w = ui
+            .painter()
+            .layout_no_wrap(shown.clone(), font.clone(), ink.danger)
+            .rect
+            .width();
+        let err_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.right() - err_w, rect.top()),
+            egui::vec2(err_w, label_h),
+        );
+        if truncated {
+            ui.interact(
+                err_rect,
+                egui::Id::unique("countdown_footer_error"),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(msg);
+        }
+        let err_ink = text_ink::measure(ui, &shown, &font, InkKind::Cjk);
         ui.painter().text(
             egui::pos2(rect.right(), err_ink.top_for_bottom(rect.top() + label_h)),
             egui::Align2::RIGHT_TOP,
-            msg,
+            shown,
             font,
             ink.danger,
         );
@@ -1218,6 +1256,49 @@ mod tests {
             .expect("合法日期")
             .and_hms_opt(hh, 0, 0)
             .expect("合法时刻")
+    }
+
+    #[test]
+    fn error_text_fits_time_column_at_min_width() {
+        // FIX016.03：310 内容宽下，短错误文案在「目标时刻」标签右侧不截断
+        let ctx = egui::Context::default();
+        crate::window::install_fonts(&ctx);
+        ctx.begin_pass(egui::RawInput::default());
+        let mut ok = false;
+        egui::Area::new(egui::Id::unique("countdown_error_fit")).show(&ctx, |ui| {
+            let at_w = (310.0 - 10.0) * 0.6;
+            let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
+            let label_w = ui
+                .painter()
+                .layout_no_wrap(
+                    "目标时刻".to_string(),
+                    label_font,
+                    crate::theme::ink().muted,
+                )
+                .rect
+                .width();
+            let max_w = (at_w - label_w - 10.0).max(0.0);
+            let font = crate::theme::font_semibold(crate::theme::font_size("meta"));
+            let (text, truncated) = text_fit::fit(ui, "时刻格式不支持", &font, max_w);
+            ok = !truncated && text == "时刻格式不支持";
+        });
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
+        assert!(ok, "310 宽下错误文案不应截断");
+    }
+
+    #[test]
+    fn sort_targets_orders_by_at_and_keeps_ties_stable() {
+        // FIX016.02：乱序输入按 at 升序；同刻保持原顺序
+        let mut targets = vec![
+            ("晚".to_string(), at(2026, 3, 5, 9)),
+            ("早".to_string(), at(2026, 3, 2, 9)),
+            ("同刻甲".to_string(), at(2026, 3, 3, 9)),
+            ("同刻乙".to_string(), at(2026, 3, 3, 9)),
+        ];
+        sort_targets(&mut targets);
+        let names: Vec<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, vec!["早", "同刻甲", "同刻乙", "晚"]);
     }
 
     #[test]

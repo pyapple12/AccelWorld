@@ -34,6 +34,6 @@ pub mod world_search;
 //   day_cache.rs       ← 农历日缓存（本地日期 + pid tmp）
 //   util/              ← utils/（retry/file_io/paths；logger 由 app 侧 tracing 承接）
 //   world_search.rs    ← 世界城市搜索 + SQLite 城市主表/缓存（PL028；291 城）
-// 依赖方向：interface → 业务模块 → data/util；业务模块间只读依赖
-// （time_dilation→chinese_calendar、settings→world_search）需注释说明，禁止 app 依赖
+// 依赖方向：app → core；interface → 业务模块 → data/util；core 不依赖 app。
+// 业务模块间只读依赖（time_dilation→chinese_calendar、settings→world_search）需注释说明
 // utils/logger 的 Rust 对等物为 tracing（app 侧初始化），core 只发日志不配日志

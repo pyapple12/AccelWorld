@@ -334,7 +334,7 @@ impl AppHandle {
         if city != self.weather_city_seen {
             self.weather_city_seen = city.clone();
             self.weather_auto_next = now + std::time::Duration::from_secs(auto_secs.max(1));
-            // hero 切城：清掉该城旧错误，先把磁盘缓存上屏，再发网络请求
+            // hero 切城：清掉该城旧错误，先把磁盘缓存上屏，再发拉取（新鲜缓存直命中）
             self.state.weather_errors.remove(&city);
             if let Some((age, data)) = self.iface.get_cached_weather(&city) {
                 tracing::info!("天气城市切到 hero: {city}（磁盘缓存 {age}s 前）");
@@ -610,7 +610,15 @@ impl AppHandle {
                 self.send_close(ctx);
             }
             CloseStep::ForceExit => {
-                tracing::warn!("退出兜底: Close 三次重发仍未生效，强制退出（数据已保存）");
+                // FIX016.20：SaveNow 可能走 300ms 超时放行，不能一律声称“数据已保存”
+                let acked = exit_save_acked(self.state.save_now_done, self.exit_save_id);
+                if acked {
+                    tracing::warn!("退出兜底: Close 三次重发仍未生效，强制退出（SaveNow 已确认）");
+                } else {
+                    tracing::warn!(
+                        "退出兜底: Close 三次重发仍未生效，强制退出（SaveNow 回执未确认/超时，数据可能未保存）"
+                    );
+                }
                 crate::logging::shutdown();
                 std::process::exit(0);
             }
@@ -1232,7 +1240,7 @@ pub fn run_with_counter(
             };
             state.time = Some(iface.get_time_info());
             // A005 #2 修正：启动即拉全量列表快照——core spawn 首帧不推事件，若只等
-            // ConfigSaved 重拉，则持久化闹钟/常驻城市/倒计时目标/基准时区启动全空
+            // ConfigSaved 重拉，则持久化闹钟/常驻城市/倒计时目标/世界 hero 启动全空
             fill_startup_snapshot(&iface, &mut state);
 
             // spawn 需 tokio 上下文——block_in_place + runtime 内完成（双 Arc 进入闭包）
@@ -1338,9 +1346,10 @@ pub fn install_fonts(ctx: &Context) {
     let digit_family = s.ui_str("font_family_digits");
     // 内嵌优先：token 指向 MiSans 时直接用编译期字节（零系统依赖，跨机一致）
     if cjk_family.replace(' ', "") == "MiSans" {
+        // FIX016.32：from_static 借用编译期字节，避免启动复制字体数据
         fonts.font_data.insert(
             "cjk".into(),
-            egui::FontData::from_owned(MISANS_EMBEDDED.to_vec()).into(),
+            egui::FontData::from_static(MISANS_EMBEDDED).into(),
         );
         fonts
             .families
@@ -1389,10 +1398,10 @@ fn install_icon_family(fonts: &mut egui::FontDefinitions) {
 /// 两族各以自身为首选、Regular(cjk) 为兜底，缺失时回退默认 proportional
 fn install_weight_families(fonts: &mut egui::FontDefinitions) {
     for (name, bytes) in [("medium", MISANS_MEDIUM), ("semibold", MISANS_SEMIBOLD)] {
-        fonts.font_data.insert(
-            name.into(),
-            egui::FontData::from_owned(bytes.to_vec()).into(),
-        );
+        // FIX016.32：同上，字重族也走静态借用
+        fonts
+            .font_data
+            .insert(name.into(), egui::FontData::from_static(bytes).into());
         let family = egui::FontFamily::Name(name.into());
         let list = fonts.families.entry(family).or_default();
         list.insert(0, name.into());
@@ -1660,16 +1669,16 @@ mod tests {
 
     #[test]
     fn startup_snapshot_pulled() {
-        // A005 #2 回归：持久化的闹钟/常驻城市/倒计时目标/基准时区在装配期即入快照
+        // A005 #2 回归：持久化的闹钟/常驻城市/倒计时目标/世界 hero 在装配期即入快照
         //（原实现为空起手 + 只等 ConfigSaved 重拉 → 启动后列表全空）
-        // A009 #20：临时目录 RAII（drop 即清——断言失败不残留 %TEMP%）
+        // A009 #20：临时目录 RAII（drop 即清——断言失败不残留旧临时目录）
         struct RemoveOnDrop(std::path::PathBuf);
         impl Drop for RemoveOnDrop {
             fn drop(&mut self) {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
-        // FIX015.26：exe 同目录 .temp/ 落点（用户 %TEMP% 零新增，写白名单内）
+        // FIX015.26：exe 同目录 .temp/ 落点（用户临时目录零新增，写白名单内）
         let dir = accel_core::util::paths::exe_dir()
             .join(".temp/startup")
             .join(format!(
@@ -1774,7 +1783,7 @@ mod tests {
 // 逻辑步骤：build_runtime → AppInterface::new → NativeOptions（token 几何 + 最小
 //   尺寸下限 + 存档几何优先恢复）→ run_native（create_app：主题 apply/fonts/state
 //   装配 + 托盘/热键挂接 → AppHandle）→ logic（drain → 平台事件 → 探针时序 →
-//   退出/驻留 → 托盘状态）→ ui（仪器坞 → 页总装（抽屉+主仪） → toast → 设置
+//   退出/驻留（条件成立才存档几何）→ 托盘状态）→ ui（仪器坞 → 页总装（抽屉+主仪） → toast → 设置
 //   抽屉 → 截图探针 → 节奏）
 // 设计理由：drain→部件→节奏对齐 z.plan A 节主循环骨架（UIR4 页面区 + 星盘主仪 + 抽屉）
 //   实心 window_bg，玻璃面注册/acrylic/透明 viewport 整体废弃——A008 #6 说明区

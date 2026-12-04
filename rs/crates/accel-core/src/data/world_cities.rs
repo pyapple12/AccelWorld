@@ -20,4 +20,4 @@ pub fn pinyin_of(name: &str) -> (String, String) {
 // 设计理由：城市主数据在 SQLite `city` 表（预置 world_cache.sqlite），本模块不再
 //   include_str JSON；拼音只服务 geocoding 结果与旧缓存迁移
 // 异常处理：无 IO/DB，纯字符串处理
-// 关联依赖：pinyin crate；消费方：world_search / settings 迁移
+// 关联依赖：pinyin crate；消费方：world_search（settings 迁移经 world_search）

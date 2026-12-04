@@ -137,6 +137,7 @@ pub struct WorldSearch {
 }
 
 impl Default for WorldSearch {
+    /// 默认构造（生产 exe 同目录 world_cache.sqlite）
     fn default() -> Self {
         Self::new()
     }
@@ -165,6 +166,7 @@ impl WorldSearch {
     }
 
     /// 初始化并读取城市表；任何失败都记 error（不再静默空列表）
+    /// FIX016.04：行级/列级损坏时按 seed 重建 city 表（保留 custom/geo），再读一次
     fn load_cities_or_seed(&self) -> Vec<WorldCityEntry> {
         if let Err(e) = self.ensure_seed_db() {
             tracing::error!("世界城市库初始化失败: {}（{e}）", self.path.display());
@@ -177,13 +179,43 @@ impl WorldSearch {
             }
             Err(e) => {
                 tracing::error!("世界城市库读取失败: {}（{e}）", self.path.display());
-                Vec::new()
+                self.backup_before_rebuild();
+                match self.rebuild_city_table() {
+                    Ok(()) => match self.load_cities() {
+                        Ok(list) if !list.is_empty() => {
+                            tracing::warn!(
+                                "世界城市库已按预置 seed 重建 city 表: {}",
+                                self.path.display()
+                            );
+                            list
+                        }
+                        Ok(_) => {
+                            tracing::error!("世界城市库重建后仍为空: {}", self.path.display());
+                            Vec::new()
+                        }
+                        Err(e) => {
+                            tracing::error!(
+                                "世界城市库重建后读取失败: {}（{e}）",
+                                self.path.display()
+                            );
+                            Vec::new()
+                        }
+                    },
+                    Err(e) => {
+                        tracing::error!(
+                            "世界城市库按 seed 重建失败: {}（{e}）",
+                            self.path.display()
+                        );
+                        Vec::new()
+                    }
+                }
             }
         }
     }
 
     /// 预置库：文件不存在则写出嵌入 db；旧库 city 行数不符则事务重建 city 表；
-    /// 文件损坏/无法打开则用「临时文件 + rename」整体重建（自定义城市会丢失，日志明示）
+    /// 仅 DatabaseCorrupt/NotADatabase 用「临时文件 + rename」整体重建（自定义城市会丢失）；
+    /// 锁/权限等瞬时错误保留原库，交给下次启动
     fn ensure_seed_db(&self) -> rusqlite::Result<()> {
         if !self.path.exists() {
             self.write_seed_file(&self.path)?;
@@ -234,9 +266,18 @@ impl WorldSearch {
 
     /// 行数不符时从嵌入 seed 重建 city 表：ATTACH 必须在事务外，DELETE/INSERT 包事务
     fn sync_seed_table(&self) -> rusqlite::Result<()> {
+        self.sync_seed_table_impl(false)
+    }
+
+    /// 强制按 seed 重建 city 表（FIX016.04：行级解码失败自愈；保留 custom/geo 表）
+    fn rebuild_city_table(&self) -> rusqlite::Result<()> {
+        self.sync_seed_table_impl(true)
+    }
+
+    fn sync_seed_table_impl(&self, force: bool) -> rusqlite::Result<()> {
         let mut conn = self.open()?;
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM city", [], |r| r.get(0))?;
-        if count == CITY_SEED_COUNT {
+        if !force && count == CITY_SEED_COUNT {
             return Ok(());
         }
         let tmp = self.path.with_extension("seed.tmp");
@@ -273,6 +314,7 @@ impl WorldSearch {
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
     }
 
+    /// 从 SQLite 读 city 表全量快照（按 sort_order 排序）
     fn load_cities(&self) -> rusqlite::Result<Vec<WorldCityEntry>> {
         let conn = self.open()?;
         let mut stmt = conn.prepare(
@@ -288,7 +330,7 @@ impl WorldSearch {
         for mut e in self.custom_cities().unwrap_or_default() {
             if builtin_entry(&e.name).is_some() {
                 // FIX015.11：内置优先——删除同名 custom，避免内置 + custom 双份
-                self.remove_custom(&e.name);
+                let _ = self.remove_custom(&e.name);
                 continue;
             }
             let mut changed = false;
@@ -372,6 +414,8 @@ impl WorldSearch {
             |row| row.get(0),
         ) {
             Ok(v) => v,
+            // 正常 cache miss：与 custom_by_name:544 同口径，不打 WARN
+            Err(rusqlite::Error::QueryReturnedNoRows) => return None,
             Err(e) => {
                 tracing::warn!("世界城市缓存读取失败（TTL 查询）: {e}");
                 return None;
@@ -421,12 +465,19 @@ impl WorldSearch {
         if q.is_empty() || results.is_empty() {
             return;
         }
-        let Ok(mut conn) = self.open() else {
-            return;
+        let mut conn = match self.open() {
+            Ok(conn) => conn,
+            Err(e) => {
+                tracing::warn!("世界城市缓存写入失败（打开城市库）: {e}");
+                return;
+            }
         };
-        let Ok(tx) = conn.transaction() else {
-            tracing::warn!("世界城市缓存事务开启失败");
-            return;
+        let tx = match conn.transaction() {
+            Ok(tx) => tx,
+            Err(e) => {
+                tracing::warn!("世界城市缓存事务开启失败: {e}");
+                return;
+            }
         };
         let now = epoch_secs();
         // FIX014.20：顺手清理过期 query，避免 geo_result 无界增长（清理失败不阻断主写）
@@ -586,20 +637,25 @@ impl WorldSearch {
         }
     }
 
-    /// 删除自定义城市（打开/删除失败日志）
-    pub fn remove_custom(&self, name: &str) {
+    /// 删除自定义城市（打开/删除失败记日志并返 false）
+    pub fn remove_custom(&self, name: &str) -> bool {
         let conn = match self.open() {
             Ok(conn) => conn,
             Err(e) => {
                 tracing::warn!("自定义城市删除失败（打开）: {e}");
-                return;
+                return false;
             }
         };
-        if let Err(e) = conn.execute("DELETE FROM custom_city WHERE name=?1", params![name]) {
-            tracing::warn!("自定义城市删除失败: {e}");
+        match conn.execute("DELETE FROM custom_city WHERE name=?1", params![name]) {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::warn!("自定义城市删除失败: {e}");
+                false
+            }
         }
     }
 
+    /// 打开城市库：1s busy_timeout + user_version 迁移（补表/补列）
     fn open(&self) -> rusqlite::Result<Connection> {
         let conn = Connection::open(&self.path)?;
         // FIX014.7：多实例/AV 瞬时锁不立刻失败；1s 内重试
@@ -655,34 +711,64 @@ impl WorldSearch {
                 created_at INTEGER NOT NULL
              );",
         )?;
-        // 旧库补列（列已存在时报错，忽略即可）
-        let _ = conn.execute(
+        // 旧库补列：按 pragma_table_info 判断，缺列才 ALTER（FIX016.04：不再吞掉非重复列错误）
+        add_column_if_missing(
+            &conn,
+            "geo_result",
+            "country_code",
             "ALTER TABLE geo_result ADD COLUMN country_code TEXT NOT NULL DEFAULT ''",
-            [],
-        );
-        let _ = conn.execute(
+        )?;
+        add_column_if_missing(
+            &conn,
+            "custom_city",
+            "country_code",
             "ALTER TABLE custom_city ADD COLUMN country_code TEXT NOT NULL DEFAULT ''",
-            [],
-        );
-        let _ = conn.execute(
+        )?;
+        add_column_if_missing(
+            &conn,
+            "geo_result",
+            "feature_code",
             "ALTER TABLE geo_result ADD COLUMN feature_code TEXT NOT NULL DEFAULT ''",
-            [],
-        );
-        let _ = conn.execute(
+        )?;
+        add_column_if_missing(
+            &conn,
+            "custom_city",
+            "feature_code",
             "ALTER TABLE custom_city ADD COLUMN feature_code TEXT NOT NULL DEFAULT ''",
-            [],
-        );
-        let _ = conn.execute(
+        )?;
+        add_column_if_missing(
+            &conn,
+            "geo_result",
+            "population",
             "ALTER TABLE geo_result ADD COLUMN population INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
+        )?;
+        add_column_if_missing(
+            &conn,
+            "custom_city",
+            "population",
             "ALTER TABLE custom_city ADD COLUMN population INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
+        )?;
         conn.pragma_update(None, "user_version", 1)?;
         Ok(conn)
     }
+}
+
+/// 旧库补列：仅当 pragma_table_info 显示缺列时 ALTER；非重复列错误向上抛
+fn add_column_if_missing(
+    conn: &rusqlite::Connection,
+    table: &str,
+    column: &str,
+    ddl: &str,
+) -> rusqlite::Result<()> {
+    let exists: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name=?1"),
+        params![column],
+        |row| row.get(0),
+    )?;
+    if exists == 0 {
+        conn.execute(ddl, [])?;
+    }
+    Ok(())
 }
 
 /// 内置城市按名查（世界页 hero/list 渲染用；生产来自 SQLite 快照）
@@ -703,7 +789,7 @@ pub enum DayRel {
     Tomorrow,
 }
 
-/// 城市当地时间快照（PATCH001：世界时钟换算单源）
+/// 周几中文映射（周一..周日）
 const WEEKDAY_CN: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 /// 城市当地时间快照（PATCH001：世界时钟换算单源）
@@ -886,15 +972,19 @@ pub fn passes_city_filter(e: &WorldCityEntry, min_population: i64) -> bool {
     e.population >= min_population
 }
 
-/// 搜索词最大字符数（core/UI 双层上限，FIX015.13）
-pub const MAX_SEARCH_CHARS: usize = 64;
+/// 搜索词最大字符数（base.json `world_search_max_query_chars` 单源；防御上限）
+pub fn max_query_chars() -> usize {
+    crate::static_config::Static::get()
+        .base_i64("world_search_max_query_chars")
+        .max(1) as usize
+}
 
 /// 搜索串归一：截断、小写、去空白/撇号/连字符/点（拼音/英文/中文共用）
 pub fn normalize_query(query: &str) -> String {
     query
         .trim()
         .chars()
-        .take(MAX_SEARCH_CHARS)
+        .take(max_query_chars())
         .collect::<String>()
         .to_lowercase()
         .chars()
@@ -902,6 +992,7 @@ pub fn normalize_query(query: &str) -> String {
         .collect()
 }
 
+/// 单条目是否命中归一化 query（中文/英文/拼音/首字母）
 fn matches_entry(e: &WorldCityEntry, q: &str) -> bool {
     normalize_query(&e.name).contains(q)
         || normalize_query(&e.name_en).contains(q)
@@ -923,6 +1014,7 @@ fn search_rank(e: &WorldCityEntry, q: &str) -> u8 {
     }
 }
 
+/// city 表行 → 条目（feature_code 不在 city 表，固定空串）
 fn row_to_city(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorldCityEntry> {
     Ok(WorldCityEntry {
         name: row.get(0)?,
@@ -940,6 +1032,7 @@ fn row_to_city(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorldCityEntry> {
     })
 }
 
+/// geo_result/custom_city 行 → 条目（含 feature_code/population）
 fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorldCityEntry> {
     Ok(WorldCityEntry {
         name: row.get(0)?,
@@ -964,6 +1057,7 @@ fn geocode_ttl_secs() -> u64 {
         .max(1) as u64
 }
 
+/// 当前 Unix 秒（磁盘缓存/TTL 用；失败回退 0）
 fn epoch_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -999,6 +1093,98 @@ mod tests {
             WorldSearch::with_path(dir.0.join("world_cache.sqlite")),
             dir,
         )
+    }
+
+    fn test_entry(name: &str, feature: &str, population: i64, tz: &str) -> WorldCityEntry {
+        WorldCityEntry {
+            name: name.to_string(),
+            name_en: name.to_string(),
+            pinyin: name.to_string(),
+            initials: name.to_string(),
+            country: "中国".to_string(),
+            country_code: "CN".to_string(),
+            admin1: String::new(),
+            tz: tz.to_string(),
+            lat: 30.0,
+            lon: 120.0,
+            feature_code: feature.to_string(),
+            population,
+        }
+    }
+
+    #[test]
+    fn passes_city_filter_matrix() {
+        // FIX016.17：居民点白名单 + 人口阈值
+        assert!(passes_city_filter(
+            &test_entry("甲", "PPL", 60_000, "Asia/Shanghai"),
+            50_000
+        ));
+        assert!(passes_city_filter(
+            &test_entry("乙", "PPLC", 50_000, "Asia/Shanghai"),
+            50_000
+        ));
+        for feature in ["PPLA3", "PPLA4", "PPLX", "PPLL", "PPLS", "PPLF", "PPLH"] {
+            assert!(
+                !passes_city_filter(&test_entry("丙", feature, 200_000, "Asia/Shanghai"), 50_000),
+                "{feature} 应排除"
+            );
+        }
+        assert!(!passes_city_filter(
+            &test_entry("丁", "AIRP", 200_000, "Asia/Shanghai"),
+            50_000
+        ));
+        assert!(!passes_city_filter(
+            &test_entry("戊", "PPL", 49_999, "Asia/Shanghai"),
+            50_000
+        ));
+    }
+
+    #[test]
+    fn local_matches_dedups_non_adjacent_same_name() {
+        // FIX016.17：同名不同 rank 不相邻时仍只保留一条
+        let (mut search, _dir) = temp_search("dedup_non_adjacent");
+        search
+            .cities
+            .push(test_entry("测试同名", "PPL", 90_000, "Asia/Shanghai"));
+        search
+            .cities
+            .push(test_entry("测试同名", "PPLC", 200_000, "Asia/Shanghai"));
+        let out = search.local_matches("测试同名");
+        assert_eq!(out.len(), 1, "同名候选应全局去重");
+        assert_eq!(out[0].name, "测试同名");
+    }
+
+    #[test]
+    fn store_candidates_filters_invalid_entries() {
+        // FIX016.17：落库前复滤非法 tz/坐标
+        let (search, _dir) = temp_search("store_filter");
+        let valid = test_entry("有效城", "PPL", 100_000, "Asia/Shanghai");
+        let mut bad_tz = test_entry("坏时区", "PPL", 100_000, "Bad/Zone");
+        bad_tz.tz = "Bad/Zone".to_string();
+        let mut bad_lat = test_entry("坏纬度", "PPL", 100_000, "Asia/Shanghai");
+        bad_lat.lat = f64::NAN;
+        search.store_candidates("fixture", &[valid, bad_tz, bad_lat]);
+        let cached = search.cached_any_age("fixture").expect("合法条目应落库");
+        assert_eq!(cached.len(), 1);
+        assert_eq!(cached[0].name, "有效城");
+    }
+
+    #[test]
+    fn bad_city_row_rebuilds_from_seed() {
+        // FIX016.04：单行类型损坏 → 读取失败 → 备份并按 seed 重建 city 表
+        let (search, dir) = temp_search("badrow");
+        let path = dir.0.join("world_cache.sqlite");
+        drop(search);
+        let conn = rusqlite::Connection::open(&path).expect("打开测试库");
+        conn.execute("UPDATE city SET lat='bad' WHERE name='北京'", [])
+            .expect("注入坏行");
+        drop(conn);
+        let rebuilt = WorldSearch::with_path(path);
+        assert!(
+            rebuilt.entry_by_name("北京").is_some(),
+            "坏行应触发 seed 重建并恢复北京"
+        );
+        assert_eq!(rebuilt.cities.len(), CITY_SEED_COUNT as usize);
     }
 
     #[test]
@@ -1209,8 +1395,8 @@ mod tests {
     #[test]
     fn normalize_query_caps_length() {
         // FIX015.13：core 归一化先截断到 64 字符
-        let long = "a".repeat(MAX_SEARCH_CHARS + 10);
-        assert_eq!(normalize_query(&long).chars().count(), MAX_SEARCH_CHARS);
+        let long = "a".repeat(max_query_chars() + 10);
+        assert_eq!(normalize_query(&long).chars().count(), max_query_chars());
     }
 
     #[test]
@@ -1232,7 +1418,7 @@ mod tests {
         };
         assert!(search.add_custom(&entry));
         assert_eq!(search.custom_by_name("测试城"), Some(entry));
-        search.remove_custom("测试城");
+        let _ = search.remove_custom("测试城");
         assert!(search.custom_by_name("测试城").is_none());
     }
 }
@@ -1241,8 +1427,9 @@ mod tests {
 // 输入：搜索串 / geocoding JSON / 自定义城市条目；输出：WorldCityEntry 列表/缓存
 // 逻辑步骤：291 城 SQLite 主表（预置 db；中文/英文/拼音/首字母）→ 未命中查 geo_cache →
 //   调用方用 WeatherClient 代理通道取 geocoding JSON → parse_geocode → 落库
-// 设计理由（PL028）：城市主表启动从预置 world_cache.sqlite 加载；境内表外城市
-//   才请求 geocoding，结果落 exe 同目录 SQLite；拼音由 pinyin crate 本地生成。
+// 设计理由（PL028）：城市主表启动从预置 world_cache.sqlite 加载；本地主表未命中
+//   都会请求 geocoding，结果只保留 CN/HK/TW/MO 后落 exe 同目录 SQLite；拼音由
+//   pinyin crate 本地生成。
 // 异常处理：SQLite 打开/写入失败仅日志并降级空；geocoding 缺字段条目跳过；
 //   无结果返回空列表，不 panic。
 // 关联配置：world_cache.sqlite（exe 同目录）；消费方：interface/world page/settings（pin 迁移）

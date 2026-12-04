@@ -101,7 +101,7 @@ impl crate::pages::Page for crate::pages::WorldPage {
                     &mut self.list_scroll,
                     |ui| {
                         let mut stack = box_stack::BoxStack::new(ui);
-                        let pulse = motion::list_pulse(state, "world");
+                        let pulse = motion::list_pulse(ui.ctx(), state, "world");
                         let pulse_base = crate::theme::layout_f64("list_pulse_base");
                         let pulse_span = crate::theme::layout_f64("list_pulse_span");
                         let last = others.len().saturating_sub(1);
@@ -158,7 +158,7 @@ fn draw_hero(
     ink: &crate::theme::Ink,
     state: &UiState,
 ) {
-    let pulse = motion::list_pulse(state, "world_hero");
+    let pulse = motion::list_pulse(ui.ctx(), state, "world_hero");
     let painter = ui.painter().with_clip_rect(rect);
     let _ = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         crate::layout_probe::rect(ui, "world.hero", rect);
@@ -551,7 +551,7 @@ fn draw_city_row(
     let pin = pin
         .on_hover_text("固定到顶部 hero")
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if pin.clicked() {
+    if crate::widgets::interaction::clicked_or_keyboard(ui, &pin) {
         bus.send(FrontendCommand::SetWorldHero(name.to_string()));
         state.world_hero_city = name.to_string();
         state.list_pulse = Some(("world_hero".to_string(), std::time::Instant::now()));
@@ -601,7 +601,7 @@ fn draw_city_row(
                 "移除城市"
             })
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if del.clicked() {
+        if crate::widgets::interaction::clicked_or_keyboard(ui, &del) {
             if armed {
                 bus.send(FrontendCommand::RemoveWorldCity(name.to_string()));
                 state.armed_delete = None;
@@ -661,12 +661,13 @@ fn draw_footer(
     ui.spacing_mut().item_spacing.y = 0.0;
     crate::layout_probe::rect(ui, "world.footer", rect);
     let mut query = state.world_search_query.clone();
-    let (field_resp, label_box) = field::show_fixed_with_label(
+    let (field_resp, label_box) = field::show_fixed_with_label_limited(
         ui,
         "添加城市",
         "中文 / 英文 / 拼音",
         &mut query,
         rect.width(),
+        accel_core::world_search::max_query_chars(),
     );
     if query != state.world_search_query {
         state.world_search_query = query;
@@ -688,7 +689,7 @@ fn draw_footer(
     // FIX013.16：单行 TextEdit 回车先 surrender_focus，同帧 has_focus 已 false；
     // 用 lost_focus（与倒计时页同一写法）才能收到回车提交
     let enter = field_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if button.clicked() || enter {
+    if crate::widgets::interaction::clicked_or_keyboard(ui, &button) || enter {
         start_search(state, bus);
     }
     label_box
@@ -1099,10 +1100,18 @@ mod tests {
         // 首次空快照会让 tz_of 全 miss；Once 串行一次，避免测试非确定性
         static INIT: std::sync::Once = std::sync::Once::new();
         INIT.call_once(|| {
-            // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
-            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../.temp/world_page")
-                .join(std::process::id().to_string());
+            // FIX015.26/FIX016.30：项目 .temp/ 落点；启动先清旧 pid，避免跨轮累积
+            let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../.temp/world_page");
+            let pid = std::process::id().to_string();
+            if let Ok(entries) = std::fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    if entry.file_name().to_string_lossy() != pid {
+                        let _ = std::fs::remove_dir_all(entry.path());
+                    }
+                }
+            }
+            let dir = root.join(&pid);
             let _ = std::fs::create_dir_all(&dir);
             let _ =
                 accel_core::world_search::WorldSearch::with_path(dir.join("world_cache.sqlite"));

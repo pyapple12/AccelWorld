@@ -200,4 +200,4 @@ fn fade_t(ui: &egui::Ui, id: &str, visible: bool) -> f32 {
 // 设计理由（PL028）：倒计时已有完整滚动视觉；世界时钟需要同一套，抽成组件避免
 //   复制 ~150 行。倒计时沿用原 id_salt 保持滚动位置；探针标签由调用方给。
 // 异常处理：视口高 ≤0.5 跳过；不可滚动时不画浮钮；无 panic 面
-// 关联配置：scroll_* / motion.scroll_* tokens；消费方：countdown/world
+// 关联配置：scroll_* / motion.scroll_* tokens；消费方：countdown/world/alarm

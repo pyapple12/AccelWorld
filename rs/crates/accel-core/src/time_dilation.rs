@@ -68,7 +68,8 @@ pub struct TimeDilation {
     rate: f64,
     /// 整数日长 int(24×rate)——钟面回绕模数与日长显示同口径（FIX003.4）
     day_hours: i64,
-    /// 当日缓存：(日期键, 中文日期, 农历串模板, 今日宜, 今日忌) —— 一天只算一次并落盘
+    /// 当日缓存：日期键 / 中文日期 / 农历模板 / LunarParts / 宜 / 忌 / 节气 / 节日
+    /// —— 一天只算一次并落盘
     day_cache: Mutex<Option<DayCacheEntry>>,
     /// 日缓存文件路径（生产读 base.lunar_cache；测试可注入）
     day_cache_path: PathBuf,
@@ -372,16 +373,29 @@ mod tests {
         assert_eq!(td.day_hours(), 48);
     }
 
-    fn temp_cache(tag: &str) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../.temp/time_dilation");
+    /// 测试沙箱（RAII：drop 即整目录清理；FIX016.30）
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_cache(tag: &str) -> (PathBuf, TempDir) {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/time_dilation")
+            .join(format!("{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("创建 .temp 测试目录");
-        dir.join(format!("{tag}_{}.json", std::process::id()))
+        let path = dir.join("cache.json");
+        (path, TempDir(dir))
     }
 
     #[test]
     fn shichen_updates_across_hours_same_day() {
         // FIX013.23：日缓存只存日期稳定部分，时辰按调用时刻替换
-        let path = temp_cache("shichen");
+        let (path, _guard) = temp_cache("shichen");
         let td = TimeDilation::with_cache_path(2.0, path.clone()).unwrap();
         let morning = td.time_info(local_of(2026, 9, 23, 9, 0, 0, 0));
         assert_eq!(morning.lunar_shichen, "巳时");
@@ -400,13 +414,12 @@ mod tests {
             afternoon.lunar_info
         );
         assert!(!afternoon.lunar_info.contains("巳时"), "时辰不得冻结在缓存");
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]
     fn set_rate_keeps_day_cache() {
         // FIX013.23：原地改倍率保留日缓存，不整体重建
-        let path = temp_cache("set_rate");
+        let (path, _guard) = temp_cache("set_rate");
         let mut td = TimeDilation::with_cache_path(2.0, path.clone()).unwrap();
         let _ = td.time_info(local_of(2026, 9, 23, 9, 0, 0, 0));
         assert!(td.day_cache.lock().unwrap().is_some());
@@ -415,18 +428,16 @@ mod tests {
         assert_eq!(td.day_hours(), 72);
         assert!(td.day_cache.lock().unwrap().is_some(), "缓存应保留");
         assert!(td.set_rate(3.5).is_err(), "非整数仍拒绝");
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]
     fn cache_write_failure_does_not_break_time_info() {
         // 只读/异常路径：写失败只告警，时间信息仍可计算
-        let path = temp_cache("ro_parent");
+        let (path, _guard) = temp_cache("ro_parent");
         std::fs::write(&path, b"not a dir").expect("写占位文件");
         let bad = path.join("child.json");
         let td = TimeDilation::with_cache_path(2.0, bad).unwrap();
         let info = td.time_info(local_of(2026, 9, 23, 9, 0, 0, 0));
         assert_eq!(info.lunar_shichen, "巳时");
-        let _ = std::fs::remove_file(path);
     }
 }

@@ -29,16 +29,29 @@ pub fn show_fixed(
     text: &mut String,
     width: f32,
 ) -> Response {
-    show_fixed_with_label(ui, label, hint, text, width).0
+    show_fixed_with_label(ui, label, hint, text, width, None).0
 }
 
-/// 同 `show_fixed`，额外返回 label 文字盒（供弹层锚定）
+/// 同 `show_fixed_with_label`，附带字符上限（FIX016.15：搜索框消费 core token）
+pub fn show_fixed_with_label_limited(
+    ui: &mut egui::Ui,
+    label: &str,
+    hint: &str,
+    text: &mut String,
+    width: f32,
+    max_chars: usize,
+) -> (Response, egui::Rect) {
+    show_fixed_with_label(ui, label, hint, text, width, Some(max_chars))
+}
+
+/// 同 `show_fixed`，额外返回 label 文字盒（供弹层锚定）；max_chars=None 不限制
 pub fn show_fixed_with_label(
     ui: &mut egui::Ui,
     label: &str,
     hint: &str,
     text: &mut String,
     width: f32,
+    max_chars: Option<usize>,
 ) -> (Response, egui::Rect) {
     let ink = theme::ink();
     let label_font = theme::font_medium(theme::font_size("meta"));
@@ -84,14 +97,16 @@ pub fn show_fixed_with_label(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.spacing_mut().interact_size.y = input_text_h;
-    let resp = child.add(
-        egui::TextEdit::singleline(text)
-            .font(input_font)
-            .frame(egui::Frame::new())
-            .margin(Margin::ZERO)
-            .hint_text(hint)
-            .desired_width(inner.width()),
-    );
+    let mut edit = egui::TextEdit::singleline(text)
+        .font(input_font)
+        .frame(egui::Frame::new())
+        .margin(Margin::ZERO)
+        .hint_text(hint)
+        .desired_width(inner.width());
+    if let Some(limit) = max_chars {
+        edit = edit.char_limit(limit.max(1));
+    }
+    let resp = child.add(edit);
     if resp.has_focus() {
         ui.painter().rect_stroke(
             input_rect.expand(1.0),

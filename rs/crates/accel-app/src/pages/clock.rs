@@ -960,11 +960,11 @@ fn draw_dial(
     // 金圈：加速日进度环（厚度 2–10×scale），跨日 1s 平滑，不消失
     let ring_min = crate::theme::layout_f64("clock_dial_ring_min") * scale;
     let ring_target = (progress * ring).max(ring_min);
-    let ring_fade_s = crate::theme::layout_f64("clock_dial_ring_fade_ms") / 1000.0;
-    let ring_thickness = ui.ctx().animate_value_with_time(
+    let ring_thickness = crate::widgets::motion::anim(
+        ui.ctx(),
         egui::Id::unique("clock_ring_thickness"),
         ring_target,
-        ring_fade_s,
+        crate::theme::layout_f64("clock_dial_ring_fade_ms"),
     );
     draw_ring(
         ui,

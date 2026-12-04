@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.7.9（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口）
+> 当前版本：0.6.7.10（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；FIX016.01–37 审计修复与观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 布局已实施（闹钟页对齐倒计时，接线待后续）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：860 项已完成，0 项待后续（FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A014 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24。
+> 当前状态：885 项已完成，0 项待后续（FIX016 25/25 完成 + 条件豁免 11 + 撤回 1；FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A016 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
@@ -1265,7 +1265,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 ### FIX015: 第15轮审计修复 [audit#A015]
 
 > 方案：`z.plan.md` 附录 A015；按 P2 → P3 顺序执行，文档与代码随任务组收口。
-> 本组状态：已完成 32/32（.01–.04、.06、.08、.09、.11–.14、.16、.17、.19、.21–.24、.26、.28–.40）；条件豁免 8（.05/.07/.10/.15/.18/.20/.25/.27，不计）；0 待办。A015 观察项已归拢（4 修复 + 5 新增条件 + 16 永久）。
+> 本组状态：已完成 32/32（.01–.04、.06、.08、.09、.11–.14、.16、.17、.19、.21–.24、.26、.28–.40）；条件豁免 8（.05/.07/.10/.15/.18/.20/.25/.27，不计）；0 待办。A015 观察项已归拢（4 修复 + 5 新增条件 + 2 并入现有条件 + 16 永久）。
 > 2026-12-04 验证：`ci.ps1` ALL_GREEN，290 测试（app 128 + bin 1 + core 161）；UI_SHOT 960×720 / 560×420 六页 ok。
 
 - [x] FIX015.01 [P2] 重复闹钟同分钟误触发 —— `alarm.rs:271-293` 的 `should_trigger_on` 只判 HH:MM+星期；add/replace/toggle-on 用注入 now 预置 `last_triggered[id]` 为当前分钟。验证：补“当前分钟启用不响、下周同分钟响”单测。（2026-12-04 完成：新增 `minute_key`/`arm_guard` 单源；`add_alarm` 接 now；add/replace/toggle 三处预置；新增 3 个当分钟/下周测试；281 全量通过）
@@ -1324,3 +1324,50 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] FIX015.38 [P3] 闰日跨世纪测试 —— `countdown_input.rs` 补“扫描 0..=8、最大闰年间隔 8”注释 + `leap_day_searches_across_century`（2096→2104）。验证：core 161 通过。
 - [x] FIX015.39 [P3] 窗口版本测试字面量 —— `window.rs::window_title_reads_version` 改用合成串 `1.2.3.4`，不绑定当前版本。验证：ci 全绿。
 - [x] FIX015.40 [P3] 观察项收口复验 —— `pwsh rs/ci.ps1` ALL_GREEN；UI_SHOT 960×720；A015 观察项表删除并归拢到豁免表。验证：290 测试 + 截图六页 ok。
+
+### FIX016: 第16轮审计修复 [audit#A016]
+
+> 方案：`z.plan.md` 附录 A016；按 P2 → P3 顺序执行，文档与代码随任务组收口。
+> 本组状态：已完成 25/25（24 项修复 + 收尾验证）；条件豁免 11；撤回 1；0 待办。A016 观察项已归拢到永久/条件豁免表，原文表删除。
+> 2026-12-04 验证：`cargo test --workspace` 305 通过（app 134 + bin 1 + core 170）；clippy `-D warnings` 通过；`ci.ps1` ALL_GREEN；UI_SHOT 960×720 / 560×420 六页 ok。
+
+> FIX016.01 已撤回（2026-12-04）：盘下读数「现实」值偏移是既定策略，不是缺陷；用户明确撤回，不改代码。A016 已同步标注。
+
+- [x] FIX016.02 [P2] 倒计时目标排序 —— 收集后 `sort_targets` 按 `at` 稳定升序；`list_pulse` 改 `countdown:<name>` 按目标名匹配；补乱序/同刻/脉冲 key 测试。验证：`sort_targets_orders_by_at_and_keeps_ties_stable`、`list_pulse_matches_key` 通过。
+- [x] FIX016.03 [P2] 倒计时错误文案溢出 —— 长提示改「时刻格式不支持」、DST 改「本地时刻不存在」；错误绘制按「目标时刻」标签右侧空间 `text_fit`，截断时挂 hover 全文。验证：`error_text_fits_time_column_at_min_width` 通过（310 宽不截断）；app 134 测试通过。
+- [x] FIX016.04 [P2] 城市主表自愈 —— `load_cities` 解码失败先备份，再强制按 seed 重建 city 表（保留 custom/geo）；`ALTER` 改 `pragma_table_info` 缺列才执行；补坏行测试。验证：`bad_city_row_rebuilds_from_seed` 通过。
+- [x] FIX016.06 [P2] 拖动倍率 Tick 冻结 —— period 变化不再重置当前 tick 截止，仅更新后续周期；测试改为合法整数档 11..60 爆发，500ms 内必须收到 Tick 且爆发未结束。验证：`tick_not_starved_by_command_burst` 通过。
+- [x] FIX016.07 [P3] 注释/说明区漂移族 —— 241→291、退役 timezone/基准时区、`>2027`、`y.problems#8`、data/mod 数据源、parity/%TEMP 清除、`DayCacheEntry` 8 项、`lib.rs` 依赖方向、world_search 补 `///`/恢复/上限/geocode 描述。验证：`rg` 对账。
+- [x] FIX016.08 [P3] 文档版本/锚点/尺寸对账 —— u 文档 0.6.7.9；B12 `draw_bottom`；B15 28/24；错误行具体文案；闹钟内联错误；删 0.5 收号；`w.study` 目标卡 50.0；m.milestone 32；x.progress 补 2 条并入；README timezones 仅测试。验证：`rg` 对账。
+- [x] FIX016.09 [P3] 世界缓存 miss 假 WARN —— `cached_rows` 对 `QueryReturnedNoRows` 直接 `None`，其余错误保留 warn。验证：空缓存查询返回 None；首次搜索不再产生假 WARN。
+- [x] FIX016.10 [P3] 世界写/删失败语义 —— 打开/事务错误带详情；`remove_custom` 返 `bool`，`remove_world_city` 聚合后再决定回执。验证：core 168 测试通过。
+- [x] FIX016.11 [P3] 天气响应分类 —— 显式判 2xx；3xx/4xx/5xx 归 Network；`json()` 解码错误 Parse，读体超时/body 归 Network；补 302 测试。验证：`redirect_classified_as_network` 通过。
+- [x] FIX016.13 [P3] stale 文案与重试一致性 —— `stale_failure_reason` 增 `retryable`；不可重试源去掉「稍后自动重试」。验证：`retryable_failure_reason_frontloads_action` 覆盖两种源。
+- [x] FIX016.14 [P3] 倒计时命令预检 —— 命令层先 trim/过去/同名预检，再调用方法；拒绝不发 `ConfigSaved(false)`。验证：core 全量测试通过。
+- [x] FIX016.15 [P3] 可调参数 token 化 —— `ui.json` 增 `rate_key_commit_ms=400`、`weather_fade_ms=160`；`base.json` 增 `world_search_max_query_chars=64`；`world_search::max_query_chars()` 单源；`field` 有限长入口；世界输入框 `char_limit`；rate/weather 消费 token。验证：`rg` 无 `400/0.16/MAX_SEARCH_CHARS` 硬编码。
+- [x] FIX016.17 [P3] 世界/天气测试锚定 —— 新增 `passes_city_filter_matrix`、不同 rank 非相邻同名去重、store 复滤、`proxy_label` 脱敏、磁盘缓存年龄边界、weather RAII。验证：新增用例全绿（core 168）。
+- [x] FIX016.20 [P3] ForceExit 诊断 —— 按 `exit_save_acked` 分两档日志：已确认 / 回执未确认或超时；退出码保持 0。验证：`exit_save_acked` 测试与编译通过。
+- [x] FIX016.23 [P3] 减少动效覆盖 —— 新增 `motion::pulse_progress`，`list_pulse` 带 ctx 并在 reduce 时直取 1.0；金圈改 `motion::anim`。验证：`pulse_respects_reduce_motion`、`list_pulse_matches_key` 通过。
+- [x] FIX016.25 [P3] 键盘一致性 —— 新增 `widgets::interaction::clicked_or_keyboard`；主按钮/pin/delete/闹钟重复钮/重置接入 Enter/Space；闹钟页脚补 Enter/lost_focus；重复钮/重置补焦点环。验证：`activation_matrix` 通过；用户判定完成，桌面 Tab+Enter 走查不再执行。
+- [x] FIX016.29 [P3] text_fit O(n²) —— 单行 galley glyph advance 线性累加，异常字体/多行回退旧算法；保留极窄盒/空串语义。验证：`linear_fit_matches_quadratic` 通过。
+- [x] FIX016.30 [P3] 测试 `.temp` 清理 —— file_io/day_cache/time_dilation/weather 改 RAII 沙箱；world 页测试启动清理旧 pid（当前 pid 保留到进程退出，保证无跨轮累积）。验证：core/app 全量测试通过。
+
+> FIX016.05 已定案条件豁免（2026-12-04）：启动 5s 窗口内需“前序错过 + 当分钟闹钟/保存”同时成立；用户判断概率低。真机出现漏补或日志证明启动 5s 内 SaveNow 稳定覆盖基线时重评。
+> FIX016.12 已定案条件豁免（2026-12-04）：需快速 A→B→A→B + 网络失败 + 旧请求在飞，未复现。真实日志/复现时重评。
+> FIX016.16 已定案条件豁免（2026-12-04）：多音字为开放集，中文/英文可搜；用户明确不必包山包海。真实用户反馈具体城市时补别名表。
+> FIX016.18 已定案条件豁免（2026-12-04）：实钟恰计划分钟 00 秒启用窗口极窄；VirtualClock 复现或真机漏响时重评。
+> FIX016.19 已定案条件豁免（2026-12-04）：hover `text_meta` 对比度 4.42:1，用户目测良好、接受不修；无障碍成为发布要求或视觉反馈时重评。
+> FIX016.21 已定案条件豁免（2026-12-04）：自定义铃声无 UI 选择器，仅旧配置/手编可达；恢复选择器或用户反馈无声时重评。
+> FIX016.22 已定案条件豁免（2026-12-04）：当前 `font_family=MiSans`；不为未来换字体写冗余分支，实际换族时重评。
+> FIX016.24 已定案条件豁免（2026-12-04）：需保存失败或 UI/后端校验竞态；正常预校验下少见。真实保存失败后复现时重评。
+> FIX016.26 已定案条件豁免（2026-12-04）：未知 pin 仅旧档/手编可达；迁移旧配置或 custom 快照读取失败时重评。
+> FIX016.27 已定案条件豁免（2026-12-04）：API 常态 24 点，<4 点仅异常桩；真实短数据时重评。
+> FIX016.28 已定案条件豁免（2026-12-04）：非法候选仅旧 SQLite/非法 tz 可达；实际出现时再补 UI 预检/事件。
+
+- [x] FIX016.31 [P3] 收尾验证 —— `pwsh rs/ci.ps1` ALL_GREEN；UI_SHOT 960×720 + 560×420；A016 状态与 FIX016 勾选同步；README/u 文档/AGENTS 连带清单复核。验证：305 测试 + 两套截图六页全 `ok`，工作区干净。
+- [x] FIX016.32 [P3] 字体启动复制 —— `window.rs` 两处 `FontData::from_owned(bytes.to_vec())` 改 `from_static`，MiSans 三档（约 20.5MB）改编译期借用，启动不再复制。验证：`ci.ps1` ALL_GREEN；UI_SHOT 960×720 中文字形/字重正常。
+- [x] FIX016.33 [P3] 天气磁盘缓存原子写 —— `disk_cache_write` 改 `file_io::write_text_atomic`（同目录 tmp + rename + 10/20/30ms 重试），崩溃/AV 占用不留下半截最终文件；读侧损坏回退不变。验证：`fetch_failure_serves_disk_stale` 等缓存用例通过。
+- [x] FIX016.34 [P3] 标点-only 查询 —— `search_world_cities` 先 `normalize_query` 判空（空白/`'`/`-`/`.`/`’` 归一后为空），直接返回空列表，不发 geocode。验证：`punctuation_only_query_returns_empty`（`...` 2s 内返回空）。
+- [x] FIX016.35 [P3] 默认 pin 重复解析 —— `UserConfig::default` 先绑定 `default_pins`，`world_pins` 与 `world_hero_city` 共用一次 `base_str_list`。验证：`UserConfig::default` 相关测试通过。
+- [x] FIX016.36 [P3] 倒计时 `at` 不 trim —— 装载时 `at` 取 `.trim()` 后再 `parse_date_text`，手改/旧档首尾空白不再剔除。验证：`countdown_at_trims_surrounding_whitespace`（保留并规范为 `2027-05-01 10:00:00`）。
+- [x] FIX016.37 [P3] 日缓存 rename 无重试 —— `day_cache::save` 改复用 `file_io::write_text_atomic`（tmp + rename + AV 占用重试），失败只 warn，不阻塞时间推进。验证：`day_cache` 往返/版本用例通过。

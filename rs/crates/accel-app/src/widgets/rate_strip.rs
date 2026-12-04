@@ -194,19 +194,20 @@ pub fn show(
     if let Some(r) = changed {
         on_change(r);
     }
-    // 键盘步进 400ms 去抖落盘（FIX013.34）；拖动/点击走下方即时提交
+    // 键盘步进去抖落盘（FIX013.34/FIX016.15：时长读 motion.rate_key_commit_ms）
     let now = ui.ctx().input(|i| i.time);
+    let commit_ms = crate::theme::motion_ms("rate_key_commit_ms").max(1.0);
     if key_stepped {
         ui.memory_mut(|m| m.data.insert_temp(commit_id, now));
         ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(400));
+            .request_repaint_after(std::time::Duration::from_millis(commit_ms as u64));
     } else if let Some(last_step) = ui.memory(|m| m.data.get_temp::<f64>(commit_id)) {
-        if key_commit_due(last_step, now) {
+        if key_commit_due(last_step, now, commit_ms as f64 / 1000.0) {
             ui.memory_mut(|m| m.data.remove::<f64>(commit_id));
             on_commit(*rate);
         } else {
             ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(400));
+                .request_repaint_after(std::time::Duration::from_millis(commit_ms as u64));
         }
     }
     if resp.drag_stopped() || resp.clicked() {
@@ -356,9 +357,9 @@ pub fn show(
     );
 }
 
-/// 键盘落盘去抖（纯函数）：最后步进后满 400ms 返回 true
-fn key_commit_due(last_step_s: f64, now_s: f64) -> bool {
-    now_s - last_step_s >= 0.4
+/// 键盘落盘去抖（纯函数）：最后步进后满 commit_s 返回 true
+fn key_commit_due(last_step_s: f64, now_s: f64, commit_s: f64) -> bool {
+    now_s - last_step_s >= commit_s
 }
 
 // ===== src/widgets/rate_strip.rs 说明区 =====
@@ -375,10 +376,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keyboard_commit_waits_400ms() {
-        // FIX013.34：0.399s 不提交，0.400s 恰提交
-        assert!(!key_commit_due(10.0, 10.399));
-        assert!(key_commit_due(10.0, 10.400));
+    fn keyboard_commit_uses_configured_window() {
+        // FIX013.34/FIX016.15：0.399s 不提交，0.400s 恰提交；阈值由调用方传入
+        assert!(!key_commit_due(10.0, 10.399, 0.4));
+        assert!(key_commit_due(10.0, 10.400, 0.4));
+        assert!(!key_commit_due(10.0, 10.249, 0.25));
+        assert!(key_commit_due(10.0, 10.250, 0.25));
     }
 
     #[test]

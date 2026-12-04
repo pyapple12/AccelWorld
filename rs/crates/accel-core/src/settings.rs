@@ -79,28 +79,21 @@ pub struct UserConfig {
 }
 
 impl Default for UserConfig {
-    /// 默认值单源：rate/theme/city/timezone/pins 全部现取 base.json token
+    /// 默认值单源：rate/theme/city/pins 全部现取 base.json token
     /// （Python default_factory 语义对等——配置期求值而非编译期常量）
     fn default() -> Self {
         let base = Static::get();
+        // FIX016.35：同一 token 只解析一次，pins/hero 共用
+        let default_pins = base.base_str_list("default_world_pins");
         UserConfig {
             time_dilation_rate: base.base_f64("default_rate"),
             theme: base.base_str("default_theme").to_string(),
             last_city: base.base_str("default_city").to_string(),
-            world_pins: base
-                .base_str_list("default_world_pins")
-                .into_iter()
-                .map(String::from)
-                .collect(),
+            world_pins: default_pins.iter().map(|p| (*p).to_string()).collect(),
             countdown_targets: Vec::new(),
             window_geometry: None,
             alarms: Vec::new(),
-            world_hero_city: base
-                .base_str_list("default_world_pins")
-                .first()
-                .copied()
-                .unwrap_or("")
-                .to_string(),
+            world_hero_city: default_pins.first().copied().unwrap_or("").to_string(),
             weather_use_proxy: base.base_i64("default_weather_use_proxy") != 0,
             weather_proxy: base.base_str("default_weather_proxy").to_string(),
             last_run_at: String::new(),
@@ -188,7 +181,7 @@ impl UserConfig {
                             .and_then(Value::as_str)
                             .unwrap_or("")
                             .trim();
-                        let at = item.get("at").and_then(Value::as_str).unwrap_or("");
+                        let at = item.get("at").and_then(Value::as_str).unwrap_or("").trim();
                         if name.is_empty() {
                             // FIX010.8 / FIX013.31：空名或纯空白（含非对象条目）剔除留痕
                             tracing::warn!("倒计时目标名称为空（或条目非对象），剔除");
@@ -311,7 +304,8 @@ pub fn save(path: &Path, config: &UserConfig) -> bool {
 //   ③JSON 文本含 NaN/Infinity 字面量时 Python json 容忍并按脏值过滤（不转存），
 //   serde_json 判解析失败走损坏转存——两路径终点同为默认值，副作用差异仅 .bak 生成与否
 //   （FIX006.13：原重复的 ③「alarms 本期 Vec<Value> 透传」与 ② 自相矛盾，已删并重排）
-// 关联依赖：static_config（默认值单源）/ util::file_io（原子写/转存/白名单）
+// 关联依赖：static_config（默认值单源）/ util::file_io（原子写/转存/白名单）/
+//   world_search（world_pins 的 IANA→城市名迁移）
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,14 +313,14 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    /// 测试沙箱目录（RAII：drop 即整目录清理——A008 #15，与 parity.rs 同款模式，
-    /// 断言失败不再残留 %TEMP%/accel_settings_*）
+    /// 测试沙箱目录（RAII：drop 即整目录清理——与 file_io TempRoot 同款模式，
+    /// 断言失败不再残留 .temp/settings）
     struct SandboxDir(PathBuf);
 
     impl SandboxDir {
         fn new(tag: &str) -> Self {
             // 每测试独立目录（并行测试同进程不得共用配置路径）；先清同 pid 上次残留
-            // FIX015.26：项目 .temp/ 落点（用户 %TEMP% 零新增）
+            // FIX015.26：项目 .temp/ 落点（用户临时目录零新增）
             let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../../.temp/settings")
                 .join(format!("{tag}_{}", std::process::id()));
@@ -504,6 +498,16 @@ mod tests {
         };
         assert!(save(&path, &cfg));
         assert_eq!(load(&path), cfg);
+    }
+
+    #[test]
+    fn countdown_at_trims_surrounding_whitespace() {
+        // FIX016.36：手改/旧档 at 首尾空白不应导致目标被剔除
+        let cfg = UserConfig::from_json_value(&serde_json::json!({
+            "countdown_targets": [{"name": "空格", "at": " 2027-05-01 10:00 "}]
+        }));
+        assert_eq!(cfg.countdown_targets.len(), 1, "首尾空白不应剔除");
+        assert_eq!(cfg.countdown_targets[0].at, "2027-05-01 10:00:00");
     }
 
     #[test]

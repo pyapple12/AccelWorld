@@ -406,12 +406,12 @@ pub fn get_lunar_bundle_full(now: DateTime<Local>) -> LunarBundle {
 //   西式节日表本地匹配 → 节日三级兜底（T1 农历节日 → T2 holidays.json → T3 表）；
 //   节日派生：三年轮（去年+当年+次年）扫法定 holidays 表合并 + LUNAR_FESTIVAL_RULES
 //   全部 8 项农历规则 + 清明节气表取值 + 除夕回退（腊月最后一天），horizon 365
-//   天过滤后按日升序出 chips（除夕回退 = 腊月最后一天，无「除夕」键年份走此路）
+//   天过滤后按日升序出 chips（除夕 = 春节前一天，即腊月最后一天，每年计算，不依赖「除夕」键）
 // 设计理由：三分法出入清单（z.plan B'）实测定案——lunar-rust 与 lunar-python 同源，
 //   六字段 749 条比对全等直调；时辰/财神/西式节日三表纯移植；T2 数据文件化将
-//   chinese-calendar 依赖固化为静态数据（年末维护改为重跑导出脚本，y.problems#7
+//   chinese-calendar 依赖固化为静态数据（年末维护改为重跑导出脚本，y.problems#8
 //   春节日期部分根治——节假日随数据文件更新不再随依赖版本漂移）
-// 降级路径：年份超 holidays 范围（>2026）→ T2 空表继续走 T3/空串，不 panic
+// 降级路径：年份超 holidays 范围（>2027）→ T2 空表继续走 T3/空串，不 panic
 //   （对齐 Python NotImplementedError 捕获）；lunar-rust 天文算法无年份上限
 // 已知偏移：①T2 中文名在导出期经 HOLIDAY_TRANSLATION 中文化，运行时不需翻译表
 //   （Python 运行时翻译）；②T1 优先级实测：除夕等农历节日覆盖 T2 跨度名（与
