@@ -255,15 +255,7 @@ pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// 间距 token → 逻辑点（spacing.{key}——UIR2 新域：页面/卡内间距不再写魔法数）
-pub fn spacing(key: &str) -> f32 {
-    static C: OnceLock<Mutex<HashMap<String, f32>>> = OnceLock::new();
-    cached(&C, key, || {
-        Static::get().ui_nested_i64("spacing", key) as f32
-    })
-}
-
-/// 动效时长 token → 秒（motion.{key}——PL016.06 三级动效单源；0.001 精度足够）
+/// 动效时长 token → 毫秒（motion.{key}——PL016.06 三级动效单源）
 pub fn motion_ms(key: &str) -> f32 {
     static C: OnceLock<Mutex<HashMap<String, f32>>> = OnceLock::new();
     cached(&C, key, || {
@@ -298,7 +290,7 @@ pub(crate) fn cached<T: Clone + 'static>(
     let mut m = cache
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
-        .expect("token 缓存锁中毒");
+        .unwrap_or_else(|e| e.into_inner());
     if let Some(v) = m.get(key) {
         return v.clone();
     }
@@ -469,11 +461,11 @@ mod tests {
 
     #[test]
     fn spacing_scale_monotonic() {
-        // UIR2 验收：间距阶严格递增（xs<sm<md<lg<xl）
-        let names = ["xs", "sm", "md", "lg", "xl"];
+        // UIR2 验收：仅保留实际消费的 xs/sm 两阶
+        let names = ["xs", "sm"];
         for w in names.windows(2) {
             assert!(
-                spacing(w[0]) < spacing(w[1]),
+                spacing_f32(w[0]) < spacing_f32(w[1]),
                 "间距阶 {} 应小于 {}",
                 w[0],
                 w[1]

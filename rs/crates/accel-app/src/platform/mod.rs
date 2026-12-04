@@ -59,6 +59,23 @@ pub mod hotkey {
         pub fn poll(&self) -> Vec<HotkeyKind> {
             Vec::new()
         }
+
+        /// 与 Windows 同接口：非 Windows 永远没有退出热键（FIX014.3）
+        pub fn has_quit(&self) -> bool {
+            false
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::HotkeyHandles;
+
+        #[test]
+        fn non_windows_hotkey_stub_is_empty() {
+            let handles = HotkeyHandles;
+            assert!(!handles.has_quit());
+            assert!(handles.poll().is_empty());
+        }
     }
 }
 

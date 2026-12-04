@@ -65,7 +65,10 @@ mod tests {
 
     #[test]
     fn notify_smoke_no_panic() {
-        // 冒烟：通知发送成功/失败两态皆不 panic（受限环境 toast 可能被策略拒绝）
+        // FIX014.17：默认不弹真实系统通知；需要时显式开启
+        if std::env::var("ACCELWORLD_TEST_NOTIFY").as_deref() != Ok("1") {
+            return;
+        }
         let r1 = notify_alarm("响铃", "07:30");
         let r2 = notify_alarm("  ", "08:00"); // 空标签回退文案路径
         let r3 = notify_save_failed();

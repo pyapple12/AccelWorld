@@ -6,6 +6,10 @@ pub fn fit(ui: &egui::Ui, text: &str, font: &egui::FontId, max_w: f32) -> (Strin
     if text.is_empty() {
         return (String::new(), false);
     }
+    // FIX014.21：零/负宽盒不返回“…”造成溢出
+    if max_w <= 0.0 {
+        return (String::new(), true);
+    }
     let width = |s: &str| {
         ui.painter()
             .layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::WHITE)
@@ -33,5 +37,5 @@ pub fn fit(ui: &egui::Ui, text: &str, font: &egui::FontId, max_w: f32) -> (Strin
 // 输入：Ui、原文本、字体、可用宽；输出：(截断文本, 是否截断)
 // 逻辑步骤：整串先量宽 → 未超宽原样返回 → 逐字符试排，留出「…」宽 → 补省略号
 // 设计理由：FIX013.31/32 三处长文本缺陷共用一套算法；按字符切保证 CJK UTF-8 边界安全
-// 异常处理：空串返回空；max_w ≤ 0 时结果只剩「…」；无 panic 面
+// 异常处理：空串返回空；max_w ≤ 0 时返回空串并标记截断；无 panic 面
 // 关联配置：调用方传入各自盒宽；消费方：pages/weather、pages/countdown、pages/world、pages/alarm

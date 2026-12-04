@@ -268,7 +268,7 @@ pub fn load(path: &Path) -> UserConfig {
 /// world_pins 域迁移（FIX007.2 双向兼容读）：城市名保持；旧存档 IANA 串映射为
 /// 城市名（FIX006.1 期 IANA 存储丢失同 tz 多城身份）；两域皆不收的值原样保留
 /// （显示侧回显、走时占位）——迁移幂等，下次落盘即固化
-fn normalize_world_pins(pins: &mut [String]) {
+fn normalize_world_pins(pins: &mut Vec<String>) {
     for pin in pins.iter_mut() {
         if crate::world_search::by_name(pin).is_some() {
             continue;
@@ -277,6 +277,9 @@ fn normalize_world_pins(pins: &mut [String]) {
             *pin = name.to_string();
         }
     }
+    // 旧存档可含重复项、IANA 迁移后也可能同名：去重保序，避免世界页重复行
+    let mut seen = std::collections::HashSet::new();
+    pins.retain(|pin| seen.insert(pin.clone()));
 }
 
 /// 保存用户配置（Python save_config 对等）：原子写，白名单外/IO 失败记日志返 false
@@ -436,6 +439,24 @@ mod tests {
             "IANA 应迁移为城市名；未知值原样保留"
         );
         assert_eq!(cfg.world_hero_city, "北京", "旧档无 hero 时取迁移后第一项");
+    }
+
+    #[test]
+    fn world_pins_duplicates_removed_on_load() {
+        // FIX014 观察项：旧存档重复项与 IANA 迁移同名项去重保序
+        let sandbox = SandboxDir::new("pindedup");
+        let path = sandbox.path();
+        let _db =
+            crate::world_search::WorldSearch::with_path(path.with_file_name("world_cache.sqlite"));
+        let legacy = serde_json::json!({
+            "world_pins": ["北京", "Asia/Shanghai", "东京", "北京"]
+        });
+        std::fs::write(&path, legacy.to_string()).expect("写旧存档失败");
+        assert_eq!(
+            load(&path).world_pins,
+            vec!["北京".to_string(), "东京".to_string()],
+            "重复项与迁移同名项应只保留首次出现"
+        );
     }
 
     #[test]

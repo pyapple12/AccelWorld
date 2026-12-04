@@ -165,7 +165,7 @@ impl ThemePref {
 pub enum FrontendCommand {
     /// 实时生效（滑杆拖动，不落盘——对齐 set_rate 轻量路径）
     SetRate(f64),
-    /// 内聚落盘（校验+重建+持久化——对齐 apply_rate）
+    /// 内聚落盘（校验+重建+持久化——总线 ApplyRate 保存路径）
     ApplyRate(f64),
     RefreshWeather {
         city: String,
@@ -204,8 +204,10 @@ pub enum FrontendCommand {
     SetWindowGeometry {
         geometry: String,
     },
-    /// 立即汇总落盘（退出前保存）
-    SaveNow,
+    /// 立即汇总落盘（退出前保存）；request_id 用于回执身份（0=非退出/热键保存）
+    SaveNow {
+        request_id: u64,
+    },
     Quit,
 }
 
@@ -244,6 +246,11 @@ pub enum BackendEvent {
     /// 列表变更后回推全量（UI 无状态重建）
     AlarmsChanged(Vec<Alarm>),
     ConfigSaved(bool),
+    /// SaveNow 专用回执（FIX014.4）：request_id 与命令一致，避免几何等 ConfigSaved 冒充
+    SaveNowDone {
+        request_id: u64,
+        ok: bool,
+    },
     RateChanged(f64),
     /// 倍率被拒（越界/非法）——A005 #19：失败也必须回推，UI 据此回退乐观更新
     RateRejected(f64),
@@ -264,15 +271,17 @@ pub enum BackendEvent {
 // 协议 v1.1（2026-10-23，UIR.7）：FrontendCommand 扩 SetWindowGeometry（窗口
 //   几何记忆契约，17 变体——「协议 v1 定死」自本条起为「演进须登记」口径）
 // 协议 v1.2（2026-11-20，PL027）：FrontendCommand 扩 SetWeatherProxy（18 变体）
-// 协议 v1.3（2026-11-22，PL029）：退役 SetWeatherCity（19 变体——PL028 已扩三变体）
+// 协议 v1.3（2026-11-22，PL029）：退役 SetWeatherCity（20 变体——PL028 已扩三变体）
 // 协议 v1.4（2026-12-02，PL033）：FrontendCommand 扩 StartQuickAlarm；BackendEvent
 //   扩 QuickAlarmStarted / QuickAlarmTriggered（一次性快速闹钟，仅内存不持久化）
 // 协议 v1.5（2026-12-02，PL033.09）：FrontendCommand 扩 CancelQuickAlarm；
 //   BackendEvent 扩 QuickAlarmCancelled（Hero 重置图标清空目标，不响铃）
 // 协议 v1.6（2026-12-03，PL034）：FrontendCommand 扩 CheckMissedAlarms；
 //   BackendEvent 扩 MissedAlarms（启动补提醒；单次卡后端删除）
-// 协议 v1.6（2026-12-02，PATCH001）：退役 AddWorldCity（统一 AddWorldCityEntry，
+// 协议 v1.6 补记（2026-12-02，PATCH001）：退役 AddWorldCity（统一 AddWorldCityEntry，
 //   内置名由后端内置优先）与 SetTheme（仅深色定案后零生产调用）
+// 协议 v1.7（2026-12-04，FIX014.4）：SaveNow 带 request_id；BackendEvent 扩
+//   SaveNowDone（退出保存专用回执，避免几何 ConfigSaved 提前放行）
 // 关联依赖：serde/chrono/alarm（数据形状）；消费方：interface（分发）/ app bus
 #[cfg(test)]
 mod tests {

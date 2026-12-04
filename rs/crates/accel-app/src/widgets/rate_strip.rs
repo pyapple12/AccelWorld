@@ -54,9 +54,14 @@ pub fn show(
 ) {
     let ink = crate::theme::ink();
     let width_max = crate::theme::layout_f32("rate_width_max");
-    let width = ui
-        .available_width()
-        .clamp(crate::theme::layout_f32("rate_width_min"), width_max);
+    let width_min = crate::theme::layout_f32("rate_width_min");
+    let available = ui.available_width();
+    // 抽屉动画早期可用宽可小于下限：取可用宽而非钳到 220，避免横向溢出
+    let width = if available < width_min {
+        available.max(0.0)
+    } else {
+        available.clamp(width_min, width_max)
+    };
     let track_box_h = crate::theme::layout_f32("rate_track_box");
     let track_thickness = crate::theme::layout_f32("rate_track");
     let label_track_gap = crate::theme::layout_f32("rate_label_track_gap");

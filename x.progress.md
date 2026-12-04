@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.7.7（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口）
+> 当前版本：0.6.7.8（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 布局已实施（闹钟页对齐倒计时，接线待后续）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：798 项已完成，0 项待后续；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24。
+> 当前状态：828 项已完成，0 项待后续（FIX014 31/31 完成 + .19 条件豁免；A009–A014 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
@@ -1047,7 +1047,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ### FIX013: 第13轮审计修复 [audit#A013]
 
-> 来源：`z.plan.md` 附录 A013（Rust 侧第 9 轮全量审计，2026-11-22）；范围 37 条（P1×1 / P2×16 / P3×19 + 收尾 1）。
+> 来源：`z.plan.md` 附录 A013（Rust 侧第 9 轮全量审计，2026-11-22）；范围 38 条（P1×1 / P2×16 / P3×19 + 收尾 2）。
 > 观察项 29 条经用户复核全部维持观察级，不进入本组；A013 报告仍保留回落理由。
 > 执行顺序：P1 → P2 → P3；每项先复现/写失败测试，再修，最后跑四关卡。
 > 2026-11-22 本轮完成 01–17（P1×1 + P2×16，含 10/13 最低成本防御；D 类残余登记 A013 永久豁免）；18–36 P3 与 37 收尾留待后续。
@@ -1171,7 +1171,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 ### PL034: 闹钟卡盒子化与重复逻辑 [plan#PL034]（版本 V0.6.7.5）
 
 > 方案：`z.plan.md` 附录 PL034；卡片改为两行盒子布局，接通重复圆按钮、单次删卡、启动与睡眠补提醒。
-> 本组状态：盒子化 1/1 完成；一次性/循环编辑入口待确认（本轮只调研与建议）。
+> 本组状态：盒子化 1/1 + 重复/补提醒 1/1 完成（2/2）。
 
 - [x] PL034.01 [P1] 闹钟卡盒子化与重复圆按钮 —— 新增 `alarm_row_boxes` + `AlarmRowMetrics` 与 `alarm_row_pad_left/right/y`、`alarm_row_gap_switch_time/time_repeat/rows/label_delete`、`alarm_repeat_gap`、`alarm_row_delete_size/icon` token；卡片两行：第一行“起床”section 20 居中，行间 5；第二行 pad 10 + 开关/时刻/8 圆按钮/删除，项目间距 5，全部同一水平中线；8 圆按钮夹在时刻与删除之间均分、间距 5（当前单个 17.875），一次金 / 星期绿；删除盒 16×16 且图标同 16；字体用 meta 12，删除 10px 档；新增 `alarm_row_boxes_follow_tokens` 测试；调试盒线框已移除。
 - [x] PL034.02 [P1] 重复与启动补提醒逻辑 —— 圆按钮点击切换 `repeat_days` 并发 `ReplaceAlarm`：点“次”清空全部星期，点星期切换选中，全部取消自动回单次；`AlarmManager::replace_alarm` 在循环→单次时刷新 `created_at` 重新排期；单次正常触发删卡（循环保留）；`last_run_at` 持久化，进程就绪后 5s 发 `CheckMissedAlarms`，单次错过删卡、循环保留；循环只补当天错过的星期，不跨日；睡眠唤醒按同一窗口补普通闹钟；新增 `missed_since_single_and_weekly`、`take_missed_since_removes_single_keeps_weekly`、`startup_missed_alarms_delete_single_keep_weekly` 与 replace 刷新测试；测试 269 通过（app 118 + bin 1 + core 150）。
@@ -1179,7 +1179,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 ### PATCH002: 盒型修正与布局 token 化（时钟/世界/天气/设置/闹钟） [patch#PATCH002]（版本 V0.6.7.7）
 
 > 方案：`z.plan.md` 附录 PATCH002；修正 `clock_metrics` 与 `rate_strip` 的字体/盒型配对，断点与页头/读数间距 token 化；倒计时页脚 4:6 永久豁免；补充世界/天气/设置盒型收口。
-> 本组状态：已实施（23/23）。
+> 本组状态：已实施（24/24）。
 
 - [x] PATCH002.01 [P1] `clock_metrics` 盒型修正 —— hero/real 从 MiSans `h_latin` 改 `InkKind::Digits`（48 档 36.5→34.0）；标签 Cjk、`天` section Cjk；统一走 `text_metrics::height()`；新增 `readout_height_uses_digit_boxes`。验证：测试通过，读数区少 2.5px、星盘回收 2.5px。
 - [x] PATCH002.02 [P1] `rate_strip` 同类修正 —— MiSans 的 `×N`/`1×`/`365×` 从 `Digits` 改 `Latin`；`height(ctx)` 走 `text_metrics`；测试改传 `Context`。验证：行高仍 73.0，基线不再套 Barlow 盒型。
@@ -1205,3 +1205,55 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PATCH002.22 [P3] O4 定案 —— 文档公式值只作参考，不新增测试；关闭。验证：文档对账。
 - [x] PATCH002.23 [P1] 闹钟矮高度跌落与抽屉滚动条 —— 抽屉正文裁剪右扩 `scroll_bar_gap + scroll_bar_w + scroll_thumb_hit_pad_x`，金色拉杆回到「卡片右边 → 抽屉右边」间隔正中且命中域可拖拽；闹钟列表照倒计时跌落：新增 `alarm_row_height` 统一行高，`list_rect.height() + list_visible_eps >= row_h` 才画列表，不足一行整块不画；行高改取 max(时刻/开关/删除) = 64.5；560×420 UI_SHOT 验证 Hero/快捷行/Footer 完整、卡片不穿页脚。验证：clippy + 560×420 截图；`alarm_row_boxes_follow_tokens` 64.5 断言。
 - [x] PATCH002.24 [P1] toast 形式收口与严格文字盒 —— 卡内边距拆成上 10 / 下 10 / 左右 12（`toast_pad_x/pad_top/pad_bottom`），标题→正文间距 5，正文行间新增 `toast_line_gap=3`；正文先用 egui wrap 取逐行文本，再逐行按 meta CJK 11.5 文字盒盒底对齐绘制，删除 `line_height` 行布局；删除关闭键与 `toast_close_*` 三个 token，TTL 4000→5000ms；红色左条同步按上下内边距取卡片顶/底。验证：ci ALL_GREEN；UI_SHOT 960×720 toast 右上 20/20、卡高 85px（68 逻辑），无关闭键。
+
+---
+
+## 审计修复收口 ✅（2026-12-04，无待办）
+
+### FIX014: 第14轮审计修复 [audit#A014]
+
+> 方案：`z.plan.md` 附录 A014；按 P2 → P3 顺序执行，文档与代码随任务组收口。
+> 本组状态：已完成 31/31（含 .24–.34 观察项收口）；.1/.6 永久豁免、.10/.19 条件豁免；0 待办。观察项归拢见 `z.plan.md` 两张豁免表，原表已删仅留指向。
+> 2026-12-04 完成：.11 tooltip/step、.12 CTA 门控、.13 闹钟反馈/中线/token、.14 配置卫生、.15 注释族、.16 死码（timezones/icons 登记保留）、.17 notify/FPS/bus 路径门控、.18 日志 guard、.20 重试/hero/节假日/geocode/Clock、.21 三个守卫、.22 文档口径、.23 收尾、.24–.34 观察项收口。验证：ci ALL_GREEN，测试 276（app 124 + bin 1 + core 151）；UI_SHOT 六页 ok。
+
+> FIX014.1 已定案永久豁免（2026-12-04）：产品不承认 4 位天数，倒计时写 3 年后属用户输入问题，不做兼容；代码不改。见 z.plan 永久豁免表。
+
+- [x] FIX014.2 [P2] toast 长串断行/裁剪 —— `widgets/toast.rs:112-123` 设 `body_job.wrap.break_anywhere = true`，或 `:173-188` 行绘制加内容宽水平裁剪（不裁下探）+ 省略；补长 URL/空正文/恰好一行测试；验证：长 URL toast 不出卡片。（2026-12-04 完成：`weather.rs` 网络/解析错误改分类短文案，`error_chain` 只留日志；`interface.rs` 增 `strip_urls` 防御并补 `user_reason_strips_urls`；`toast.rs` 已设 `break_anywhere`；cargo test 274 通过）
+- [x] FIX014.3 [P2] 非 Windows 热键桩补 has_quit —— `platform/mod.rs:52-62` 补 `pub fn has_quit(&self) -> bool { false }`；验证：非 Windows 目标 `cargo check/test` 通过（无工具链则代码审查 + 保持接口同形）。（2026-12-04 完成：桩已补 `has_quit` + `#[cfg(not(windows))]` 空能力测试；Windows 路径零改动；当前 Windows 构建/测试通过，跨平台目标留待后续 CI）
+- [x] FIX014.4 [P2] SaveNow 专用回执 —— `bus.rs:123-124,268-270` 增加 `save_now_ack`/命令序号；`window.rs:526-533` 只认 SaveNow 回执；补“仅几何 ConfigSaved 不放行”测试；验证：慢盘/正常退出均等 SaveNow 完成。（2026-12-04 完成：`SaveNow { request_id }` + `BackendEvent::SaveNowDone { request_id, ok }`；bus 只记 ID；window 退出用非 0 ID，热键用 0；新增 `save_now_done_keeps_request_id`、`exit_save_ack_requires_matching_request_id`；cargo test 274 通过）
+- [x] FIX014.5 [P2] 配置写互斥 —— `interface.rs:259-265` 增加 `config_io: Mutex<()>`，所有 load-modify-save 持锁（含 `save_config_now` 与各命令保存），或调度任务改发保存命令；`file_io.rs:109` tmp 名加自增 nonce；补“调度保存与用户写并发不丢字段”测试。（2026-12-04 完成：调度任务两处 `save_config_now` 改发 `SaveNow { request_id: 0 }` 命令，配置写全部归主循环；`rg` 确认生产调用只剩主循环 + 测试；cargo test 274 通过）
+
+> FIX014.6 已定案永久豁免（2026-12-04）：9999 日期/超大 duration 正常 UI 不可达，属手改/损坏配置；不为不可达路径加防御，代码不改。见 z.plan 永久豁免表。
+
+- [x] FIX014.7 [P2] WorldSearch 运行期失败区分 —— `world_search.rs:319-345,395-408,423-455` 读路径返 `Result` 或区分空/失败并 error；`:457-537` 连接设 `busy_timeout`；`ensure_seed_db` 仅 `NOTADB/CORRUPT` 重建并备份 custom；`interface.rs:456-458` DB 失败保留旧快照；补锁库/损坏库测试。（2026-12-04 完成：`custom_cities` 改 `Option`，bus/window 仅 `Some` 覆盖；`open` 加 1s `busy_timeout`；仅 `DatabaseCorrupt/NotADatabase` 重建，重建前备份 `.sqlite.bak`；cargo test 274 通过）
+- [x] FIX014.8 [P3] toast 残余收口 —— `widgets/toast.rs:55` 动态步距按卡高或提高 `toast_step`；`:151-169` 标题 `text_fit`+hover；`:12-20,52-58` 窄窗宽度按 `2*toast_margin` 或 `inset=40`，更新 `toast_width` 测试 520/320；补 6 行卡测试。（2026-12-04 完成：`toast_width` 窄窗改 `viewport−2×toast_margin`，520→480/320→280；标题 `text_fit` + hover；正文最多 5 行并省略；`toast_w_inset` 死键删除；测试通过）
+- [x] FIX014.9 [P3] InkKind 配对 —— `pages/weather.rs:150-155,369-372` 的 `value_h` 改 `InkKind::Digits`；`pages/world.rs:429,499,873,959` 的 MiSans 英文/偏移改 `Latin`；`pages/settings.rs:245` 版本行改 `Latin` 或改数字族字体；补盒型配对测试/截图。（2026-12-04 完成：新增 `text_metrics::kind_for/height_for` 单一映射；天气 Barlow→Digits、世界 MiSans 英文/偏移→Latin、设置 `row_box` 自动取 kind；新增 `kind_for_font_and_text`；cargo test 274 通过）
+
+> FIX014.10 已定案条件豁免（2026-12-04）：需覆盖全部长地名并建立可测宽度预算后才适配；当前无法穷举所有长地名，逐个 fit 无意义。触发条件见 z.plan 条件豁免表。
+
+- [x] FIX014.11 [P3] 天气 tooltip/步长防御 —— `pages/weather.rs:307-347` 保留 `text_fit` 的 `truncated`，截断挂 hover 全文；`pages/weather.rs:209-230`、`pages/settings.rs:67-101` 读取 step 后 `if step <= 0` 返回最低档/默认；补 step=0 测试。
+- [x] FIX014.12 [P3] 倒计时空态 CTA 门控 —— `pages/countdown.rs:250-275` 增加 `list_rect.height() >= cta_h + gap` 门控；补 560×420/更矮截图；必要时增加“窗口过矮”提示。
+- [x] FIX014.13 [P3] 闹钟反馈/中线/token/注释 —— `pages/alarm.rs:927-955` 显示具体 `err`，草稿等 `AlarmsChanged` 确认后再清；`:593-595` 的 `main_h = max(time_h, switch::height(), delete_size)`；`:159-161` 接 `list_pulse_base/span`；`:234-235` 注释改“仅当天”；补 0.25px 中线断言/错误文案测试。
+- [x] FIX014.14 [P3] 配置卫生收口 —— 删除/接线 `ui.json:2 design`、`:194-200 spacing`、`theme.rs:259-264 spacing()`；readout 双套字号加一致性测试；`window.rs:113-119` 的 5s 入 base token；`weather.rs:503-518` 读后 max/有限性校验；`settings.rs:192-231`/`bus.rs:553-577` 代理 pending 改命令序号；补 token 守卫测试。
+- [x] FIX014.15 [P3] 注释/说明区/import 族 —— 按 A014 P3-8 清单逐处订正：`pages/mod.rs:61-62,323`、`pages/weather.rs:283,772`、`pages/world.rs:1057,1059`、`pages/alarm.rs:983,938`、`pages/countdown.rs:2`、`tools/motion.rs:45-48`、`page_header.rs:113`、`primary_button.rs:83`、`empty.rs:6,15`、`digits.rs:124`、`theme.rs:266,380`、`widgets/mod.rs:2`、`scroll_kit.rs:121`、`ring_glow.rs:713`、`font_profile.rs:306`、`toast.rs:54`、`bus.rs:309`、`window.rs:3,29,1742`、`logging.rs:77`、`hotkey.rs:20`、`Cargo.toml:41`、`bus.rs:4-11`；core `lib.rs:21-31`、`types.rs:264-275`、`interface.rs:1301,185`、`alarm.rs:234-235,537-539`、`chinese_calendar.rs:396`、`data/timezones.rs:51`、`weather.rs:262-268`；天气 `use` 上提；验证：`rg` 失实词/计数对账。
+- [x] FIX014.16 [P3] 死代码清理 —— 删除/登记：`alarm.rs:537-548,80-90`、`interface.rs:185-193,129-131`、`data/timezones.rs:20-24`、`settings.rs:17,52`、`tools/alarm_text.rs:9-30,38`、`pages/countdown.rs:85-94`、`theme.rs:258-264`、`icons.rs:34-70`；验证：`rg` 零生产调用或补保留理由 + 可失败锚定。
+- [x] FIX014.17 [P3] 测试/探针卫生 —— core `interface.rs:2327-2331` 加 RAII；`settings.rs:325,543`、`file_io.rs:173`、`weather.rs:1240` 改 `.temp/`；注入 `TimeDilation/WorldSearch`；`mixer_handle_reuse` 加门控；`notify.rs:67-72` 用 `ACCELWORLD_TEST_NOTIFY=1`；`bus.rs:768-769` 加 `cfg(windows)`；`main.rs:33` 的 FPS 探针 `test_no_save`；补 PL034 睡眠/启动补提醒、Toggle/CancelQuickAlarm 总线测试；验证：`cargo test --workspace`。
+- [x] FIX014.18 [P3] 日志 guard 生命周期 —— `logging.rs:14-15` 的 guard 移出静态，`main.rs`/`window.rs::run` 局部持有到退出并 flush；`process::exit` 前调用 `logging::shutdown()`；验证：正常/异常退出日志尾部不丢。
+
+> FIX014.19 已定案条件豁免（2026-12-04）：当前列表规模小，全量借用拆分风险高于收益；触发条件为列表规模显著扩大、FPS/帧时间探针显示分配热点或 365× CPU 不可接受时重评。见 z.plan 条件豁免表。
+
+- [x] FIX014.20 [P3] 核心生命周期/数据 —— `interface.rs:897-926` 重试任务纳入 Quit abort；`:749-768` 消费 `RefreshWeather` 复核 hero/epoch；`chinese_calendar.rs:120-137` 跨年重新告警（AtomicI32）；`world_search.rs:348-392,319-345` geocode TTL/清理；`interface.rs:150-155,976-988,1082-1094` 统一注入 Clock；补对应测试。
+- [x] FIX014.21 [P3] 主题/控件残余 —— `theme.rs:298-301` 锁中毒改 `into_inner`；`theme.rs:27-33` 颜色缺键 warn/测试；`rate_strip.rs:57-59,192-206` 窄宽/pending 提交；`slider.rs:5-8` 的 `max<=min` 守卫；`text_fit.rs:23-29` 的 `max_w<=0` 返回空/裁省略；补边界测试。
+- [x] FIX014.22 [P3] 文档口径/计数 —— `u.UI_GLOSSARY.md:455`、`u.UI_MAP.html:4290,4295,4310,4320,4326` 改 5000ms、删 `press_ms/alarm_pulse_ms`、抽屉弹簧口径；README/w.study/u 文档补“当前城市失败仍弹 toast”；铃声口径；`w.study.md:60` 删 `tools/clock`、README 补 `rs/data/`；`x.progress` 组头改 24/24、2/2、38；`m.milestone.md:29` 改 64.5、`:672` 删 PL019；`z.plan.md:3661` 补 FIX013.38；验证：`rg` 计数/口径对账。
+- [x] FIX014.23 [P3] 收尾验证 —— `pwsh rs/ci.ps1` ALL_GREEN；UI_SHOT 960×720 + 560×420；确认 FIX014.1–.22 勾选与 A014 状态行更新；验证：四关卡 + 截图矩阵全 `ok`。
+- [x] FIX014.24 [P3] CITIES 空快照 —— `world_search.rs:43` 的 `get_or_init(Vec::new)` 改 `get().map(Vec::as_slice).unwrap_or(&[])`；未初始化不再永久缓存空表。验证：ci ALL_GREEN。
+- [x] FIX014.25 [P3] 列表脉冲时长 token —— `ui.json` motion 增 `list_pulse_ms=120`；`widgets/motion.rs::list_pulse` 改读 `theme::motion_ms("list_pulse_ms")`，删除 `/0.12` 字面量。验证：ci ALL_GREEN。
+- [x] FIX014.26 [P3] 倍率条窄宽 —— `widgets/rate_strip.rs:56-66` 可用宽小于 `rate_width_min` 时取可用宽，不再 clamp 到 220 造成横向溢出。验证：ci ALL_GREEN。
+- [x] FIX014.27 [P3] 代理标签截断 —— `weather.rs::proxy_label` 的 `split_once('@')` 改 `rsplit_once('@')`，密码含 `@` 时不再泄漏后半段。验证：ci ALL_GREEN。
+- [x] FIX014.28 [P3] 世界 pin 去重 —— `settings.rs::normalize_world_pins` 参数改 `&mut Vec<String>`，迁移后 `HashSet` 去重保序；新增 `world_pins_duplicates_removed_on_load`。验证：core 151 通过。
+- [x] FIX014.29 [P3] 光晕 program 泄漏 —— `ring_glow.rs` 两套 shader 的 FS 创建失败、VAO/VBO 创建失败路径补 `delete_program`/`delete_vertex_array`。验证：ci ALL_GREEN。
+- [x] FIX014.30 [P3] CI 锁定依赖 —— `ci.ps1` 的 clippy/test/tree 三条 cargo 命令加 `--locked`；fmt 不加。验证：ci ALL_GREEN。
+- [x] FIX014.31 [P3] text_fit 说明区 —— `widgets/text_fit.rs:40` 由“结果只剩「…」”改为“返回空串并标记截断”。验证：ci ALL_GREEN。
+- [x] FIX014.32 [P3] Quit/tick 收尾 helper —— `interface.rs` 提取 `abort_background_tasks()`，Quit 与 tick 通道关闭两处共用，删除重复 abort 块。验证：ci ALL_GREEN。
+- [x] FIX014.33 [P3] forecast 域兜底 —— `weather.rs::fetch_by_coords` 的 `forecast_days/hours` 分别 `clamp(1,16)`/`clamp(1,24)`，越界 token 不再触发 API 400。验证：ci ALL_GREEN。
+- [x] FIX014.34 [P3] 总线不变量说明 —— `interface.rs` 说明区补「核心拒绝路径不回推 ConfigSaved，仅真落盘失败才回推 false」。验证：ci ALL_GREEN。

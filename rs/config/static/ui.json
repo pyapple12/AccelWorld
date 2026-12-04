@@ -1,5 +1,4 @@
 {
-  "design": "子夜星图——地面黛蓝 #0F1420 为有意偏离中性黑的星图身份选择（对比度矩阵兜底，非疏失）；金 = 加速时间/当前值（黄针、加速 hero、×倍率、至多一个主操作），四针各有其色（时米白/分星紫/秒朱红/黄针金），金圈按加速日进度走 5 锚点色谱；导航用 ink+下划线、开关用语义绿、焦点用亮白，不再让金色承担 8 种职责；动效哲学：夸张瞬时并回静息态、不阻塞输入、常规动作零动效、可一键减少",
   "motion": {
     "drawer_bouncy_hz_x10": 42,
     "drawer_bouncy_zeta_x100": 100,
@@ -10,6 +9,7 @@
     "dock_underline_ms": 220,
     "card_hover_ms": 140,
     "switch_ms": 160,
+    "list_pulse_ms": 120,
     "slider_hover_ms": 120,
     "scroll_fade_ms": 1000,
     "scroll_edge_ms": 100,
@@ -193,10 +193,7 @@
   },
   "spacing": {
     "xs": 4,
-    "sm": 8,
-    "md": 12,
-    "lg": 16,
-    "xl": 24
+    "sm": 8
   },
   "layout": {
     "window_content_inset": 10,
@@ -290,7 +287,6 @@
     "search_row_radius": 6,
     "toast_step": 120,
     "toast_w_max": 260,
-    "toast_w_inset": 32,
     "toast_w_min": 180,
     "toast_w_breakpoint": 600,
     "toast_margin": 20,

@@ -80,7 +80,7 @@ pub fn show(ui: &mut egui::Ui, label: &str, width: f32) -> Response {
 // ===== src/widgets/primary_button.rs 说明区 =====
 // 输入：Ui + 文案 + 宽度；输出：整块 Response
 // 逻辑步骤：宽 88；高 = 10 + 15.5 + 10 = 35.5 命中 → 底色 hover 140ms 提亮（按压降到 body）→ 底部金线展开 →
-//   window 字 14/600 → 焦点环
+//   正文 16/600 → 焦点环
 // 设计理由（PL019/PL021）：主操作实底与字段同高；扁平界面不做按下缩放/弹跳，
 //   hover 只提亮 + 金线，按压只压暗，避免「弹出」感；reduce_motion 直接落位
 // 异常处理：无 panic 面；宽度由调用方给（默认 88）

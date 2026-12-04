@@ -1,5 +1,5 @@
 //! 倒计时页（PL017 重排）：PageHeader（Pages 统一）+ 可滚内容 + 固定 Footer。
-//! hero = 下一个目标（不与列表重复：列表只列其余目标）+ 节日 meta 行 + 目标行卡；
+//! hero = 下一个春节/选中节日（不与列表重复：列表只列自定义目标）+ 目标行卡；
 //! 添加表单常驻页脚，目标再多也够得着。纯逻辑（校验/最近目标/派生）保持可测。
 
 use crate::tools::countdown::format_remaining;
@@ -82,6 +82,7 @@ impl std::fmt::Display for AddErr {
 }
 
 /// 最近未到目标（hero 用）：取未到项中 at 最小者
+#[cfg(test)]
 pub fn next_target<'a>(
     targets: &[(&'a str, NaiveDateTime)],
     now: NaiveDateTime,
@@ -248,15 +249,13 @@ impl crate::pages::Page for crate::pages::CountdownPage {
             }
         }
         if targets.is_empty() {
-            // 空态与滚动无关：不建 ScrollArea，CTA + 虚线框静态占列表矩形
-            if list_rect.height() > crate::theme::layout_f64("list_visible_eps") {
+            // 空态与滚动无关：不建 ScrollArea；高度不足连 CTA 一起不画
+            let cta_font = crate::theme::font_medium(crate::theme::font_size("body"));
+            let cta_h = crate::widgets::text_metrics::height(ui.ctx(), &cta_font, InkKind::Cjk);
+            if empty_cta_fits(list_rect.height(), cta_h, crate::widgets::box_stack::gap()) {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
                     ui.set_clip_rect(list_rect);
                     let mut stack = crate::widgets::box_stack::BoxStack::new(ui);
-                    // CTA 盒高 = 固定行高；点击区只扩展命中，不占布局
-                    let cta_font = crate::theme::font_medium(crate::theme::font_size("body"));
-                    let cta_h =
-                        crate::widgets::text_metrics::height(ui.ctx(), &cta_font, InkKind::Cjk);
                     let cta = stack.next(ui, cta_h);
                     draw_empty_cta(ui, cta, state, &ink);
                     // 虚线框吃掉 CTA 之后的剩余高度；不足最小内容高则整块消失
@@ -411,6 +410,11 @@ fn draw_festivals(
         x += w + gap;
     }
     clicked
+}
+
+/// 空态 CTA 是否放得下（FIX014.12）：不足则整块不画，不留半截
+fn empty_cta_fits(list_h: f32, cta_h: f32, gap: f32) -> bool {
+    list_h >= cta_h + gap
 }
 
 /// CTA 盒：无目标时出现，整盒可点，文字居中
@@ -1243,5 +1247,12 @@ mod tests {
         let input = at(2027, 2, 6, 8);
         let local = local_from_naive(input).expect("常规时刻应可解析");
         assert_eq!(local.naive_local(), input);
+    }
+
+    #[test]
+    fn empty_cta_needs_full_box_and_gap() {
+        // FIX014.12：不足 cta_h + gap 时整块不画，不做半截 CTA
+        assert!(empty_cta_fits(25.0, 15.0, 10.0));
+        assert!(!empty_cta_fits(24.9, 15.0, 10.0));
     }
 }

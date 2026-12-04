@@ -9,15 +9,15 @@ cargo fmt --all -- --check
 if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: fmt"; exit 1 }
 
 Write-Host "== 关卡 2/4 clippy（警告即红）=="
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
 if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: clippy"; exit 1 }
 
 Write-Host "== 关卡 3/4 test（全量单测）=="
-cargo test --workspace
+cargo test --locked --workspace
 if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: test"; exit 1 }
 
 Write-Host "== 关卡 4/4 core 依赖树零 egui/eframe（单向分层机器强制）=="
-$tree = cargo tree -p accel-core --edges normal --format "{p}"
+$tree = cargo tree --locked -p accel-core --edges normal --format "{p}"
 # FIX006.18：关卡 4 同样校验退出码——原实现命令失败时 $tree 为空 → -match 假 → 静默通过
 if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: cargo tree 执行失败"; exit 1 }
 if ($tree -match "egui|eframe") {

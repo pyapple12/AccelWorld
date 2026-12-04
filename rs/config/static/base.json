@@ -1,5 +1,5 @@
 {
-  "version": "0.6.7.7",
+  "version": "0.6.7.8",
   "rate_min": 1.0,
   "rate_max": 365.0,
   "rate_step": 1.0,
@@ -28,6 +28,7 @@
   "max_alarms": 10,
   "world_search_min_population": 50000,
   "world_geocode_count": 8,
+  "world_geocode_ttl_s": 2592000,
   "quick_alarm_minutes": [15, 30, 60, 120],
   "window_x": 100,
   "window_y": 100,
@@ -37,6 +38,7 @@
   "window_min_height": 420,
   "clock_tick_ms": 100,
   "alarm_check_ms": 1000,
+  "alarm_startup_check_delay_s": 5,
   "weather_cache_ttl": 1800,
   "weather_disk_cache_max_age_s": 2592000,
   "weather_timeout_s": 15,

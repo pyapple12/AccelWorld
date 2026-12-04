@@ -221,7 +221,7 @@
 | G6   | 温度                 | `digits::draw_bottom(title)`        | title 28（Barlow），中列水平居中；一位小数 + `°`。                                                                                     |
 | G7   | 天气描述             | `w.description`                     | body 16（MiSans），中列水平居中，与英文名同一行盒底。                                                                                  |
 | G8   | 天气图标             | `icon_for_code`，36px 图标盒        | WMO code 映射 Rain/Snow/Fog/Storm/Cloud；字形墨迹水平/垂直中心 = 盒中心；盒中心 = 右列中线 + 块中线。                                  |     |
-| G9   | 天气失败（无 UI 行） | `interface.rs` `天气获取失败` 日志  | 失败只写日志并保留旧值；不显示错误行、不显示“更新失败/上次数据”；重试链仍在后台运行。                                                  |
+| G9   | 天气失败（无 UI 行） | `interface.rs` `天气获取失败` 日志  | 天气页不显示错误行、只写日志并保留旧值；当前城市失败仍弹应用内 toast，非当前城市只记日志；重试链仍在后台运行。                         |
 | G10  | 加载/空态            | `widgets::empty::card_at`           | “天气获取中…” / “还没有天气数据”；高度 `weather_empty_h`。                                                                             |
 | G11  | 三列指标             | `draw_metrics`                      | 体感 / 湿度 / 风力；三列均分，标签与数值全部在本列水平居中。                                                                           |
 | G12  | 指标标签             | `draw_metrics` label                | meta 12（MiSans），muted；本列水平居中。                                                                                               |
@@ -250,7 +250,7 @@
 | H1   | 闹钟页         | `pages/alarm.rs`                | 抽屉页；标题“闹钟”；固定头（H14 + H2/H3）+ 独立滚动列表 + 固定 Footer。                                                                                                                                                                                                               |
 | H2   | 快捷添加标签   | “快捷添加”                      | 12/500 muted；不是分区标题（分区标题是 20/600）。                                                                                                                                                                                                                                     |
 | H3   | 快捷胶囊       | `alarm.rs::draw_quick_row`      | 四枚固定宽度 `15分钟 / 30分钟 / 1小时 / 2小时`；宽=最宽文案+2×spacing.sm，高=meta 盒+2×chip_pad_y，间距 spacing.sm；点击只启动一次性快速倒计时。                                                                                                                                      |
-| H4   | 闹钟行         | `draw_alarm_row`                | 高 = 2×10 + 标签 19.5 + 行间 5 + 主行 19.5 = 64.0；两行：标签行（上 pad 10 + 19.5）+ 行间 5 + 主行 19.5 + 下 pad 10；主行 pad 左右 10、项目间距 5；开关 36×20、删除 16×16；主行盒子同一水平中线。                                                                                     |
+| H4   | 闹钟行         | `draw_alarm_row`                | 高 = 2×10 + 标签 19.5 + 行间 5 + 主行 20 = 64.5；两行：标签行（上 pad 10 + 19.5）+ 行间 5 + 主行 20 + 下 pad 10；主行 pad 左右 10、项目间距 5；开关 36×20、删除 16×16；主行盒子同一水平中线。                                                                                         |
 | H5   | 闹钟开关       | `switch::show`                  | layout.switch_w/h；on=success `#5FAF8A`，off=track；knob 亮白；位置为主信号。                                                                                                                                                                                                         |
 | H6   | 闹钟时刻       | digits 28px                     | 开启时 ink.strong，关闭时 ink.meta；盒内居中。                                                                                                                                                                                                                                        |
 | H7   | 闹钟标签       | `draw_alarm_row`                | section 20；上置单独一行、水平居中；超宽省略并 tooltip。                                                                                                                                                                                                                              |
@@ -397,7 +397,7 @@
 | 列表渐隐       | 上下 16px；贴边 0；100ms / 1s                                                                                                                                                            | `scroll_kit::paint_fade`          |
 | 列表三角       | 9px 金色；滚动后 800ms 内 1s 呼吸                                                                                                                                                        | `scroll_kit::paint_hints`         |
 | 世界城市行     | 高 = 2×card_pad_y 10 + 15.5 + card_line_gap 5 + max(walk 19.5, day 11.5) = 59.5                                                                                                          | `draw_city_row`                   |
-| 闹钟行         | 高 = 2×alarm_row_pad_y 10 + 标签 19.5 + alarm_row_gap_rows 5 + 主行 19.5 = 64.0                                                                                                          | `draw_alarm_row`                  |
+| 闹钟行         | 高 = 2×alarm_row_pad_y 10 + 标签 19.5 + alarm_row_gap_rows 5 + 主行 20 = 64.5                                                                                                            | `draw_alarm_row`                  |
 | 天气首块       | 2×`weather_block_pad_y`(10) + 第一列城市 CJK 盒 27.5 + `weather_row_gap`(5) + 第二列描述 CJK 盒 15.5；图标 36 不参与定高，盒中线 = 块中线                                                | `draw_weather_hero`               |
 | 天气指标块     | 高 = 标签 meta CJK 11.5 + `weather_row_gap`(5) + 数值 Mixed body 12.5 = 29.0（三列均分）                                                                                                 | `draw_metrics`                    |
 | 天气曲线       | 高度 = 剩余可用空间；下限 `weather_plot_min_h` 132 + 时间轴 meta_h                                                                                                                       | `draw_hourly`                     |
@@ -409,7 +409,7 @@
 | 字段           | label 11.5 + 5 + 输入 19.5                                                                                                                                                               | `field::show_fixed`               |
 | 主按钮         | 10 + 15.5 + 10 = 35.5                                                                                                                                                                    | `primary_button`                  |
 | 开关           | layout.switch_w/h                                                                                                                                                                        | `switch`                          |
-| toast 宽       | 260；<600 窗口全宽 −32，下限 180                                                                                                                                                         | `toast_width`                     |
+| toast 宽       | 260；<600 左右各留 20（全宽 −40），下限 180                                                                                                                                              | `toast_width`                     |
 
 ### 14.2 颜色（`ui.json colors`）
 
@@ -452,7 +452,7 @@
 | 坞下划线          | 220ms              | 是           |
 | 开关              | 160ms              | 是           |
 | 倍率旋钮 hover    | 120ms              | 是           |
-| toast 入/出/驻留  | 300 / 150 / 4000ms | 是           |
+| toast 入/出/驻留  | 300 / 150 / 5000ms | 是           |
 | 武装超时          | 4000ms             | 是           |
 | 抽屉弹簧          | 4.2Hz / ζ1.0       | 是           |
 

@@ -3,16 +3,18 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use accel_core::static_config::Static;
 use tracing_subscriber::fmt::time::ChronoLocal;
 
-// 非 blocking writer 的守卫必须活到进程结束（drop 时冲刷）——静态持有
-// A005 #6 修正：文件与控制台两个 guard 须各占一槽（单槽 OnceLock 第二次 set 必失败，
-// console guard 会被立即 drop → 控制台日志静默丢失）
-static LOG_GUARD_FILE: OnceLock<tracing_appender::non_blocking::WorkerGuard> = OnceLock::new();
-static LOG_GUARD_CONSOLE: OnceLock<tracing_appender::non_blocking::WorkerGuard> = OnceLock::new();
+// 非 blocking writer 的守卫必须活到退出并显式冲刷（FIX014.18：Rust 静态不 drop，
+// 故集中到可 take 的 Option；main/ForceExit/正常返回统一 shutdown）
+struct LogGuards {
+    _file: tracing_appender::non_blocking::WorkerGuard,
+    _console: tracing_appender::non_blocking::WorkerGuard,
+}
+static LOG_GUARDS: OnceLock<Mutex<Option<LogGuards>>> = OnceLock::new();
 static PANIC_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 /// 本地日期滚动文件：按 `chrono::Local` 的日期切文件（tracing-appender 的
@@ -74,19 +76,23 @@ pub fn init() {
     let logs_dir = accel_core::util::paths::exe_dir().join(base.base_str("logs_dir"));
     let _ = std::fs::create_dir_all(&logs_dir);
 
-    // 每日滚动文件（.logs/accel-YYYY-MM-DD.log，本地日期；对齐 Python 每日独立文件约定）
+    // 每日滚动文件（.logs/accel-.log.YYYY-MM-DD，本地日期；对齐 Python 每日独立文件约定）
     let file_writer = LocalDailyWriter::new(logs_dir.clone(), "accel-.log");
-    let (file_writer, guard) = tracing_appender::non_blocking(file_writer);
-    if LOG_GUARD_FILE.set(guard).is_err() {
-        tracing::warn!("文件日志 guard 已存在（重复 init？）");
+    let (file_writer, file_guard) = tracing_appender::non_blocking(file_writer);
+    let (console_writer, console_guard) = tracing_appender::non_blocking(std::io::stdout());
+    let slot = LOG_GUARDS.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        if guard.is_some() {
+            tracing::warn!("日志 guard 已存在（重复 init？）");
+        }
+        *guard = Some(LogGuards {
+            _file: file_guard,
+            _console: console_guard,
+        });
     }
 
     let filter = tracing_subscriber::EnvFilter::from_default_env()
         .add_directive(tracing_subscriber::filter::LevelFilter::from_level(level).into());
-    let (console_writer, console_guard) = tracing_appender::non_blocking(std::io::stdout());
-    if LOG_GUARD_CONSOLE.set(console_guard).is_err() {
-        tracing::warn!("控制台日志 guard 已存在（重复 init？）");
-    }
 
     use tracing_subscriber::fmt::writer::MakeWriterExt;
     tracing_subscriber::fmt()
@@ -102,6 +108,16 @@ pub fn init() {
         "日志初始化完成（级别 {level_text}，目录 {}）",
         logs_dir.display()
     );
+}
+
+/// 显式冲刷并释放非阻塞 writer（FIX014.18）：正常退出/异常退出/ForceExit 前调用
+pub fn shutdown() {
+    if let Some(slot) = LOG_GUARDS.get()
+        && let Ok(mut guard) = slot.lock()
+    {
+        let guards = guard.take();
+        drop(guards);
+    }
 }
 
 /// panic hook：捕获位置与消息追加写 crash-YYYY-MM-DD.log（Python monitor 对等）

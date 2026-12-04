@@ -3,6 +3,9 @@
 
 /// 滑杆值映射（纯函数）：轨道内指针比例 → 倍率值（整数四舍五入，域钳制）
 pub fn ratio_to_rate(ratio: f64, min: f64, max: f64) -> f64 {
+    if max <= min {
+        return min;
+    }
     let clamped = ratio.clamp(0.0, 1.0);
     (min + clamped * (max - min)).round().clamp(min, max)
 }
@@ -35,6 +38,7 @@ mod tests {
         assert_eq!(ratio_to_rate(0.5, 1.0, 20.0), 11.0, "半程 → 10.5 取整 11");
         assert_eq!(ratio_to_rate(2.0, 1.0, 20.0), 20.0, "越界钳满");
         assert_eq!(ratio_to_rate(-1.0, 1.0, 20.0), 1.0, "越界钳最小");
+        assert_eq!(ratio_to_rate(0.5, 20.0, 1.0), 20.0, "退化域返回 min");
         assert_eq!(
             rate_to_ratio(5.5, 1.0, 20.0),
             4.5 / 19.0,

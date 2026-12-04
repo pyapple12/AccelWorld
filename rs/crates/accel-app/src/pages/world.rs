@@ -310,7 +310,8 @@ fn card_metrics(ui: &egui::Ui) -> CardMetrics {
     let day_font = crate::theme::font_regular(crate::theme::font_size("meta"));
     let walk_font = digits::digit_font(crate::theme::font_size("title"));
     let name_h = crate::widgets::text_metrics::height(ui.ctx(), &name_font, InkKind::Cjk);
-    let en_h = crate::widgets::text_metrics::height(ui.ctx(), &en_font, InkKind::Cjk);
+    // FIX014.9：MiSans 英文/时区偏移按 Latin 盒；中文仍 Cjk；Barlow 走 Digits
+    let en_h = crate::widgets::text_metrics::height_for(ui.ctx(), &en_font, "A");
     let day_h = crate::widgets::text_metrics::height(ui.ctx(), &day_font, InkKind::Cjk);
     let walk_h = crate::widgets::text_metrics::height(ui.ctx(), &walk_font, InkKind::Digits);
     let row1_h = name_h.max(en_h);
@@ -426,7 +427,12 @@ fn draw_city_row(
             egui::pos2(name_box.right() + name_gap, row1_bottom - m.en_h),
             egui::vec2(en_w, m.en_h),
         );
-        let en_ink = text_ink::measure(ui, en_text, &m.en_font, InkKind::Cjk);
+        let en_ink = text_ink::measure(
+            ui,
+            en_text,
+            &m.en_font,
+            crate::widgets::text_metrics::kind_for(&m.en_font, en_text),
+        );
         ui.painter().text(
             egui::pos2(en_box.left(), en_ink.top_for_bottom(en_box.bottom())),
             egui::Align2::LEFT_TOP,
@@ -496,7 +502,12 @@ fn draw_city_row(
         egui::pos2(time_box.right() + offset_gap, group_bottom - m.day_h),
         egui::vec2(offset_w, m.day_h),
     );
-    let offset_ink = text_ink::measure(ui, &offset_text, &m.day_font, InkKind::Cjk);
+    let offset_ink = text_ink::measure(
+        ui,
+        &offset_text,
+        &m.day_font,
+        crate::widgets::text_metrics::kind_for(&m.day_font, &offset_text),
+    );
     ui.painter().text(
         egui::pos2(
             offset_box.left(),
@@ -869,8 +880,15 @@ fn draw_search_results(
                                 <= day_box.left() - name_gap
                             {
                                 let en_x = title_box.left() + name_w + name_gap;
-                                let en_ink =
-                                    text_ink::measure(ui, &entry.name_en, &sub_font, InkKind::Cjk);
+                                let en_ink = text_ink::measure(
+                                    ui,
+                                    &entry.name_en,
+                                    &sub_font,
+                                    crate::widgets::text_metrics::kind_for(
+                                        &sub_font,
+                                        &entry.name_en,
+                                    ),
+                                );
                                 ui.painter().text(
                                     egui::pos2(en_x, en_ink.top_for_bottom(title_box.bottom())),
                                     egui::Align2::LEFT_TOP,
@@ -956,7 +974,12 @@ fn draw_search_results(
                             }
                             let mut x = sub_box.left();
                             for (i, part) in parts.iter().enumerate() {
-                                let part_ink = text_ink::measure(ui, part, &sub_font, InkKind::Cjk);
+                                let part_ink = text_ink::measure(
+                                    ui,
+                                    part,
+                                    &sub_font,
+                                    crate::widgets::text_metrics::kind_for(&sub_font, part),
+                                );
                                 ui.painter().text(
                                     egui::pos2(x, part_ink.top_for_bottom(sub_box.bottom())),
                                     egui::Align2::LEFT_TOP,
@@ -967,8 +990,12 @@ fn draw_search_results(
                                 x += widths[i];
                                 if i + 1 < parts.len() {
                                     x += gap;
-                                    let dot_ink =
-                                        text_ink::measure(ui, dot, &sub_font, InkKind::Cjk);
+                                    let dot_ink = text_ink::measure(
+                                        ui,
+                                        dot,
+                                        &sub_font,
+                                        crate::widgets::text_metrics::kind_for(&sub_font, dot),
+                                    );
                                     ui.painter().text(
                                         egui::pos2(x, dot_ink.top_for_bottom(sub_box.bottom())),
                                         egui::Align2::LEFT_TOP,
@@ -1054,7 +1081,7 @@ fn draw_search_results(
 // 逻辑步骤：页脚固定高 → hero 固定头 → 其余城市进 list_scroll 视口 →
 //   底部搜索字段/按钮 → 候选弹层点选添加
 // 设计理由（PL028）：布局照抄倒计时；滚动套件共用 widgets::list_scroll；
-//   hero 不参与列表；pin 只在 hover 行出现且位于删除左侧；hero 无替代不可删。
+//   hero 不参与列表；pin 常显、位于删除左侧；hero 无替代不可删。
 // 异常处理：无时区显示占位；无候选/错误显示弹层文本；hero 空回退首项。
 // 关联依赖：data::world_cities / world_search / chrono-tz / widgets::{list_scroll,field,primary_button}
 #[cfg(test)]

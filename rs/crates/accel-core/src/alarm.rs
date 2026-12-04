@@ -232,7 +232,7 @@ impl Alarm {
     }
 
     /// 启动补提醒判定：上次运行后到当前分钟前，是否错过一次计划时刻
-    /// 单次按 scheduled_at；循环回看最近 7 天，命中任一选中星期即算一次
+    /// 单次按 scheduled_at；循环只检查今天，命中选中星期即算一次（不跨日补）
     pub fn missed_since(&self, last_run: NaiveDateTime, now: DateTime<Local>) -> bool {
         let Some((hour, minute)) = parse_alarm_hhmm(&self.time) else {
             return false;
@@ -529,19 +529,6 @@ impl AlarmManager {
             }
             alarm.enabled = !alarm.enabled;
             self.expired_on_load.remove(alarm_id);
-            return true;
-        }
-        false
-    }
-
-    /// 启用态直设（FIX012.06 幂等）：调度侧「触发后自动禁用」专用——toggle 为盲翻，
-    /// 多线程 runtime 下用户手动关停可插队两次锁之间被翻回启用（A012 #6）；禁用
-    /// 语义不回翻。返回是否发生实际变更（供调用方决定是否回推列表）
-    pub fn set_enabled(&mut self, alarm_id: &str, enabled: bool) -> bool {
-        if let Some(pos) = self.alarms.iter().position(|a| a.id == alarm_id)
-            && self.alarms[pos].enabled != enabled
-        {
-            self.alarms[pos].enabled = enabled;
             return true;
         }
         false
@@ -1195,30 +1182,6 @@ mod tests {
         // 次周同日（周一）可再触发
         let hits3 = m.check_alarms(local(2026, 6, 8, 9, 0));
         assert_eq!(hits3.len(), 1);
-    }
-
-    #[test]
-    fn set_enabled_is_idempotent_disable() {
-        // FIX012.06（A012 #6）验收：禁用语义不回翻——幂等直设替代 toggle 盲翻，
-        // 调度侧与用户手动关停竞态时不再把刚关停的闹钟翻回启用；返回实际变更
-        let mut m = AlarmManager::new();
-        m.add_alarm(
-            Alarm::from_json_value(&alarm_json(
-                "s1",
-                "幂等",
-                "07:00",
-                serde_json::json!([]),
-                "2026-05-01T08:00:00",
-            ))
-            .unwrap(),
-        );
-        assert!(m.set_enabled("s1", false), "首次禁用应报变更");
-        assert!(!m.alarms[0].enabled);
-        assert!(!m.set_enabled("s1", false), "重复禁用无变更不报");
-        assert!(!m.alarms[0].enabled, "重复禁用不得回翻启用");
-        assert!(!m.set_enabled("ghost", false), "不存在 id 返回无变更");
-        assert!(m.set_enabled("s1", true), "启用为实际变更");
-        assert!(m.alarms[0].enabled);
     }
 
     #[test]

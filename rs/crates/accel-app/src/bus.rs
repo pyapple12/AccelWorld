@@ -1,14 +1,14 @@
 //! 信号总线消费侧（z.plan 修订一新增件，前后端解耦的 app 侧半边）
 //! UiState 持后端事实快照；update() 每帧 drain 事件逐一 apply；锁不跨帧
 
-use accel_core::interface::AppInterface;
-use accel_core::types::{BackendEvent, TimeInfo, UiPreferences, WeatherData};
-use accel_core::world_search::WorldCityEntry;
 use std::collections::HashMap;
 use std::sync::Arc;
+
 use tokio::sync::mpsc::{Receiver, Sender};
 
-use accel_core::types::FrontendCommand;
+use accel_core::interface::AppInterface;
+use accel_core::types::{BackendEvent, FrontendCommand, TimeInfo, UiPreferences, WeatherData};
+use accel_core::world_search::WorldCityEntry;
 
 /// 页面标识（导航五页 + 设置抽屉独立；默认时钟页）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,8 +83,7 @@ pub struct UiState {
     pub prefs: UiPreferences,
     /// 设置页代理草稿（PATCH001：与后端事实 prefs 分离；保存回执后同步/回滚）
     pub proxy_draft: ProxyDraft,
-    /// 代理命令在飞（PATCH001：ConfigSaved 回执时重置草稿/回滚）
-    pub proxy_save_pending: bool,
+    /// 代理草稿仅在打开设置时从 prefs 初始化（FIX014.14：保存回执不再覆盖开着的草稿）
     /// 设置抽屉开合（.10）
     pub settings_open: bool,
     /// 倒计时目标列表（ConfigSaved 后由 drain 重拉 iface 同步快照）
@@ -120,8 +119,10 @@ pub struct UiState {
     pub alarm_draft_time: String,
     /// 添加失败内联提示（FIX013.17：格式/上限/重复；None=无错误）
     pub alarm_draft_error: Option<String>,
-    /// 保存回执（A005 #28：ConfigSaved 结果，退出序列据此放行 Close）
-    pub save_ack: bool,
+    /// 待后端确认的添加草稿（FIX014.13：同 time+label 出现在 AlarmsChanged 后才清）
+    pub alarm_pending_add: Option<(String, String)>,
+    /// SaveNow 专用回执 ID（FIX014.4：只有匹配退出请求 ID 才放行 Close）
+    pub save_now_done: Option<u64>,
 }
 
 impl UiState {
@@ -190,7 +191,6 @@ impl Default for UiState {
                 server: base.base_str("default_weather_proxy").to_string(),
                 dirty: false,
             },
-            proxy_save_pending: false,
             settings_open: false,
             countdown_targets: Vec::new(),
             festivals: Vec::new(),
@@ -211,7 +211,8 @@ impl Default for UiState {
             alarm_draft_label: String::new(),
             alarm_draft_time: String::new(),
             alarm_draft_error: None,
-            save_ack: false,
+            alarm_pending_add: None,
+            save_now_done: None,
         }
     }
 }
@@ -265,8 +266,15 @@ impl UiState {
                 tracing::info!("启动补提醒: {} 个闹钟", list.len());
             }
             BackendEvent::AlarmsChanged(list) => self.alarms = list,
-            BackendEvent::ConfigSaved(ok) => {
-                self.save_ack = ok;
+            BackendEvent::ConfigSaved(_) => {}
+            BackendEvent::SaveNowDone { request_id, ok } => {
+                // 0 = 热键/调度保存，不参与退出等待；不能覆盖已到账的退出 ID
+                if request_id != 0 {
+                    self.save_now_done = Some(request_id);
+                }
+                if !ok {
+                    tracing::warn!("SaveNow 落盘失败: request_id={request_id}");
+                }
             }
             BackendEvent::RateChanged(rate) => self.rate = rate,
             // A005 #19：拒绝事件只记日志——rate 由 drain 侧回拉权威值修正（乐观更新回退）
@@ -306,7 +314,7 @@ pub enum SideEffect {
 }
 
 /// 应用内 toast（PL016.07，审核 #8）：出生时刻驱动出入场动画——
-/// 入场 0.3s 右侧滑入、驻留 TOAST_TTL、末 0.15s 淡出；当前仅错误红缘
+/// 入场 0.3s 右侧滑入、驻留 TOAST_TTL、末 0.15s 滑出；当前仅错误红缘
 /// （FIX013.19：Info toast 无生产者已删）
 #[derive(Debug, Clone)]
 pub struct Toast {
@@ -326,7 +334,7 @@ impl Toast {
     }
 }
 
-/// toast 驻留时长（含末段淡出；ui.json motion.toast_ttl_ms 单源）
+/// toast 驻留时长（含末段滑出；ui.json motion.toast_ttl_ms 单源）
 pub fn toast_ttl() -> std::time::Duration {
     std::time::Duration::from_millis(crate::theme::motion_ms("toast_ttl_ms").max(200.0) as u64)
 }
@@ -560,24 +568,33 @@ impl Bus {
             state.world_pins = self.iface.get_world_pins();
             let prefs = self.iface.get_ui_preferences();
             state.world_hero_city = prefs.world_hero_city.clone();
-            state.world_custom_cities = self
-                .iface
-                .get_world_custom_cities()
-                .into_iter()
-                .map(|e| (e.name.clone(), e))
-                .collect();
+            // FIX014.7：只有读取成功才覆盖；失败保留旧快照，避免自定义城市被空集合清掉
+            if let Some(custom) = self.iface.get_world_custom_cities() {
+                state.world_custom_cities =
+                    custom.into_iter().map(|e| (e.name.clone(), e)).collect();
+            }
             // PL029：last_city 是 hero 的持久化镜像，ConfigSaved 后重拉同步
             state.prefs.last_city = prefs.last_city;
             // PATCH001：代理保存回执——成功同步归一化值，失败回滚到后端事实
             state.prefs.weather_use_proxy = prefs.weather_use_proxy;
             state.prefs.weather_proxy = prefs.weather_proxy.clone();
-            if state.proxy_save_pending {
-                state.proxy_draft = ProxyDraft::from_prefs(&state.prefs);
-                state.proxy_save_pending = false;
-            }
+            // FIX014.14：不回写 proxy_draft——打开设置时已初始化，任意 ConfigSaved
+            //（闹钟/倍率/几何）不得覆盖用户正在输入的代理地址
         }
         if need_rate_resync {
             state.rate = self.iface.get_rate();
+        }
+        // FIX014.13：添加草稿只在后端列表出现同 time+label 后清空；
+        // 后端拒绝时列表不变，草稿保留，不误报成功
+        if let Some((label, time)) = state.alarm_pending_add.clone()
+            && state
+                .alarms
+                .iter()
+                .any(|a| a.label == label && a.time == time)
+        {
+            state.alarm_draft_label.clear();
+            state.alarm_draft_time.clear();
+            state.alarm_pending_add = None;
         }
     }
 
@@ -611,6 +628,7 @@ fn is_allowed_audio_path(value: &str) -> bool {
 }
 
 // ===== src/bus.rs 说明区 =====
+// 输入：FrontendCommand/BackendEvent + AppInterface；输出：UiState 应用 + 副作用队列
 // 输入：BackendEvent 流（后端事实）+ 页/控件命令意图；输出：UiState 快照 + 命令出口 + 副作用线程
 // 逻辑步骤：drain 每帧「先 flush 待发命令 → while try_recv 消费事件 → apply 逐变体更新」
 //   → 渲染层只读 state
@@ -762,6 +780,7 @@ mod tests {
         assert!(state.quick_alarm_target.is_none(), "重置不得留下目标");
     }
 
+    #[cfg(windows)]
     #[test]
     fn custom_ringtone_path_whitelist() {
         // A005 #24 回归：仅 wav/mp3 绝对路径放行；其余（相对路径/其他扩展名/空）拒绝
@@ -844,5 +863,23 @@ mod tests {
             state.next_repaint_interval(),
             std::time::Duration::from_millis(expected.min(1000))
         );
+    }
+
+    #[test]
+    fn save_now_done_keeps_request_id() {
+        // FIX014.4：保存回执只记 ID，几何 ConfigSaved 不再改写
+        let mut state = UiState::default();
+        state.apply(BackendEvent::ConfigSaved(true));
+        assert_eq!(state.save_now_done, None);
+        state.apply(BackendEvent::SaveNowDone {
+            request_id: 7,
+            ok: true,
+        });
+        assert_eq!(state.save_now_done, Some(7));
+        state.apply(BackendEvent::SaveNowDone {
+            request_id: 0,
+            ok: true,
+        });
+        assert_eq!(state.save_now_done, Some(7), "热键/调度回执不得覆盖退出 ID");
     }
 }

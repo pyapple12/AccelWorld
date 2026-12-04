@@ -76,19 +76,6 @@ pub fn valid_hhmm(text: &str) -> bool {
         && text[3..5].parse::<u8>().is_ok_and(|m| m <= 59)
 }
 
-/// 按 char 数截断加省略号（纯函数可测）：按字符切保证中文边界安全
-pub fn truncate_chars(text: &str, keep: usize) -> String {
-    let total = text.chars().count();
-    if total <= keep {
-        return text.to_string();
-    }
-    if keep <= 1 {
-        return "…".to_string();
-    }
-    let cut: String = text.chars().take(keep - 1).collect();
-    format!("{cut}…")
-}
-
 impl crate::pages::Page for crate::pages::AlarmPage {
     fn ui(&mut self, ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bus::Bus) {
         let ink = crate::theme::ink();
@@ -152,12 +139,14 @@ impl crate::pages::Page for crate::pages::AlarmPage {
                             - crate::theme::layout_f32("alarm_row_pad_left")
                             - crate::theme::layout_f32("alarm_row_pad_right"))
                         .max(0.0);
+                        let pulse_base = crate::theme::layout_f64("list_pulse_base");
+                        let pulse_span = crate::theme::layout_f64("list_pulse_span");
                         for (i, alarm) in alarms.iter().enumerate() {
                             let m = alarm_row_metrics(ui, alarm, label_max_w);
                             let rect = stack.next(ui, row_h);
                             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                                 if i == last && pulse < 1.0 {
-                                    ui.set_opacity(0.55 + 0.45 * pulse);
+                                    ui.set_opacity(pulse_base + pulse_span * pulse);
                                 }
                                 draw_alarm_row(ui, rect, state, bus, alarm, &m, &ink);
                             });
@@ -591,7 +580,8 @@ fn alarm_row_boxes(rect: egui::Rect, m: &AlarmRowMetrics) -> AlarmRowBoxes {
         egui::vec2(m.label_w, m.label_h),
     );
     let main_top = label_box.bottom() + gap_rows;
-    let main_h = m.time_h;
+    // FIX014.13：行高取主行最高盒；开关/删除/圆钮与时刻共用真实主行中线
+    let main_h = m.time_h.max(m.switch_h).max(m.delete_size);
     let center_y = main_top + main_h / 2.0;
     let switch_box = egui::Rect::from_center_size(
         egui::pos2(content_left + m.switch_w / 2.0, center_y),
@@ -917,6 +907,7 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
     });
     if edited {
         state.alarm_draft_error = None;
+        state.alarm_pending_add = None;
     }
     ui.add_space(gap);
     ui.horizontal(|ui| {
@@ -935,11 +926,16 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
             max,
         ) {
             Some(err) => {
-                tracing::warn!("闹钟添加失败（静默）: {err}");
+                tracing::warn!("闹钟添加失败: {err}");
                 state.alarm_draft_error = Some(err);
             }
             None => {
                 state.alarm_draft_error = None;
+                // FIX014.13：草稿等 AlarmsChanged 出现同 time+label 后再清
+                state.alarm_pending_add = Some((
+                    state.alarm_draft_label.clone(),
+                    state.alarm_draft_time.clone(),
+                ));
                 bus.send(FrontendCommand::AddAlarm(accel_core::alarm::AlarmDraft {
                     label: state.alarm_draft_label.clone(),
                     time: state.alarm_draft_time.clone(),
@@ -949,8 +945,6 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
                     enabled: true,
                 }));
                 state.list_pulse = Some(("alarm".to_string(), std::time::Instant::now()));
-                state.alarm_draft_label.clear();
-                state.alarm_draft_time.clear();
             }
         }
     }
@@ -962,16 +956,18 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
             crate::widgets::text_ink::InkKind::Cjk,
         );
         let rect = ui.max_rect();
+        let err = state.alarm_draft_error.as_deref().unwrap_or("输入错误！");
+        let (err_text, _) = crate::widgets::text_fit::fit(ui, err, &font, rect.width());
         let err_ink = crate::widgets::text_ink::measure(
             ui,
-            "输入错误！",
+            &err_text,
             &font,
             crate::widgets::text_ink::InkKind::Cjk,
         );
         ui.painter().text(
             egui::pos2(rect.right(), err_ink.top_for_bottom(rect.top() + label_h)),
             egui::Align2::RIGHT_TOP,
-            "输入错误！",
+            err_text,
             font,
             crate::theme::ink().danger,
         );
@@ -980,23 +976,23 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
 
 // ===== src/pages/alarm.rs 说明区 =====
 // 输入：UiState.alarms + quick_alarm_target + 草稿；输出：快速 hero / 快捷添加 /
-//   列表行（开关/时刻/标签/Trash）/ Footer
-// 逻辑步骤：固定头（hero + 快捷行 + 间隔）→ list_scroll（空态/行卡）→ 固定 Footer
+//   列表行（标签 + 开关/时刻/8 重复圆钮/Trash）/ Footer
+// 逻辑步骤：固定头（hero + 快捷行 + 间隔）→ list_scroll（空态/两行卡）→ 固定 Footer
 //   （标签/时间/添加，错误内联）→ StartQuickAlarm、AddAlarm、ToggleAlarm、RemoveAlarm
 // 设计理由（PL033）：快捷添加只启动后端内存倒计时，不生成闹钟卡、不进列表；hero
 //   三行盒高固定，激活行 = “还剩” + digits 等宽槽数字串（0/1 同槽，秒跳不抖），
 //   行盒高仍按原 line2 固定，不按数字字体重算；PL033.10 内容区 7:3 分栏，
 //   48×48 重置图标在右列居中，点击 Cancel 清空目标；倒计时到点由后端调度触发，
 //   前端只显示 Started/Triggered/Cancelled 回推
-// 异常处理：HH:MM 非法红字但不发送；空列表给虚线空态；倒计时已过期显示 00:00:00
-//   等待后端触发；标签超宽省略 + tooltip
+// 异常处理：HH:MM 非法/上限/重复显示具体错误；草稿等后端 AlarmsChanged 确认后再清；
+//   空列表给虚线空态；倒计时已过期显示 00:00:00；标签超宽省略 + tooltip
 // 关联依赖：core::alarm/types/widgets(field/switch/digits/empty/text_ink)；
 //   消费方：pages::Pages 抽屉
 #[cfg(test)]
 mod tests {
     use super::{
         AlarmRowMetrics, alarm_add_error, alarm_row_boxes, format_countdown, hero_columns,
-        quick_label, remaining_secs, reset_box, row_height_parts, truncate_chars, valid_hhmm,
+        quick_label, remaining_secs, reset_box, row_height_parts, valid_hhmm,
     };
 
     #[test]
@@ -1077,6 +1073,20 @@ mod tests {
         assert!((boxes.switch.right() - (rect.left() + 46.0)).abs() < 1e-4);
         assert!((boxes.time.left() - (boxes.switch.right() + 5.0)).abs() < 1e-4);
         assert!((boxes.time.center().y - boxes.switch.center().y).abs() < 1e-4);
+        let main_h = 19.5f32.max(20.0).max(16.0);
+        let expected_center =
+            boxes.label.bottom() + crate::theme::layout_f32("alarm_row_gap_rows") + main_h / 2.0;
+        for center_y in [
+            boxes.switch.center().y,
+            boxes.time.center().y,
+            boxes.delete.center().y,
+            boxes.repeats[0].center().y,
+        ] {
+            assert!(
+                (center_y - expected_center).abs() < 1e-4,
+                "主行盒中线应等于行盒中线"
+            );
+        }
         assert!((boxes.label.center().x - rect.center().x).abs() < 1e-4);
         assert!((boxes.label.top() - (rect.top() + 10.0)).abs() < 1e-4);
         assert!((boxes.delete.right() - (rect.right() - 10.0)).abs() < 1e-4);
@@ -1118,13 +1128,6 @@ mod tests {
             0,
             "过期不得显示负数"
         );
-    }
-
-    #[test]
-    fn truncate_chars_keeps_cjk_boundary() {
-        assert_eq!(truncate_chars("早起", 5), "早起");
-        assert_eq!(truncate_chars("早起上班", 3), "早起…");
-        assert_eq!(truncate_chars("早起上班", 1), "…");
     }
 
     #[test]

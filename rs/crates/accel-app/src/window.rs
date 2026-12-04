@@ -1,6 +1,6 @@
 //! 主窗装配器（ui/main_window.py 的 Rust 对等物；PL017 实心桌面装配）
 //! AppHandle + eframe::App 实现：logic（窗口夹取/探针/退出）+ ui（悬浮仪器坞→页总装
-//! （抽屉+主仪）→toast）（PL017：设置改为抽屉页，标题去版本，窗口用托盘图标）
+//! （抽屉+主仪）→toast）（PL017：设置改为抽屉页；标题显示 V{version}；窗口用托盘图标）
 //! 玻璃管线/Acrylic/透明窗口整体废弃——标准不透明桌面应用（UIR 定案）
 
 use std::sync::Arc;
@@ -95,6 +95,9 @@ pub struct AppHandle {
     quit_sent: bool,
     /// 退出保存起始时刻（A005 #28：SaveNow 后等回执/超时才放行 Close）
     exit_save_started: Option<std::time::Instant>,
+    /// FIX014.4：退出 SaveNow 的请求 ID 与全局自增序号
+    exit_save_id: Option<u64>,
+    next_save_id: u64,
     /// PL018.04 退出自愈：Close 发出时点与次数（None=未发）
     close_sent_at: Option<std::time::Instant>,
     close_attempt: u8,
@@ -110,9 +113,12 @@ impl eframe::App for AppHandle {
     /// 每帧逻辑（先于 ui；窗口隐藏期也调用）——事件 drain 与视口/命令动作唯一入口
     /// 隐藏期不重绘但 logic 仍驱动：托盘恢复、退出序列、探针时序均须在此（.01 教训）
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
-        // PL034：进程就绪后 5s 检查启动补提醒
+        // PL034：进程就绪后按 token 延迟检查启动补提醒
+        let startup_delay = accel_core::static_config::Static::get()
+            .base_i64("alarm_startup_check_delay_s")
+            .max(1) as u64;
         if !self.startup_missed_sent
-            && self.start_time.elapsed() >= std::time::Duration::from_secs(5)
+            && self.start_time.elapsed() >= std::time::Duration::from_secs(startup_delay)
         {
             self.bus.send(FrontendCommand::CheckMissedAlarms);
             self.startup_missed_sent = true;
@@ -523,14 +529,18 @@ impl AppHandle {
                             ),
                         });
                     }
-                    // FIX006.6：先复位历史回执——否则会话内任一次保存成功即令 exit_ready
-                    // 立即为真，本次 SaveNow 的回执等待被短路（等价原「SaveNow 后立即 Close」）
-                    self.state.save_ack = false;
-                    self.bus.send(FrontendCommand::SaveNow);
+                    // FIX014.4：退出 SaveNow 用非 0 请求 ID；只有匹配的
+                    // SaveNowDone 才能放行，几何等 ConfigSaved 不再能冒充
+                    self.next_save_id = self.next_save_id.wrapping_add(1).max(1);
+                    let request_id = self.next_save_id;
+                    self.exit_save_id = Some(request_id);
+                    self.state.save_now_done = None;
+                    self.bus.send(FrontendCommand::SaveNow { request_id });
                     return;
                 }
                 Some(started) => {
-                    if !exit_ready(self.state.save_ack, started.elapsed(), EXIT_SAVE_TIMEOUT) {
+                    let acked = exit_save_acked(self.state.save_now_done, self.exit_save_id);
+                    if !exit_ready(acked, started.elapsed(), EXIT_SAVE_TIMEOUT) {
                         return;
                     }
                 }
@@ -598,6 +608,7 @@ impl AppHandle {
             }
             CloseStep::ForceExit => {
                 tracing::warn!("退出兜底: Close 三次重发仍未生效，强制退出（数据已保存）");
+                crate::logging::shutdown();
                 std::process::exit(0);
             }
         }
@@ -744,7 +755,7 @@ impl AppHandle {
                 self.window_hidden = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             }
-            PlatformAction::SaveNow => self.bus.send(FrontendCommand::SaveNow),
+            PlatformAction::SaveNow => self.bus.send(FrontendCommand::SaveNow { request_id: 0 }),
             PlatformAction::Quit => self.quit_requested = true,
         }
     }
@@ -781,6 +792,11 @@ fn should_save_geometry(
 /// 退出保存放行判定（A005 #28 纯逻辑）：收到保存回执或等待超时即放行 Close
 fn exit_ready(save_ack: bool, waited: std::time::Duration, timeout: std::time::Duration) -> bool {
     save_ack || waited >= timeout
+}
+
+/// FIX014.4：只有 request_id 与退出请求一致的 SaveNowDone 才算回执
+fn exit_save_acked(done: Option<u64>, exit_id: Option<u64>) -> bool {
+    exit_id.is_some_and(|id| done == Some(id))
 }
 
 /// 关闭请求的处置（A005 #7 / FIX013.10）：只有托盘能恢复窗口；无托盘一律退出
@@ -902,11 +918,9 @@ fn fill_startup_snapshot(iface: &AppInterface, state: &mut UiState) {
     state.countdown_targets = iface.get_countdown_targets();
     // PATCH001：hero 由 core 装载保证落在 pins 内，前端不再二次回退
     state.world_hero_city = state.prefs.world_hero_city.clone();
-    state.world_custom_cities = iface
-        .get_world_custom_cities()
-        .into_iter()
-        .map(|e| (e.name.clone(), e))
-        .collect();
+    if let Some(custom) = iface.get_world_custom_cities() {
+        state.world_custom_cities = custom.into_iter().map(|e| (e.name.clone(), e)).collect();
+    }
     // PL027：冷启动先上磁盘缓存天气，首帧不空白；网络更新在首帧后异步发起
     // PL029：天气城市 = 世界 hero（last_city 只是持久化镜像）
     let weather_city = state.current_weather_city().to_string();
@@ -1111,8 +1125,9 @@ pub fn run_with_counter(
     //   TEST_NO_SAVE=1 退出不写用户窗口存档；EXPECT_POS="x,y" 打印落点偏差；
     //   EARLY_SHOT_MS=n 到点抓一帧即退（需 UI_SHOT 目录，用于热启动黑窗采样）
     // UI_SHOT 是开发期探针：自动豁免窗口几何存档，避免覆盖用户落点
-    let test_no_save =
-        std::env::var("ACCELWORLD_TEST_NO_SAVE").is_ok_and(|v| v == "1") || ui_shot_dir.is_some();
+    let test_no_save = std::env::var("ACCELWORLD_TEST_NO_SAVE").is_ok_and(|v| v == "1")
+        || ui_shot_dir.is_some()
+        || probe_close_secs.is_some();
     let probe_expect_pos = std::env::var("ACCELWORLD_EXPECT_POS")
         .ok()
         .and_then(|v| parse_expect_pos(&v));
@@ -1272,6 +1287,8 @@ pub fn run_with_counter(
                 quit_requested: false,
                 quit_sent: false,
                 exit_save_started: None,
+                exit_save_id: None,
+                next_save_id: 0,
                 close_sent_at: None,
                 close_attempt: 0,
                 test_close_loss,
@@ -1563,6 +1580,15 @@ mod tests {
     }
 
     #[test]
+    fn exit_save_ack_requires_matching_request_id() {
+        // FIX014.4：几何/热键回执（0 或旧 ID）不能放行退出 SaveNow
+        assert!(!exit_save_acked(None, Some(7)));
+        assert!(!exit_save_acked(Some(0), Some(7)));
+        assert!(!exit_save_acked(Some(6), Some(7)));
+        assert!(exit_save_acked(Some(7), Some(7)));
+    }
+
+    #[test]
     fn startup_geometry_uses_min_when_oversized() {
         let primary = (0.0, 0.0, 1536.0, 816.0);
         // PL024：1550×1058 存档在 1536×816 工作区上任一方向超出 → 560×420
@@ -1739,7 +1765,7 @@ mod tests {
 // 退出语义（PL015.01 定案，对齐 Python closeEvent）：关闭按钮 → CancelClose+隐藏
 //   驻留（不落盘——倍率经 ApplyRate 内聚实时落盘）；托盘退出/热键退出/探针 →
 //   quit_requested → SaveNow+Quit+Close 一次放行（quit_sent 区分两种 Close 来源）；
-//   退出序列发 SetWindowGeometry 存档外框矩形（UIR.7：位置/大小记忆，启动恢复）
+//   退出序列发 SetWindowGeometry 存档位置 + inner 尺寸（UIR.7：启动恢复）
 // 平台事件归一（PL015.01/.02）：tray::TrayCommand 与 hotkey::HotkeyKind 经纯函数
 //   tray_action/hotkey_action 归一到 PlatformAction，再由 apply_platform_action 汇合
 //   应用（窗口/命令出口唯一入口——映射可单测，无须真实托盘/热键；A008 #2 起

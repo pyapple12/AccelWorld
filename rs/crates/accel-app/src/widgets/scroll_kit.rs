@@ -118,4 +118,4 @@ fn paint_triangle(
 //   渐隐用四顶点 Mesh 插值到 card_bg，一条 quad 完成，不产生横条色带；
 //   上下各多画 1px 并放宽裁剪，压住裁剪边的半像素缝
 // 异常处理：负高/零高钳制跳过，无 panic 面
-// 关联配置：ui.json layout.scroll_* 与 motion.scroll_*；消费方：pages/countdown.rs
+// 关联配置：ui.json layout.scroll_* 与 motion.scroll_*；消费方：pages/countdown.rs、pages/world.rs、pages/alarm.rs

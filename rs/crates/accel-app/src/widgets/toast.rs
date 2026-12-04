@@ -1,6 +1,6 @@
 //! 应用内 toast 堆叠（PL016.07，审核 #8）：右上角滑入卡片——入场 0.3s
 //! ease-out 平移、驻留、末段 0.15s 滑出；错误红缘；主题 token 全源
-//! PL017.19：宽 = 视口 <600 ? max(180, 视口 − 32) : 260（toast_width 现算，非硬编码）；
+//! PL017.19：宽 = 视口 <600 ? max(180, 视口 − 2×margin) : 260（toast_width 现算，非硬编码）；
 //! 无关闭键，按 TTL 自动消失；标题与正文逐行均为文字盒
 //! 替代 egui-notify（其维护线未跟进 egui 0.37——手写零依赖，动画与
 //! 零忙转纪律自持）
@@ -8,12 +8,12 @@
 use crate::bus::Toast;
 use crate::widgets::text_ink::{self, InkKind};
 
-/// toast 卡片宽（纯函数）：<600 视口全宽 −32，宽窗 260；下限 180
+/// toast 卡片宽（纯函数）：<600 视口左右各留 margin，宽窗 260；下限 180
 pub fn toast_width(viewport_w: f32) -> f32 {
     let breakpoint = crate::theme::layout_f32("toast_w_breakpoint");
     if viewport_w < breakpoint {
-        (viewport_w - crate::theme::layout_f32("toast_w_inset"))
-            .max(crate::theme::layout_f32("toast_w_min"))
+        let margin = crate::theme::layout_f32("toast_margin");
+        (viewport_w - 2.0 * margin).max(crate::theme::layout_f32("toast_w_min"))
     } else {
         crate::theme::layout_f32("toast_w_max")
     }
@@ -51,7 +51,7 @@ pub fn paint(ctx: &egui::Context, toasts: &mut Vec<Toast>, screen: egui::Rect) {
 
     let width = toast_width(screen.width());
     let margin = crate::theme::layout_f32("toast_margin");
-    // FIX011.02：堆叠步距 token 单源（原 80.0 内联魔法数；88 预留单行卡间距）
+    // FIX011.02：堆叠步距 token 单源（原 80.0 内联魔法数；当前 120 覆盖 5 行卡）
     let step = crate::theme::layout_i64("toast_step") as f32;
     for (i, toast) in toasts.iter().enumerate() {
         let age = toast.born.elapsed().as_secs_f32();
@@ -111,6 +111,8 @@ pub fn paint(ctx: &egui::Context, toasts: &mut Vec<Toast>, screen: egui::Rect) {
                         // 断行只借 wrap 宽度，最终高度与基线全部走文字盒
                         let mut body_job = egui::text::LayoutJob::default();
                         body_job.wrap.max_width = content_w;
+                        // FIX014.2/014.8：长 URL/无空格串也必须按宽断开
+                        body_job.wrap.break_anywhere = true;
                         body_job.append(
                             &toast.body,
                             0.0,
@@ -121,8 +123,17 @@ pub fn paint(ctx: &egui::Context, toasts: &mut Vec<Toast>, screen: egui::Rect) {
                             },
                         );
                         let body_galley = ui.painter().layout_job(body_job);
-                        let lines: Vec<String> =
+                        let mut lines: Vec<String> =
                             body_galley.rows.iter().map(|row| row.text()).collect();
+                        // FIX014.8：6 行会超过 toast_step=120；最多 5 行并省略
+                        if lines.len() > 5 {
+                            lines.truncate(5);
+                            if let Some(last) = lines.last_mut() {
+                                let (fitted, _) =
+                                    crate::widgets::text_fit::fit(ui, last, &body_font, content_w);
+                                *last = fitted;
+                            }
+                        }
                         let line_gap = crate::theme::layout_f32("toast_line_gap");
                         let rows = lines.len().max(1) as f32;
                         let body_h = rows * body_box_h + (rows - 1.0) * line_gap;
@@ -151,8 +162,14 @@ pub fn paint(ctx: &egui::Context, toasts: &mut Vec<Toast>, screen: egui::Rect) {
                         // 标题文字盒：整宽，盒底对齐
                         let title_box =
                             egui::Rect::from_min_size(content.min, egui::vec2(content_w, title_h));
+                        let (title_text, title_truncated) = crate::widgets::text_fit::fit(
+                            ui,
+                            &toast.title,
+                            &title_font,
+                            title_box.width(),
+                        );
                         let title_ink =
-                            text_ink::measure(ui, &toast.title, &title_font, InkKind::Cjk);
+                            text_ink::measure(ui, &title_text, &title_font, InkKind::Cjk);
                         let title_clip = egui::Rect::from_min_max(
                             content.min,
                             egui::pos2(content.right(), content.bottom()),
@@ -163,10 +180,19 @@ pub fn paint(ctx: &egui::Context, toasts: &mut Vec<Toast>, screen: egui::Rect) {
                                 title_ink.top_for_bottom(title_box.bottom()),
                             ),
                             egui::Align2::LEFT_TOP,
-                            &toast.title,
+                            &title_text,
                             title_font,
                             ink.strong,
                         );
+                        if title_truncated {
+                            let _ = ui
+                                .interact(
+                                    title_box,
+                                    egui::Id::unique(("toast_title", i)),
+                                    egui::Sense::hover(),
+                                )
+                                .on_hover_text(&toast.title);
+                        }
                         // 正文逐行文字盒：盒高统一、行间 line_gap、盒底对齐；
                         // 字墨下探允许画出盒底，不做逐行裁剪
                         let mut line_top = content.top() + title_h + gap;
@@ -212,7 +238,7 @@ mod tests {
     #[test]
     fn toast_width_follows_viewport() {
         assert_eq!(toast_width(900.0), 260.0);
-        assert_eq!(toast_width(520.0), 488.0);
-        assert_eq!(toast_width(320.0), 288.0);
+        assert_eq!(toast_width(520.0), 480.0);
+        assert_eq!(toast_width(320.0), 280.0);
     }
 }

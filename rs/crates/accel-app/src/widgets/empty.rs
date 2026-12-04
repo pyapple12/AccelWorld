@@ -3,7 +3,7 @@
 
 use egui::{Align2, Stroke};
 
-/// 标题盒高（16px 字号 + 防抖余量）
+/// 标题盒高（16px 字号，查 text_metrics）
 fn title_box_h(ui: &egui::Ui) -> f32 {
     crate::widgets::text_metrics::height(
         ui.ctx(),
@@ -12,7 +12,7 @@ fn title_box_h(ui: &egui::Ui) -> f32 {
     )
 }
 
-/// 正文盒高（12px 字号 + 防抖余量）
+/// 正文盒高（12px 字号，查 text_metrics）
 fn body_box_h(ui: &egui::Ui) -> f32 {
     crate::widgets::text_metrics::height(
         ui.ctx(),

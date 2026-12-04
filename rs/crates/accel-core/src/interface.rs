@@ -31,6 +31,8 @@ pub struct AppInterface {
     weather_inflight: Arc<Mutex<WeatherInflight>>,
     /// 天气重试链（PL030：城市 + 阶梯阶段 + 链身份；hero 只有一个天气城市）
     weather_retry: Arc<Mutex<WeatherRetryChain>>,
+    /// 天气重试 sleep 任务（FIX014.20：Quit 时统一 abort，避免最长 600s 残留）
+    weather_retry_tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     /// 世界城市搜索缓存（PL028；SQLite 城市主表 291 城 + geocoding 缓存）
     world_search: Arc<WorldSearch>,
     /// 世界城市搜索在飞任务（FIX013.26：新搜索/Quit/通道关闭统一 abort）
@@ -100,6 +102,7 @@ impl AppInterface {
             config_path,
             weather_inflight: Arc::new(Mutex::new(std::collections::HashMap::new())),
             weather_retry: Arc::new(Mutex::new(WeatherRetryChain::default())),
+            weather_retry_tasks: Arc::new(Mutex::new(Vec::new())),
             world_search,
             search_task: Mutex::new(None),
             quick_alarm_target: Arc::new(Mutex::new(None)),
@@ -125,11 +128,6 @@ impl AppInterface {
 
     // ===== 静态配置域 =====
 
-    /// 版本号单一来源（base.version）
-    pub fn get_version() -> String {
-        Static::get().version().to_string()
-    }
-
     // ===== 时钟域 =====
 
     /// 近期节日快照（未来 count 个，剔除今天及以前；前端只取 DTO）
@@ -148,10 +146,12 @@ impl AppInterface {
 
     /// 标准/加速时间信息快照（真实时钟；测试用 world 直注 TimeDilation::time_info）
     pub fn get_time_info(&self) -> TimeInfo {
-        self.world
-            .lock()
-            .expect("world 锁中毒")
-            .time_info(Local::now())
+        self.get_time_info_at(Local::now())
+    }
+
+    /// 注入时刻的时间快照（FIX014.20：Tick 走 Clock 注入，虚拟时钟测试可覆盖）
+    pub fn get_time_info_at(&self, now: chrono::DateTime<Local>) -> TimeInfo {
+        self.world.lock().expect("world 锁中毒").time_info(now)
     }
 
     /// 刷新周期毫秒（随倍率联动，T001.1）
@@ -180,16 +180,6 @@ impl AppInterface {
             .expect("world 锁中毒")
             .set_rate(rate)
             .is_ok()
-    }
-
-    /// 内聚动作：校验 + 重建 + 持久化（越界返回 false 不重建不落盘）
-    pub fn apply_rate(&self, rate: f64) -> bool {
-        if !self.set_rate(rate) {
-            return false;
-        }
-        let mut config = settings::load(&self.config_path);
-        config.time_dilation_rate = self.get_rate();
-        settings::save(&self.config_path, &config)
     }
 
     // ===== 天气域 =====
@@ -453,7 +443,8 @@ impl AppInterface {
     }
 
     /// 用户自定义城市快照（PL028；bus 启动/ConfigSaved 后同步）
-    pub fn get_world_custom_cities(&self) -> Vec<WorldCityEntry> {
+    /// FIX014.7：None=读取失败（bus 保留旧快照），Some(空)=确实没有自定义城市
+    pub fn get_world_custom_cities(&self) -> Option<Vec<WorldCityEntry>> {
         self.world_search.custom_cities()
     }
 
@@ -623,6 +614,8 @@ impl AppInterface {
 
         // 闹钟调度任务：固定周期轮询（去重由 manager 同分钟键保证）
         // panic 监控包裹：join Err 记 error 不静默（PL013.12 检验项）
+        // FIX014.5：调度任务不直接写配置，补提醒后发 SaveNow 命令，配置写全部归主循环
+        let cmd_tx_sched = cmd_tx.clone();
         {
             let itf = Arc::clone(&self);
             let evt_tx = evt_tx.clone();
@@ -652,7 +645,11 @@ impl AppInterface {
                                     {
                                         return;
                                     }
-                                    let _ = itf.save_config_now();
+                                    // FIX014.5：调度任务只发保存命令，避免与主循环并发
+                                    // load-modify-save；request_id=0 不参与退出等待
+                                    let _ = cmd_tx_sched
+                                        .send(FrontendCommand::SaveNow { request_id: 0 })
+                                        .await;
                                     let _ = evt_tx
                                         .send(BackendEvent::AlarmsChanged(itf.get_alarms()))
                                         .await;
@@ -687,7 +684,10 @@ impl AppInterface {
                                 }
                             }
                             if had_hits {
-                                let _ = itf.save_config_now();
+                                // FIX014.5：触发落盘同样走主循环，避免调度任务写配置
+                                let _ = cmd_tx_sched
+                                    .send(FrontendCommand::SaveNow { request_id: 0 })
+                                    .await;
                             }
                             if removed {
                                 let _ = evt_tx
@@ -747,6 +747,12 @@ impl AppInterface {
                                 }
                             }
                             Some(FrontendCommand::RefreshWeather { city, force }) => {
+                                // FIX014.20：旧重试命令入队时 hero 已切走则丢弃；
+                                // force 刷新仍按 UI 当前 hero 放行
+                                if !force && city != self.current_weather_city() {
+                                    tracing::info!("天气刷新跳过（hero 已切换）: {city}");
+                                    continue;
+                                }
                                 // PL029：天气城市跟随 hero；坐标从 SQLite 城市主表/自定义
                                 // 城市条目解析（旧 17 城坐标表已退役）
                                 let (lat, lon) = match self
@@ -804,6 +810,7 @@ impl AppInterface {
                                     let cmd_tx_retry = cmd_tx_main.clone();
                                     // FIX013.09：重试任务需在发送前复核 hero，先克隆接口
                                     let itf_retry = Arc::clone(&self);
+                                    let retry_tasks = Arc::clone(&self.weather_retry_tasks);
                                     // FIX006.4/.9 配套可观测性：拉取开始即留痕（冷启动首拉可见）
                                     tracing::info!("天气拉取开始: {city}（force={force}）");
                                     let handle = tokio::spawn(async move {
@@ -894,7 +901,7 @@ impl AppInterface {
                                                 );
                                                 let city_retry = city_task.clone();
                                                 let chain_retry = Arc::clone(&retry_chain);
-                                                tokio::spawn(async move {
+                                                let retry_handle = tokio::spawn(async move {
                                                     tokio::time::sleep(Duration::from_secs(delay))
                                                         .await;
                                                     // PL030：主动刷新/切城后旧链作废
@@ -924,6 +931,11 @@ impl AppInterface {
                                                         })
                                                         .await;
                                                 });
+                                                let mut tasks = retry_tasks
+                                                    .lock()
+                                                    .expect("天气重试任务锁中毒");
+                                                tasks.retain(|h| !h.is_finished());
+                                                tasks.push(retry_handle);
                                             }
                                         }
                                         let mut map =
@@ -978,7 +990,7 @@ impl AppInterface {
                                     .alarms
                                     .lock()
                                     .expect("闹钟锁中毒")
-                                    .toggle_alarm(&id, Local::now());
+                                    .toggle_alarm(&id, clock_main.now());
                                 let _ = evt_tx.send(BackendEvent::AlarmsChanged(self.get_alarms())).await;
                                 // FIX010.1：拒绝不发 ConfigSaved（同 AddAlarm 口径）
                                 if ok {
@@ -1087,7 +1099,7 @@ impl AppInterface {
                                         .iter()
                                         .any(|t| t.name == name)
                                 {
-                                    let ok = self.add_countdown_target(&name, &at, Local::now());
+                                    let ok = self.add_countdown_target(&name, &at, clock_main.now());
                                     let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
                                 } else {
                                     tracing::warn!("倒计时目标空名或同名，拒绝添加: {name}");
@@ -1111,35 +1123,30 @@ impl AppInterface {
                                 let ok = self.set_weather_proxy(enabled, &server);
                                 let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
                             }
-                            Some(FrontendCommand::SaveNow) => {
+                            Some(FrontendCommand::SaveNow { request_id }) => {
                                 let ok = self.save_config_now();
                                 let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
+                                // FIX014.4：SaveNow 专用回执（带命令身份），几何等
+                                // ConfigSaved 不再能冒充退出保存回执
+                                let _ = evt_tx
+                                    .send(BackendEvent::SaveNowDone { request_id, ok })
+                                    .await;
                             }
                             Some(FrontendCommand::Quit) | None => {
                                 // 关停调度任务后主循环退出（evt_tx 全部释放 → 接收端闭合）
                                 // FIX006.9：先 abort 在飞天气任务——否则其 evt_tx 克隆会推迟闭合
-                                let mut inflight = self
-                                    .weather_inflight
-                                    .lock()
-                                    .expect("天气在飞表锁中毒");
-                                inflight_abort_all(&mut inflight);
-                                self.abort_search();
+                                self.abort_background_tasks();
                                 let _ = sd_tx.send(true);
                                 break;
                             }
                         }
                     }
                     _ = tick_sleep.as_mut() => {
-                        let info = self.get_time_info();
+                        let info = self.get_time_info_at(clock_main.now());
                         if evt_tx.send(BackendEvent::Tick(info)).await.is_err() {
                             // A009 #7：与 Quit 分支同款收尾（abort 在飞 + 关停调度）——
                             // 事件通道先关时不留悬空的调度/在飞任务
-                            let mut inflight = self
-                                .weather_inflight
-                                .lock()
-                                .expect("天气在飞表锁中毒");
-                            inflight_abort_all(&mut inflight);
-                            self.abort_search();
+                            self.abort_background_tasks();
                             let _ = sd_tx.send(true);
                             break;
                         }
@@ -1220,15 +1227,41 @@ impl WeatherRetryChain {
 
 /// 可重试失败文案：动作前置，避免天气页单行截断吞掉“自动重试”
 fn retryable_failure_reason(err: &FetchErr) -> String {
-    format!("稍后自动重试；{err}")
+    strip_urls(&format!("稍后自动重试；{err}"))
 }
 
 /// 有缓存回退的失败文案：动作前置 + 缓存年龄 + 底层原因
 fn stale_failure_reason(source: &FetchErr, age_secs: u64) -> String {
-    format!(
+    strip_urls(&format!(
         "稍后自动重试；显示{}缓存；{source}",
         crate::weather::humanize_age(age_secs)
-    )
+    ))
+}
+
+/// 用户可见文案剥离 URL（FIX014.2）：日志保留完整 error_chain，UI 不展示 URL
+fn strip_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &text[i..];
+        if rest.starts_with("http://") || rest.starts_with("https://") {
+            let mut j = i;
+            while j < text.len() {
+                let ch = text[j..].chars().next().unwrap_or('\0');
+                if ch.is_whitespace() || matches!(ch, ')' | ']' | '}' | '>' | '"' | '\'') {
+                    break;
+                }
+                j += ch.len_utf8();
+            }
+            out.push('…');
+            i = j;
+        } else {
+            let ch = text[i..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
 }
 
 /// 天气去抖判定（FIX006.9 纯逻辑）：同城在飞且非强制刷新 → 跳过重复触发
@@ -1282,11 +1315,28 @@ fn inflight_self_remove(
 
 /// Quit 收尾：abort 全部在飞任务并清表（不留 evt_tx 克隆，接收端即时闭合）
 impl AppInterface {
+    /// 取消所有天气重试 sleep 任务（FIX014.20：Quit/通道关闭统一 abort）
+    fn abort_weather_retries(&self) {
+        if let Ok(mut tasks) = self.weather_retry_tasks.lock() {
+            for task in tasks.drain(..) {
+                task.abort();
+            }
+        }
+    }
+
     /// 取消在飞世界城市搜索（Quit/通道关闭/新搜索共用）
     fn abort_search(&self) {
         if let Some(task) = self.search_task.lock().expect("搜索任务锁中毒").take() {
             task.abort();
         }
+    }
+
+    /// Quit 与 tick 通道关闭共用收尾：abort 在飞天气/搜索/重试任务
+    fn abort_background_tasks(&self) {
+        let mut inflight = self.weather_inflight.lock().expect("天气在飞表锁中毒");
+        inflight_abort_all(&mut inflight);
+        self.abort_search();
+        self.abort_weather_retries();
     }
 }
 
@@ -1298,12 +1348,12 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 
 // ===== src/interface.rs 说明区 =====
 // 输入：FrontendCommand 流（UI 写意图）；输出：同步查询 DTO 快照 + BackendEvent 流
-// 逻辑步骤：spawn 主循环 select——命令分支（19 变体逐一接线，match 穷尽无兜底——
+// 逻辑步骤：spawn 主循环 select——命令分支逐一接线（match 穷尽无兜底——
 //   A005 #4 起新增变体不接线即编译失败；UIR.7 扩 SetWindowGeometry 为协议 v1.1；
 //   PL027 扩 SetWeatherProxy 为 v1.2；PL029 退役 SetWeatherCity 为 v1.3）
 //   与 tick 分支（绝对截止时间，倍率变化比较后 reset 重排）并发
 // 设计理由：对齐 Python AppInterface 七域契约方法名（get_time_info/get_rate/
-//   set_rate/apply_rate/get_ui_preferences/...；fetch_weather
+//   set_rate/save_config_now/get_ui_preferences/...；fetch_weather
 //   拉取式残留已删——A008 #7，总线 RefreshWeather 为唯一天气入口；A009 #9 再删
 //   get_weather_refresh_interval_ms/get_alarm/get_max_alarms/get_world_cities
 //   四转发——app 只读直取/全量回推重建；FIX013.19 已删 get_timezone_options
@@ -1324,8 +1374,9 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 //   判定任务身份，旧任务完成不再误删 force 换上的新条目；FIX013.26：城市搜索任务
 //   入 search_task，新搜索/Quit/通道关闭均 abort
 // FIX006.22：写操作幂等规则统一——「已存在 = true（不重复落盘）」/「非法入参 = false」/
-//   「移除类不存在 = false」；PL029：天气城市跟随世界页 hero，17 城天气表退役，
-//   坐标从 SQLite city 表/自定义城市条目解析
+//   「移除类不存在 = false」；FIX010.1/FIX011.01 总线不变量：核心拒绝路径不回推
+//   ConfigSaved（仅真落盘失败才回推 false）；PL029：天气城市跟随世界页 hero，17 城
+//   天气表退役，坐标从 SQLite city 表/自定义城市条目解析
 // 已知偏移：①总线天气任务的 force 清该城缓存键（Python 清全表；z.plan 修订二
 //   per-city 定案，多城市语义更正确）；②配置读经每调用 load（Python 有模块级
 //   缓存；Rust 由调用频率低 + 原子写保证一致性，缓存层 PL013 视性能引入）
@@ -1405,7 +1456,7 @@ mod tests {
         assert_eq!(itf.get_rate(), 2.0);
         assert_eq!(AppInterface::get_rate_bounds(), (1.0, 365.0));
         // 版本经 base.json 单源转出（四段式形态；值本体不在代码内）
-        let version = AppInterface::get_version();
+        let version = Static::get().version().to_string();
         assert_eq!(
             version.split('.').count(),
             4,
@@ -1415,7 +1466,7 @@ mod tests {
 
     #[test]
     fn rate_set_and_apply_paths() {
-        // set_rate 轻量路径（不落盘）与 apply_rate 内聚路径（落盘可复读）
+        // set_rate 轻量路径（不落盘）与 save_config_now 保存路径（落盘可复读）
         let sandbox = SandboxDir::new("rate");
         let path = sandbox.path();
         let itf = iface(&path);
@@ -1428,9 +1479,10 @@ mod tests {
         // 越界拒绝：状态不变
         assert!(!itf.set_rate(366.0));
         assert_eq!(itf.get_rate(), 5.0);
-        // 未 apply 前不落盘
+        // 未保存前不落盘
         assert_eq!(settings::load(&path).time_dilation_rate, 2.0);
-        assert!(itf.apply_rate(3.0));
+        assert!(itf.set_rate(3.0));
+        assert!(itf.save_config_now());
         assert_eq!(itf.get_rate(), 3.0);
         assert_eq!(settings::load(&path).time_dilation_rate, 3.0);
     }
@@ -2021,6 +2073,7 @@ mod tests {
         assert!(itf.remove_world_city("测试城PL028"), "换 hero 后可删");
         assert!(
             itf.get_world_custom_cities()
+                .unwrap_or_default()
                 .iter()
                 .all(|e| e.name != "测试城PL028"),
             "自定义城市记录应删除"
@@ -2130,6 +2183,7 @@ mod tests {
         assert!(itf.get_world_pins().iter().any(|p| p == "大阪"));
         assert!(
             itf.get_world_custom_cities()
+                .unwrap_or_default()
                 .iter()
                 .all(|e| e.name != "大阪"),
             "内置名不得写入 custom_city"
@@ -2272,6 +2326,18 @@ mod tests {
         assert!(!stale.contains("点刷新"), "{stale}");
     }
 
+    #[test]
+    fn user_reason_strips_urls() {
+        // FIX014.2：日志可有完整 URL，UI 文案不得出现
+        let err = FetchErr::Network(
+            "error sending request for url (https://api.open-meteo.com/v1/forecast?x=1)".into(),
+        );
+        let reason = retryable_failure_reason(&err);
+        assert!(!reason.contains("http://"), "{reason}");
+        assert!(!reason.contains("https://"), "{reason}");
+        assert!(reason.contains('…'), "{reason}");
+    }
+
     #[tokio::test]
     async fn inflight_self_removal_respects_supersede_flag() {
         // FIX007.5 验收：force 替换出的新条目不被旧任务完成自摘误删
@@ -2341,6 +2407,7 @@ mod tests {
             10,
             "闹钟上限 token 锚点"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

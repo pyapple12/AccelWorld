@@ -2,11 +2,18 @@
 //! PL011.11 解析层：Open-Meteo 响应校验 + WeatherData 构造 + 展示文本
 //! PL011.12 传输层：WeatherClient（缓存 TTL/重试/白名单/force 穿透）
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
 use serde_json::Value;
 use thiserror::Error;
 
 use crate::data::weather_codes;
+use crate::static_config::Static;
 use crate::types::WeatherData;
+use crate::util::retry::{IsRetryable, RetrySpec, retry};
 
 // 必要响应字段（与请求 current 参数一致；缺失或 null 判失败，FIX001.14/FIX002.4）
 const REQUIRED_FIELDS: [&str; 5] = [
@@ -259,14 +266,6 @@ fn scalar_code_key(v: &Value) -> i64 {
 
 // ===== 传输层（PL011.12）：WeatherClient =====
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-use crate::static_config::Static;
-use crate::util::retry::{IsRetryable, RetrySpec, retry};
-
 /// 传输层错误（Python None 降级前的结构化原因）
 #[derive(Debug, Error)]
 pub enum FetchErr {
@@ -304,6 +303,17 @@ impl IsRetryable for FetchErr {
 // 经纬度定义域（地理常量，请求前校验防非法参数拼入 URL，V0.4.7.0 对等）
 const LAT_RANGE: (f64, f64) = (-90.0, 90.0);
 const LON_RANGE: (f64, f64) = (-180.0, 180.0);
+
+/// 秒级 token 防御（FIX014.14）：负值/NaN/0 回退 1s，避免 `from_secs_f64` panic
+fn secs_token(key: &str) -> f64 {
+    let v = Static::get().base_f64(key);
+    if v.is_finite() && v > 0.0 {
+        v
+    } else {
+        tracing::warn!("天气 token {key} 非正或非法，回退 1s");
+        1.0
+    }
+}
 
 /// 磁盘缓存年龄上限秒（FIX012.02：token `weather_disk_cache_max_age_s` 单源
 /// weather_* token 体系外；下钳 1 防零/负配置损坏致缓存永不失效）
@@ -447,7 +457,8 @@ fn normalize_proxy(raw: &str) -> Option<String> {
 
 /// 代理日志标签：隐藏 userinfo（环境变量代理可能带账号密码）
 fn proxy_label(url: &str) -> String {
-    match url.split_once('@') {
+    // 密码可含 '@'：按最后一个分隔符截断，避免后半段明文入日志
+    match url.rsplit_once('@') {
         Some((_, rest)) => format!("***@{rest}"),
         None => url.to_string(),
     }
@@ -505,12 +516,12 @@ impl WeatherClient {
         let mut client = WeatherClient::from_config(WeatherClientConfig {
             base: "https://api.open-meteo.com".to_string(),
             retry_spec: RetrySpec {
-                retries: base.base_i64("weather_retries").max(1) as u32,
-                delay: Duration::from_secs_f64(base.base_f64("weather_retry_delay")),
+                retries: base.base_i64("weather_retries").clamp(1, u32::MAX as i64) as u32,
+                delay: Duration::from_secs_f64(secs_token("weather_retry_delay")),
             },
-            timeout: Duration::from_secs_f64(base.base_f64("weather_timeout_s")),
-            connect_timeout: Duration::from_secs_f64(base.base_f64("weather_connect_timeout_s")),
-            ttl: Duration::from_secs(base.base_i64("weather_cache_ttl") as u64),
+            timeout: Duration::from_secs_f64(secs_token("weather_timeout_s")),
+            connect_timeout: Duration::from_secs_f64(secs_token("weather_connect_timeout_s")),
+            ttl: Duration::from_secs(base.base_i64("weather_cache_ttl").max(1) as u64),
             forecast_days: base.base_i64("weather_forecast_days"),
             forecast_hours: base.base_i64("weather_forecast_hours"),
             proxy_url: detect_system_proxy(),
@@ -821,8 +832,9 @@ impl WeatherClient {
              &forecast_days={}&forecast_hours={}",
             self.base,
             REQUIRED_FIELDS.join(","),
-            self.forecast_days,
-            self.forecast_hours,
+            // Open-Meteo 域兜底：越界值会被 API 400，钳到合法范围
+            self.forecast_days.clamp(1, 16),
+            self.forecast_hours.clamp(1, 24),
         );
         let body = self.fetch_json_with_fallback(&url, "天气").await?;
         parse_open_meteo(&body).map_err(FetchErr::from)
@@ -840,18 +852,23 @@ impl WeatherClient {
         let resp = client.get(url).send().await.map_err(|e| {
             let chain = error_chain(&e);
             log_channel_failure(warn, format!("{label}{via}请求失败: {chain}"));
-            // 竞速模式把原因链带进错误，供最终双失败 WARN 留档；单通道仍用短文案
-            FetchErr::Network(if warn { e.to_string() } else { chain })
+            // FIX014.2：FetchErr 是 UI 文案，只带分类，不带 reqwest URL/原文；
+            // 完整 error_chain 已在上行日志留档。
+            FetchErr::Network(network_reason(&e).to_string())
         })?;
         let resp = resp.error_for_status().map_err(|e| {
             let chain = error_chain(&e);
             log_channel_failure(warn, format!("{label}{via}响应状态异常: {chain}"));
-            FetchErr::Network(if warn { e.to_string() } else { chain })
+            let reason = e
+                .status()
+                .map(|s| format!("服务器返回 {}", s.as_u16()))
+                .unwrap_or_else(|| network_reason(&e).to_string());
+            FetchErr::Network(reason)
         })?;
         resp.json().await.map_err(|e| {
             let chain = error_chain(&e);
             log_channel_failure(warn, format!("{label}{via}响应解析失败: {chain}"));
-            FetchErr::Parse(if warn { e.to_string() } else { chain })
+            FetchErr::Parse("响应格式错误".to_string())
         })
     }
 
@@ -898,6 +915,21 @@ impl WeatherClient {
     /// 外部 JSON GET（PL028 geocoding）：复用天气直连/代理双通道与代理策略
     pub async fn fetch_json_url(&self, url: &str) -> Result<Value, FetchErr> {
         self.fetch_json_with_fallback(url, "城市").await
+    }
+}
+
+/// 网络错误分类（UI 用）：不暴露 URL/reqwest 原文；完整原因只进日志
+fn network_reason(err: &reqwest::Error) -> &'static str {
+    if err.is_timeout() {
+        "网络超时"
+    } else if err.is_connect() {
+        "无法连接服务器"
+    } else if err.is_body() || err.is_decode() {
+        "响应内容异常"
+    } else if err.is_request() {
+        "请求发送失败"
+    } else {
+        "网络请求失败"
     }
 }
 

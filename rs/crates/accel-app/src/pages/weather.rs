@@ -151,7 +151,8 @@ fn metrics_height(ui: &egui::Ui) -> f32 {
     let label_font = crate::theme::font_regular(crate::theme::font_size("meta"));
     let value_font = digits::digit_font(crate::theme::font_size("body"));
     let label_h = crate::widgets::text_metrics::height(ui.ctx(), &label_font, InkKind::Cjk);
-    let value_h = crate::widgets::text_metrics::height(ui.ctx(), &value_font, InkKind::Mixed);
+    // FIX014.9：Barlow 数值与 digits::draw_bottom 同用 Digits 盒
+    let value_h = crate::widgets::text_metrics::height_for(ui.ctx(), &value_font, "0°C");
     label_h + crate::theme::layout_f32("weather_row_gap") + value_h
 }
 
@@ -207,13 +208,16 @@ struct WeatherLayoutPlan {
 
 /// 高度求解：先减天数，再压三处 gap，最后关闭周块；全部按实测块高现算
 fn plan_weather_layout(viewport_h: f32, m: &WeatherLayoutMetrics) -> WeatherLayoutPlan {
-    debug_assert!(m.gap_step > 0.0, "weather_degrade_gap_step 必须为正");
     let finish = |days: usize, gap: f32, show_week: bool, cost: f32| WeatherLayoutPlan {
         days,
         gap,
         show_week,
         chart_h: (viewport_h - (cost - m.chart_min_h)).max(m.chart_min_h),
     };
+    // FIX014.11：token 损坏为 0/负值时直接落最低档，禁止 release 死循环
+    if m.gap_step <= 0.0 {
+        return finish(0, m.gap_min, false, m.cost(m.min_days, m.gap_min, false));
+    }
     for days in (m.min_days..=m.max_days).rev() {
         let cost = m.cost(days, m.gap_max, true);
         if cost <= viewport_h {
@@ -280,7 +284,7 @@ fn equal_columns(rect: egui::Rect) -> [egui::Rect; 3] {
     ]
 }
 
-/// 第一块：左列城市/英文名左对齐，中列温度/描述中线对齐，右列图标盒右对齐并垂直居中整块
+/// 第一块：左列城市/英文名居中，中列温度/描述居中，右列图标盒垂直居中整块
 fn draw_weather_hero(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -302,9 +306,11 @@ fn draw_weather_hero(
     let row2 = crate::widgets::text_metrics::height(ui.ctx(), &body_font, InkKind::Cjk);
     let row1_bottom = rect.top() + pad_y + row1;
     let row2_bottom = row1_bottom + gap + row2;
-    let painter = ui.painter();
+    let painter = ui.painter().clone();
 
-    let city = crate::widgets::text_fit::fit(ui, city, &title_font, cols[0].width()).0;
+    let city_full = city;
+    let (city, city_truncated) =
+        crate::widgets::text_fit::fit(ui, city, &title_font, cols[0].width());
     let city_ink = text_ink::measure(ui, &city, &title_font, InkKind::Cjk);
     painter.text(
         egui::pos2(cols[0].center().x, city_ink.top_for_bottom(row1_bottom)),
@@ -313,10 +319,23 @@ fn draw_weather_hero(
         title_font,
         ink.strong,
     );
+    if city_truncated {
+        let city_rect = egui::Rect::from_min_size(
+            egui::pos2(cols[0].left(), row1_bottom - row1),
+            egui::vec2(cols[0].width(), row1),
+        );
+        let _ = ui
+            .interact(
+                city_rect,
+                egui::Id::unique("weather_city_tip"),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(city_full);
+    }
 
     let temp = format!("{:.1}°", w.temperature);
     digits::draw_bottom(
-        painter,
+        &painter,
         row1_bottom,
         cols[1].center().x,
         &temp,
@@ -325,7 +344,9 @@ fn draw_weather_hero(
     );
 
     if !city_en.is_empty() {
-        let en = crate::widgets::text_fit::fit(ui, city_en, &body_digit, cols[0].width()).0;
+        let en_full = city_en;
+        let (en, en_truncated) =
+            crate::widgets::text_fit::fit(ui, city_en, &body_digit, cols[0].width());
         let en_ink = text_ink::measure(ui, &en, &body_digit, InkKind::Latin);
         painter.text(
             egui::pos2(cols[0].center().x, en_ink.top_for_bottom(row2_bottom)),
@@ -334,9 +355,24 @@ fn draw_weather_hero(
             body_digit,
             ink.meta,
         );
+        if en_truncated {
+            let en_rect = egui::Rect::from_min_size(
+                egui::pos2(cols[0].left(), row2_bottom - row2),
+                egui::vec2(cols[0].width(), row2),
+            );
+            let _ = ui
+                .interact(
+                    en_rect,
+                    egui::Id::unique("weather_city_en_tip"),
+                    egui::Sense::hover(),
+                )
+                .on_hover_text(en_full);
+        }
     }
 
-    let desc = crate::widgets::text_fit::fit(ui, &w.description, &body_font, cols[1].width()).0;
+    let desc_full = &w.description;
+    let (desc, desc_truncated) =
+        crate::widgets::text_fit::fit(ui, desc_full, &body_font, cols[1].width());
     let desc_ink = text_ink::measure(ui, &desc, &body_font, InkKind::Cjk);
     painter.text(
         egui::pos2(cols[1].center().x, desc_ink.top_for_bottom(row2_bottom)),
@@ -345,6 +381,19 @@ fn draw_weather_hero(
         body_font,
         ink.muted,
     );
+    if desc_truncated {
+        let desc_rect = egui::Rect::from_min_size(
+            egui::pos2(cols[1].left(), row2_bottom - row2),
+            egui::vec2(cols[1].width(), row2),
+        );
+        let _ = ui
+            .interact(
+                desc_rect,
+                egui::Id::unique("weather_desc_tip"),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(desc_full);
+    }
 
     let icon_center = egui::pos2(cols[2].center().x, rect.center().y);
     icons::draw_ink_centered(
@@ -368,7 +417,7 @@ fn draw_metrics(
     let label_font = crate::theme::font_regular(crate::theme::font_size("meta"));
     let value_font = digits::digit_font(crate::theme::font_size("body"));
     let label_h = crate::widgets::text_metrics::height(ui.ctx(), &label_font, InkKind::Cjk);
-    let value_h = crate::widgets::text_metrics::height(ui.ctx(), &value_font, InkKind::Mixed);
+    let value_h = crate::widgets::text_metrics::height_for(ui.ctx(), &value_font, "0°C");
     let label_bottom = rect.top() + label_h;
     let value_bottom = label_bottom + gap + value_h;
     let painter = ui.painter();
@@ -769,7 +818,7 @@ fn draw_week(
 //   SetWeatherCity；第一行 title 28（温度 Barlow）、第二行 body 16（英文 Barlow/
 //   描述 MiSans）；图标 36 盒垂直居中整块；三列等宽、内容水平居中；折线每小时圆点，
 //   温度每 3 小时标在圆点上方 5px；周块标题/范围同 meta 档，标题下 token 间隔；
-//   日期固定 4 数字 + 连字符槽、左对齐；日期后 token 图标盒（边长=行高）；剩余
+//   日期固定 4 数字 + 连字符槽、槽内居中；日期后 token 图标盒（边长 token=12）；剩余
 //   宽度按 1:8:1 分给左右空隙与横线；温度固定“负号+2 数字+°+/+负号+2 数字+°”槽、右对齐；
 //   PL031 高度不足先减周块天数，再压三处 gap，最后关闭周块；hero 与指标不压缩；
 //   PL032 取消整页 ScrollArea 与 UI 错误行，失败只写日志；正文由 Pages 统一裁剪
@@ -829,6 +878,17 @@ mod tests {
                 assert_eq!(p.days, days - 1, "少 0.1 应降到 {} 日", days - 1);
             }
         }
+    }
+
+    #[test]
+    fn layout_plan_zero_step_falls_back_without_loop() {
+        // FIX014.11：token 损坏为 0 时直接最低档，不进入死循环
+        let mut m = layout_metrics();
+        m.gap_step = 0.0;
+        let p = plan_weather_layout(0.0, &m);
+        assert_eq!(p.days, 0);
+        assert!(!p.show_week);
+        assert_eq!(p.gap, m.gap_min);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use chrono::{DateTime, Datelike, Local, NaiveDate, Timelike};
 use lunar_rust::lunar::LunarRefHelper;
@@ -110,6 +111,8 @@ pub struct LunarInfo {
 struct HolidaysDoc(HashMap<String, HashMap<String, String>>);
 
 static HOLIDAYS: OnceLock<HashMap<String, HashMap<String, String>>> = OnceLock::new();
+/// 最近一次缺年告警的年份（FIX014.20：长驻跨年可重入，不再只 warn 一次）
+static LAST_WARNED_YEAR: AtomicI32 = AtomicI32::new(i32::MIN);
 
 /// holidays 数据是否覆盖指定年份（FIX012.08 纯函数可测——运维触发信号：
 /// 2027 安排公布后重跑导出脚本前的静默缺失不再无日志）
@@ -123,15 +126,6 @@ fn holidays_table() -> &'static HashMap<String, HashMap<String, String>> {
             serde_json::from_str::<HolidaysDoc>(HOLIDAYS_JSON)
                 .expect("holidays.json 解析失败（嵌入产物损坏）")
                 .0;
-        let year = chrono::Local::now().year();
-        // 当年与次年都要检查：year_chips 的 365 天窗口必然跨年，只查当年会漏报
-        for missing in [year, year + 1] {
-            if !holidays_covers_year(&table, missing) {
-                tracing::warn!(
-                    "holidays 数据不含 {missing} 年，法定节假日降级为固定日兜底——请更新导出数据"
-                );
-            }
-        }
         table
     })
 }
@@ -225,9 +219,25 @@ fn collapse_festival_spans(items: Vec<(NaiveDate, String)>) -> Vec<(NaiveDate, S
 
 /// 全年节日 chips 派生（PL014.07）：法定（holidays 当年+次年）+ 传统（农历规则 +
 /// 清明节气 + 除夕回退）合并去重 → 连续假期跨度折叠 → 截 [now, now+365]
+/// 当前年缺数据告警（FIX014.20）：每年只触发一次，长驻跨年可重入
+fn warn_missing_years(year: i32) {
+    if LAST_WARNED_YEAR.swap(year, Ordering::Relaxed) == year {
+        return;
+    }
+    let table = holidays_table();
+    for missing in [year, year + 1] {
+        if !holidays_covers_year(table, missing) {
+            tracing::warn!(
+                "holidays 数据不含 {missing} 年，法定节假日降级为固定日兜底——请更新导出数据"
+            );
+        }
+    }
+}
+
 /// 农历按 [去年, 当年, 次年] 三轮计算（腊八/除夕落在公历年初，属上一年农历）；
 /// 返回 (公历日, 名称) 升序列表；倒计时默认目标 = next_spring_festival（UI 派生不落盘）
 pub fn year_chips(now: NaiveDate) -> Vec<(NaiveDate, String)> {
+    warn_missing_years(now.year());
     let mut merged: std::collections::BTreeMap<NaiveDate, String> =
         std::collections::BTreeMap::new();
     for year in [now.year() - 1, now.year(), now.year() + 1] {
@@ -393,7 +403,7 @@ pub fn get_lunar_bundle_full(now: DateTime<Local>) -> LunarBundle {
 //   lunar_ymd_to_solar 农历转公历 / qingming_of_gregorian_year 清明节气日）
 // 逻辑步骤：lunar-rust 直调六字段（干支/生肖/月/日/月相/节气）→ 时辰表/财神表/
 //   西式节日表本地匹配 → 节日三级兜底（T1 农历节日 → T2 holidays.json → T3 表）；
-//   节日派生：两年轮（当年+次年）扫法定 holidays 表合并 + LUNAR_FESTIVAL_RULES
+//   节日派生：三年轮（去年+当年+次年）扫法定 holidays 表合并 + LUNAR_FESTIVAL_RULES
 //   全部 8 项农历规则 + 清明节气表取值 + 除夕回退（腊月最后一天），horizon 365
 //   天过滤后按日升序出 chips（除夕回退 = 腊月最后一天，无「除夕」键年份走此路）
 // 设计理由：三分法出入清单（z.plan B'）实测定案——lunar-rust 与 lunar-python 同源，

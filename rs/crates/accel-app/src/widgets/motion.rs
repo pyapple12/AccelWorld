@@ -17,13 +17,14 @@ pub fn hover_t(ctx: &Context, id: Id, hovered: bool, ms: f32) -> f32 {
     anim(ctx, id, if hovered { 1.0 } else { 0.0 }, ms)
 }
 
-/// 列表添加后的 120ms 淡入进度（1=已结束；reduce 直取 1）
+/// 列表添加后的淡入进度（时长读 motion.list_pulse_ms；1=已结束）
 pub fn list_pulse(state: &crate::bus::UiState, key: &str) -> f32 {
+    let ms = crate::theme::motion_ms("list_pulse_ms").max(1.0);
     state
         .list_pulse
         .as_ref()
         .filter(|(k, _)| k == key)
-        .map(|(_, t)| (t.elapsed().as_secs_f32() / 0.12).min(1.0))
+        .map(|(_, t)| (t.elapsed().as_secs_f32() / (ms / 1000.0)).min(1.0))
         .unwrap_or(1.0)
 }
 

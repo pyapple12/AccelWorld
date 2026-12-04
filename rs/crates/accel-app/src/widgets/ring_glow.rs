@@ -116,7 +116,14 @@ impl RingGl {
                 gl.delete_program(program);
                 return None;
             }
-            let fs = gl.create_shader(glow::FRAGMENT_SHADER).ok()?;
+            let fs = match gl.create_shader(glow::FRAGMENT_SHADER) {
+                Ok(fs) => fs,
+                Err(_) => {
+                    // 失败路径不留已建 program
+                    gl.delete_program(program);
+                    return None;
+                }
+            };
             gl.shader_source(fs, FS);
             gl.compile_shader(fs);
             if !gl.get_shader_compile_status(fs) {
@@ -141,8 +148,21 @@ impl RingGl {
             gl.delete_shader(vs);
             gl.delete_shader(fs);
 
-            let vao = gl.create_vertex_array().ok()?;
-            let vbo = gl.create_buffer().ok()?;
+            let vao = match gl.create_vertex_array() {
+                Ok(vao) => vao,
+                Err(_) => {
+                    gl.delete_program(program);
+                    return None;
+                }
+            };
+            let vbo = match gl.create_buffer() {
+                Ok(vbo) => vbo,
+                Err(_) => {
+                    gl.delete_vertex_array(vao);
+                    gl.delete_program(program);
+                    return None;
+                }
+            };
             gl.bind_vertex_array(Some(vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
             let verts: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
@@ -548,7 +568,13 @@ impl TicksGl {
                 gl.delete_program(program);
                 return None;
             }
-            let fs = gl.create_shader(glow::FRAGMENT_SHADER).ok()?;
+            let fs = match gl.create_shader(glow::FRAGMENT_SHADER) {
+                Ok(fs) => fs,
+                Err(_) => {
+                    gl.delete_program(program);
+                    return None;
+                }
+            };
             gl.shader_source(fs, TICKS_FS);
             gl.compile_shader(fs);
             if !gl.get_shader_compile_status(fs) {
@@ -573,8 +599,21 @@ impl TicksGl {
             gl.delete_shader(vs);
             gl.delete_shader(fs);
 
-            let vao = gl.create_vertex_array().ok()?;
-            let vbo = gl.create_buffer().ok()?;
+            let vao = match gl.create_vertex_array() {
+                Ok(vao) => vao,
+                Err(_) => {
+                    gl.delete_program(program);
+                    return None;
+                }
+            };
+            let vbo = match gl.create_buffer() {
+                Ok(vbo) => vbo,
+                Err(_) => {
+                    gl.delete_vertex_array(vao);
+                    gl.delete_program(program);
+                    return None;
+                }
+            };
             gl.bind_vertex_array(Some(vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
             let stride = (11 * std::mem::size_of::<f32>()) as i32;
@@ -710,4 +749,4 @@ mod tests {
 // 设计理由（PL020/PL024）：用户要求真光晕而非叠圈；SDF + exp 衰减一次 fragment 出结果，
 //   与 CPU 实环分工（GPU 只画 bloom，不重复实环）；PL024 起刻度衰减 u_glow 随盘 scale
 // 异常处理：shader 编译/链接失败记 warn 并置 Failed，后续不再重试；实环仍由 CPU 画
-// 关联依赖：eframe::egui_glow::CallbackFn、eframe::glow；消费方：pages::clock::draw_ring
+// 关联依赖：eframe::egui_glow::CallbackFn、eframe::glow；消费方：pages::clock::draw_ring、pages/mod.rs 抽屉背光

@@ -27,8 +27,11 @@ pub mod world_search;
 //   alarm.rs           ← modules/alarm_service.py（PL012 落地）
 //   settings.rs        ← config/settings.py（PL011.09）
 //   static_config.rs   ← config/static/static_config.py（PL011.05）
-//   data/              ← data/ 四静态表（cities/timezones/weather_codes/world_cities；
-//                        PL011.06 三表 + PL012.09 world_cities；天气与世界时钟两表职责分离）
+//   data/              ← data/ 静态表（timezones/weather_codes/world_cities/continents；
+//                        天气与世界时钟两表职责分离）
+//   audio.rs           ← 铃声播放（core，平台失败降级）
+//   countdown_input.rs ← 倒计时输入解析
+//   day_cache.rs       ← 农历日缓存（本地日期 + pid tmp）
 //   util/              ← utils/（retry/file_io/paths；logger 由 app 侧 tracing 承接）
 //   world_search.rs    ← 世界城市搜索 + SQLite 城市主表/缓存（PL028；291 城）
 // 依赖方向单向：interface → 业务模块 → data/util；禁止反向与横向 import

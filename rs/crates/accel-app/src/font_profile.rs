@@ -212,6 +212,46 @@ mod tests {
     }
 
     #[test]
+    fn readout_sizes_match_layout() {
+        // FIX014.14：layout.readout_*（消费方）与 profile.sizes.readout_* 必须同值
+        let static_cfg = Static::get();
+        let active = static_cfg
+            .ui
+            .pointer("/font_profile/active")
+            .and_then(Value::as_str)
+            .expect("font_profile.active");
+        let sizes = static_cfg
+            .ui
+            .pointer(&format!("/font_profile/profiles/{active}/sizes"))
+            .and_then(Value::as_object)
+            .expect("font_profile.sizes");
+        for key in [
+            "readout_hero_lg",
+            "readout_hero_md",
+            "readout_hero_sm",
+            "readout_hero_xs",
+            "readout_hero_xxs",
+            "readout_real_lg",
+            "readout_real_md",
+            "readout_real_sm",
+            "readout_real_xs",
+            "readout_real_xxs",
+        ] {
+            let want = static_cfg
+                .ui
+                .pointer(&format!("/layout/{key}"))
+                .and_then(Value::as_f64)
+                .unwrap_or(f64::NAN);
+            let got = sizes
+                .get(key)
+                .and_then(|v| v.get("size"))
+                .and_then(Value::as_f64)
+                .unwrap_or(f64::NAN);
+            assert_eq!(got, want, "layout.{key} 与 profile.{key}.size 不一致");
+        }
+    }
+
+    #[test]
     fn cjk_ink_grids_derives_trim() {
         // FIX013.18：cjk_ink_grids 是 trim_grids 的实测来源，必须可反推
         let grid = get().grid();

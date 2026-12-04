@@ -65,6 +65,15 @@ struct SettingsLayoutPlan {
 
 /// 高度不足时按：关于标题 → 字体 → 数据来源 → 尾签间隔 20→10 逐档跌落
 fn plan_settings_layout(viewport_h: f32, m: &SettingsLayoutMetrics) -> SettingsLayoutPlan {
+    // FIX014.11：token 损坏为 0/负值时直接落最低档，禁止 release 死循环
+    if m.brand_gap_step <= 0.0 {
+        return SettingsLayoutPlan {
+            show_about_title: false,
+            show_source: false,
+            show_font: false,
+            brand_gap: m.brand_gap_min,
+        };
+    }
     for (about_title, source, font) in [
         (true, true, true),
         (false, true, true),
@@ -155,7 +164,7 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
 
     // 主题块：主题盒 / 子夜星图盒，取高者，盒中线对齐
     let rect = stack.next_with_gap(ui, theme_row_h, group_gap);
-    row_box(ui, rect, "主题", "子夜星图（深色）", &ink, InkKind::Cjk);
+    row_box(ui, rect, "主题", "子夜星图（深色）", &ink);
 
     // 减少动效块：标题盒 / 开关盒，取高者，盒中线对齐
     let rect = stack.next_with_gap(ui, switch_row_h, group_gap);
@@ -192,7 +201,6 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     if toggled {
         state.proxy_draft.enabled = !state.proxy_draft.enabled;
         state.proxy_draft.dirty = true;
-        state.proxy_save_pending = true;
         bus.send(FrontendCommand::SetWeatherProxy {
             enabled: state.proxy_draft.enabled,
             server: state.proxy_draft.server.clone(),
@@ -223,7 +231,6 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     }
     if proxy_enabled && proxy_resp.lost_focus() {
         state.proxy_draft.dirty = true;
-        state.proxy_save_pending = true;
         bus.send(FrontendCommand::SetWeatherProxy {
             enabled: state.proxy_draft.enabled,
             server: state.proxy_draft.server.clone(),
@@ -242,23 +249,16 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     let version = accel_core::static_config::Static::get()
         .version()
         .to_string();
-    row_box(ui, rect, "版本", &version, &ink, InkKind::Digits);
+    row_box(ui, rect, "版本", &version, &ink);
     let mut last_row = rect;
     if plan.show_source {
         let rect = stack.next(ui, source_row_h);
-        row_box(ui, rect, "数据来源", "Open-Meteo", &ink, InkKind::Cjk);
+        row_box(ui, rect, "数据来源", "Open-Meteo", &ink);
         last_row = rect;
     }
     if plan.show_font {
         let rect = stack.next(ui, font_row_h);
-        row_box(
-            ui,
-            rect,
-            "字体",
-            "MiSans / Barlow Medium (OFL)",
-            &ink,
-            InkKind::Cjk,
-        );
+        row_box(ui, rect, "字体", "MiSans / Barlow Medium (OFL)", &ink);
         last_row = rect;
     }
 
@@ -342,17 +342,11 @@ fn section_rule(ui: &egui::Ui, rect: egui::Rect, rule_h: f32, offset: f32) {
 }
 
 /// 只读行盒：左标签、右值各自成盒；行高由调用方取最高盒，两个盒按中线对齐
-fn row_box(
-    ui: &egui::Ui,
-    rect: egui::Rect,
-    label: &str,
-    value: &str,
-    ink: &crate::theme::Ink,
-    value_kind: InkKind,
-) {
+fn row_box(ui: &egui::Ui, rect: egui::Rect, label: &str, value: &str, ink: &crate::theme::Ink) {
     let painter = ui.painter().with_clip_rect(rect);
     let label_font = crate::theme::font_regular(crate::theme::font_size("body"));
     let value_font = crate::theme::font_regular(crate::theme::font_size("meta"));
+    let value_kind = crate::widgets::text_metrics::kind_for(&value_font, value);
     let label_h = crate::widgets::text_metrics::height(ui.ctx(), &label_font, InkKind::Cjk);
     let value_h = crate::widgets::text_metrics::height(ui.ctx(), &value_font, value_kind);
     let label_bottom = rect.center().y + label_h / 2.0;
@@ -427,6 +421,18 @@ mod tests {
             brand_gap_min: 2.0,
             brand_gap_step: 1.0,
         }
+    }
+
+    #[test]
+    fn zero_step_falls_back_to_min_gap() {
+        // FIX014.11：token 损坏为 0 时直接最低档，不进入死循环
+        let mut m = metrics();
+        m.brand_gap_step = 0.0;
+        let p = plan_settings_layout(0.0, &m);
+        assert!(!p.show_about_title);
+        assert!(!p.show_source);
+        assert!(!p.show_font);
+        assert_eq!(p.brand_gap, m.brand_gap_min);
     }
 
     #[test]

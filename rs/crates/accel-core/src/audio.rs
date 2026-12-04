@@ -134,6 +134,10 @@ mod tests {
 
     #[test]
     fn mixer_handle_reuse() {
+        // FIX014.17：默认不打开音频设备；需要时显式开启
+        if std::env::var("ACCELWORLD_TEST_AUDIO").as_deref() != Ok("1") {
+            return;
+        }
         // 静态单流复用：连续两次取 Mixer 成败一致（同一次初始化结果，不重建流）
         let h1 = mixer_handle();
         let h2 = mixer_handle();

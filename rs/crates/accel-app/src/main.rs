@@ -21,9 +21,11 @@ fn main() {
     // Python 版 exit 期 GL 驱动线程内核调用不可中断；eframe glow 期望常规 drop）
     if let Err(e) = result {
         tracing::error!("应用异常退出: {e}");
+        accel_app::logging::shutdown();
         std::process::exit(1);
     }
     tracing::info!("应用正常退出");
+    accel_app::logging::shutdown();
 }
 
 /// 帧节奏探针：静置运行 N 秒后输出 repaint 次数（零忙转断言的数据源）
@@ -50,8 +52,10 @@ fn fps_probe(secs: u64) {
     tracing::info!("{line}");
     if let Err(e) = result {
         tracing::error!("探针异常退出: {e}");
+        accel_app::logging::shutdown();
         std::process::exit(1);
     }
+    accel_app::logging::shutdown();
 }
 
 /// 探针预期帧数（FIX007.14 可测核心）：token 除零钳制——tick=0/负值按 1ms 计

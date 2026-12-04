@@ -110,7 +110,7 @@ pub fn show(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>) -> bool {
 
 // ===== src/widgets/page_header.rs 说明区 =====
 // 输入：Ui + 标题/副标题；输出：关闭是否激活（调用方把 current_page 置回 Clock）
-// 逻辑步骤：高 = 20 + 27.5 + 10 = 57.5（text_metrics 现算）→ 标题（24/600）/副标题（12）→ 关闭 36px 命中域（X/悬停/
+// 逻辑步骤：高 = 20 + 27.5 + 10 = 57.5（text_metrics 现算）→ 标题（28/600）/副标题（12）→ 关闭 36px 命中域（X/悬停/
 //   焦点环/Enter·Space）→ 底部 1px 发丝
 // 设计理由（PL017）：抽屉页原先没有页面名与关闭，用户只能靠 dock 猜；页头把
 //   “我在哪/怎么回去”变成结构，而不是 tooltip。关闭键用 Close 而非文本 ×，

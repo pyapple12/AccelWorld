@@ -38,9 +38,9 @@ const CITY_SEED_COUNT: i64 = 291;
 /// 城市主表内存快照（来源 SQLite `city` 表；启动时加载）
 static CITIES: OnceLock<Vec<WorldCityEntry>> = OnceLock::new();
 
-/// 全局城市快照（未初始化时为空）
+/// 全局城市快照（未初始化时为空；仅由 load_cities_or_seed 非空 set）
 fn global_cities() -> &'static [WorldCityEntry] {
-    CITIES.get_or_init(Vec::new)
+    CITIES.get().map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// 旧 50 城优先序（IANA → 城市名迁移时优先选这些，避免扩表后首匹配漂移）
@@ -189,13 +189,34 @@ impl WorldSearch {
         }
         match self.sync_seed_table() {
             Ok(()) => Ok(()),
-            Err(e) => {
+            Err(e) if is_corrupt_db(&e) => {
                 tracing::warn!(
-                    "世界城市库不可用，按预置库重建（自定义城市将丢失）: {}（{e}）",
+                    "世界城市库损坏，按预置库重建（自定义城市将丢失）: {}（{e}）",
                     self.path.display()
                 );
+                self.backup_before_rebuild();
                 self.rebuild_from_seed()
             }
+            Err(e) => {
+                // 锁/AV/权限等瞬时错误不再当损坏：保留原库，交给下次启动
+                tracing::error!(
+                    "世界城市库暂不可用，保留原库不重建: {}（{e}）",
+                    self.path.display()
+                );
+                Err(e)
+            }
+        }
+    }
+
+    /// 重建前备份旧库（FIX014.7）：自定义城市至少可人工恢复
+    fn backup_before_rebuild(&self) {
+        if !self.path.exists() {
+            return;
+        }
+        let bak = self.path.with_extension("sqlite.bak");
+        match std::fs::copy(&self.path, &bak) {
+            Ok(_) => tracing::warn!("世界城市库重建前已备份: {}", bak.display()),
+            Err(e) => tracing::warn!("世界城市库重建前备份失败: {}（{e}）", bak.display()),
         }
     }
 
@@ -262,7 +283,7 @@ impl WorldSearch {
 
     /// 旧自定义城市补全：本地表同名覆盖；国内城市补国家代码与拼音英文名
     pub fn migrate_custom_cities(&self) {
-        for mut e in self.custom_cities() {
+        for mut e in self.custom_cities().unwrap_or_default() {
             if let Some(b) = builtin_entry(&e.name) {
                 let _ = self.add_custom(&b);
                 continue;
@@ -299,6 +320,7 @@ impl WorldSearch {
             .collect();
         out.extend(
             self.custom_cities()
+                .unwrap_or_default()
                 .into_iter()
                 .filter(|e| matches_entry(e, &q)),
         );
@@ -322,14 +344,18 @@ impl WorldSearch {
             return None;
         }
         let conn = self.open().ok()?;
-        let has: Option<i64> = conn
+        let fetched: i64 = conn
             .query_row(
-                "SELECT 1 FROM geo_cache WHERE query = ?1 LIMIT 1",
+                "SELECT fetched_at FROM geo_cache WHERE query = ?1 LIMIT 1",
                 params![q],
                 |row| row.get(0),
             )
-            .ok();
-        has?;
+            .ok()?;
+        // FIX014.20：geocode 缓存 TTL，过期按未命中重新拉取
+        let age = epoch_secs().saturating_sub(fetched).max(0) as u64;
+        if age > geocode_ttl_secs() {
+            return None;
+        }
         let mut stmt = conn
             .prepare(
                 "SELECT name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population \
@@ -358,6 +384,16 @@ impl WorldSearch {
             return;
         };
         let now = epoch_secs();
+        // FIX014.20：顺手清理过期 query，避免 geo_result 无界增长
+        let cutoff = now.saturating_sub(geocode_ttl_secs() as i64);
+        let _ = tx.execute(
+            "DELETE FROM geo_result WHERE query IN (SELECT query FROM geo_cache WHERE fetched_at < ?1)",
+            params![cutoff],
+        );
+        let _ = tx.execute(
+            "DELETE FROM geo_cache WHERE fetched_at < ?1",
+            params![cutoff],
+        );
         let _ = tx.execute("DELETE FROM geo_result WHERE query=?1", params![q]);
         let _ = tx.execute(
             "INSERT OR REPLACE INTO geo_cache(query,fetched_at) VALUES(?1,?2)",
@@ -391,20 +427,33 @@ impl WorldSearch {
         }
     }
 
-    /// 用户自定义城市（geocoding 选中后落盘）
-    pub fn custom_cities(&self) -> Vec<WorldCityEntry> {
-        let Ok(conn) = self.open() else {
-            return Vec::new();
+    /// 用户自定义城市（geocoding 选中后落盘）；读取失败返 None（FIX014.7：
+    /// 与“确实没有自定义城市”的 Some(空) 区分，避免 bus 用空集合覆盖旧快照）
+    pub fn custom_cities(&self) -> Option<Vec<WorldCityEntry>> {
+        let conn = match self.open() {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!("自定义城市读取失败（打开城市库）: {e}");
+                return None;
+            }
         };
-        let Ok(mut stmt) = conn.prepare(
+        let mut stmt = match conn.prepare(
             "SELECT name,name_en,pinyin,initials,country,country_code,admin1,tz,lat,lon,feature_code,population \
              FROM custom_city ORDER BY created_at",
-        ) else {
-            return Vec::new();
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("自定义城市读取失败（prepare）: {e}");
+                return None;
+            }
         };
-        stmt.query_map([], row_to_entry)
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+        match stmt.query_map([], row_to_entry) {
+            Ok(rows) => Some(rows.filter_map(Result::ok).collect()),
+            Err(e) => {
+                tracing::warn!("自定义城市读取失败（query）: {e}");
+                None
+            }
+        }
     }
 
     /// 自定义城市按名查
@@ -456,6 +505,8 @@ impl WorldSearch {
 
     fn open(&self) -> rusqlite::Result<Connection> {
         let conn = Connection::open(&self.path)?;
+        // FIX014.7：多实例/AV 瞬时锁不立刻失败；1s 内重试
+        conn.busy_timeout(std::time::Duration::from_millis(1000))?;
         // schema 迁移只跑一次：旧库 user_version=0 时补表/补列后写 1
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version >= 1 {
@@ -689,6 +740,18 @@ pub fn parse_geocode(value: &Value) -> Vec<WorldCityEntry> {
     out
 }
 
+/// 是否“库损坏”类错误（FIX014.7）：只有这两类才允许整库重建
+fn is_corrupt_db(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(e, _)
+            if matches!(
+                e.code,
+                rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
+            )
+    )
+}
+
 /// 城市筛选：仅居民点；排除区/小地方/农场/废弃/县级乡级驻地；人口需达阈值
 pub fn passes_city_filter(e: &WorldCityEntry, min_population: i64) -> bool {
     if !e.feature_code.starts_with("PPL") {
@@ -766,6 +829,13 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorldCityEntry> {
         feature_code: row.get(10)?,
         population: row.get(11)?,
     })
+}
+
+/// geocode 缓存 TTL 秒（FIX014.20：base token，缺键/负值下钳 1）
+fn geocode_ttl_secs() -> u64 {
+    crate::static_config::Static::get()
+        .base_i64("world_geocode_ttl_s")
+        .max(1) as u64
 }
 
 fn epoch_secs() -> i64 {

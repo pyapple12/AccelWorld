@@ -219,7 +219,8 @@ mod tests {
         assert_eq!(s.ui_str("font_family"), "MiSans");
         assert_eq!(s.ui_str("font_family_digits"), "Barlow Medium");
         assert_eq!(s.ui_nested_i64("scale", "display"), 40);
-        assert_eq!(s.ui_nested_i64("spacing", "lg"), 16);
+        assert_eq!(s.ui_nested_i64("spacing", "xs"), 4);
+        assert_eq!(s.ui_nested_i64("spacing", "sm"), 8);
         assert!((s.ui_nested_f64("layout", "clock_dial_tick_cap") - 0.6).abs() < 1e-9);
         let window_bg = s.ui.pointer("/colors/window_bg").and_then(|v| v.as_str());
         assert_eq!(window_bg, Some("#0F1420"));

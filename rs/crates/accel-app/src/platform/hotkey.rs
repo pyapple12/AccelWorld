@@ -17,7 +17,7 @@ pub enum HotkeyKind {
     Quit,
 }
 
-/// 快捷键 token → 动作清单（base.json /shortcuts/*；缺键降级跳过并记日志）
+/// 快捷键 token → 动作清单（base.json /shortcuts/*；缺键降级跳过）
 pub fn shortcut_specs() -> Vec<(HotkeyKind, String)> {
     let base = &accel_core::static_config::Static::get().base;
     let keys = [(HotkeyKind::Save, "save"), (HotkeyKind::Quit, "quit")];

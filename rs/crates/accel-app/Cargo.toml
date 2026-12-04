@@ -38,7 +38,7 @@ serde_json = { workspace = true }
 # 依赖（全部走 workspace.dependencies）：accel-core（单向分层，CI 关卡 4 强制）+
 #   eframe(glow)/egui/image/chrono/tokio/tracing 三件/
 #   raw-window-handle + Windows 档 windows/tray-icon/global-hotkey/
-#   tauri-winrt-notification；serde_json 为 build.rs 版本注入专用
+#   tauri-winrt-notification；serde_json 供 build.rs 版本注入 + 运行期 JSON 读取
 #   （FIX007.11 订正：原「PL011 占位」表述过时，rodio 属 accel-core 不在本 crate；
 #   A008 #6 订正：wgpu/egui-wgpu 已随 UIR 拆除，渲染器为 eframe glow；
 #   A009 #13：pollster 零源引用已删——UIR 拆 wgpu 后的残留）
