@@ -159,7 +159,6 @@ fn draw_hero(
     state: &UiState,
 ) {
     let pulse = motion::list_pulse(ui.ctx(), state, "world_hero");
-    let painter = ui.painter().with_clip_rect(rect);
     let _ = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         crate::layout_probe::rect(ui, "world.hero", rect);
         let name_font = crate::theme::font_semibold(crate::theme::font_size("body"));
@@ -173,6 +172,8 @@ fn draw_hero(
         let pulse_base = crate::theme::layout_f64("list_pulse_base");
         let pulse_span = crate::theme::layout_f64("list_pulse_span");
         ui.set_opacity(pulse_base + pulse_span * pulse);
+        // FIX017.22：painter 必须在 set_opacity 之后取，卡片背景/描边才随脉冲淡入
+        let painter = ui.painter().with_clip_rect(rect);
         let walk = world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
             .map(|c| c.hms)
             .unwrap_or_else(|| "--:--:--".to_string());

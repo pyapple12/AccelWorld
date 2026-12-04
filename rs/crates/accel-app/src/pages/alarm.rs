@@ -498,9 +498,7 @@ fn draw_quick_row(
                 egui::StrokeKind::Inside,
             );
         }
-        let keyboard = resp.has_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
-        if resp.clicked() || keyboard {
+        if crate::widgets::interaction::clicked_or_keyboard(ui, &resp) {
             bus.send(FrontendCommand::StartQuickAlarm {
                 duration_secs: minutes * 60,
             });
@@ -887,7 +885,16 @@ pub fn alarm_add_error(
     if alarms.len() >= max {
         return Some(format!("最多 {max} 个闹钟，请先删除"));
     }
-    if alarms.iter().any(|a| a.time == time && a.label == label) {
+    // FIX017.07：标签 trim、时间按 HH:MM 归一后判重（旧档 HH:MM:SS 同分钟视为重复）
+    let label = label.trim();
+    let time_key = accel_core::alarm::parse_alarm_hhmm(time);
+    if alarms.iter().any(|a| {
+        let same_time = match (time_key, accel_core::alarm::parse_alarm_hhmm(&a.time)) {
+            (Some(x), Some(y)) => x == y,
+            _ => a.time == time,
+        };
+        same_time && a.label.trim() == label
+    }) {
         return Some("已存在相同时间和标签的闹钟".to_string());
     }
     None
@@ -975,13 +982,12 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
             }
             None => {
                 state.alarm_draft_error = None;
+                // FIX017.07：发送前 trim，后端与 pending 使用同一标签形态
+                let label = state.alarm_draft_label.trim().to_string();
                 // FIX014.13：草稿等 AlarmsChanged 出现同 time+label 后再清
-                state.alarm_pending_add = Some((
-                    state.alarm_draft_label.clone(),
-                    state.alarm_draft_time.clone(),
-                ));
+                state.alarm_pending_add = Some((label.clone(), state.alarm_draft_time.clone()));
                 bus.send(FrontendCommand::AddAlarm(accel_core::alarm::AlarmDraft {
-                    label: state.alarm_draft_label.clone(),
+                    label,
                     time: state.alarm_draft_time.clone(),
                     sound_type: default_sound_type(),
                     sound_value: default_sound_value(),
@@ -994,6 +1000,7 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
     }
     if state.alarm_draft_error.is_some() {
         let font = crate::theme::font_semibold(crate::theme::font_size("meta"));
+        let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
         let label_h = crate::widgets::text_metrics::height(
             ui.ctx(),
             &font,
@@ -1001,7 +1008,31 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
         );
         let rect = ui.max_rect();
         let err = state.alarm_draft_error.as_deref().unwrap_or("输入错误！");
-        let (err_text, _) = crate::widgets::text_fit::fit(ui, err, &font, rect.width());
+        // FIX017.08：只占「时间」标签右侧空间，避免长错误压标签；截断挂 hover
+        let time_label_w = ui
+            .painter()
+            .layout_no_wrap("时间".to_string(), label_font, crate::theme::ink().muted)
+            .rect
+            .width();
+        let err_max_w = (time_w - time_label_w - gap).max(0.0);
+        let (err_text, truncated) = crate::widgets::text_fit::fit(ui, err, &font, err_max_w);
+        let err_w = ui
+            .painter()
+            .layout_no_wrap(err_text.clone(), font.clone(), crate::theme::ink().danger)
+            .rect
+            .width();
+        let err_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.right() - err_w, rect.top()),
+            egui::vec2(err_w, label_h),
+        );
+        if truncated {
+            ui.interact(
+                err_rect,
+                egui::Id::unique("alarm_footer_error"),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(err);
+        }
         let err_ink = crate::widgets::text_ink::measure(
             ui,
             &err_text,
@@ -1192,10 +1223,52 @@ mod tests {
             "达到上限"
         );
         assert!(
-            alarm_add_error("起床", "07:30", &[alarm], 10).is_some(),
+            alarm_add_error("起床", "07:30", std::slice::from_ref(&alarm), 10).is_some(),
             "同时间同标签重复"
         );
+        assert!(
+            alarm_add_error("起床 ", "07:30", std::slice::from_ref(&alarm), 10).is_some(),
+            "标签首尾空白应 trim 后判重"
+        );
+        let mut legacy = alarm.clone();
+        legacy.time = "07:30:00".into();
+        assert!(
+            alarm_add_error("起床", "07:30", &[legacy], 10).is_some(),
+            "旧档 HH:MM:SS 应归一为 HH:MM 判重"
+        );
         assert!(alarm_add_error("", "07:30", &[], 10).is_none());
+    }
+
+    #[test]
+    fn error_text_fits_time_column_at_min_width() {
+        // FIX017.08：310 内容宽下长错误只占「时间」标签右侧，必须截断并补省略号
+        let ctx = egui::Context::default();
+        crate::window::install_fonts(&ctx);
+        ctx.begin_pass(egui::RawInput::default());
+        let mut ok = false;
+        egui::Area::new(egui::Id::unique("alarm_error_fit")).show(&ctx, |ui| {
+            let avail = 310.0;
+            let gap = crate::theme::layout_f32("footer_gap");
+            let time_w = (avail - gap) * crate::theme::layout_f64("alarm_footer_time_ratio");
+            let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
+            let label_w = ui
+                .painter()
+                .layout_no_wrap("时间".to_string(), label_font, crate::theme::ink().muted)
+                .rect
+                .width();
+            let max_w = (time_w - label_w - gap).max(0.0);
+            let font = crate::theme::font_semibold(crate::theme::font_size("meta"));
+            let (text, truncated) = crate::widgets::text_fit::fit(
+                ui,
+                "时间格式应为 HH:MM（00:00–23:59）",
+                &font,
+                max_w,
+            );
+            ok = truncated && text.ends_with('…');
+        });
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
+        assert!(ok, "310 宽下长错误应截断并补省略号");
     }
 
     #[test]

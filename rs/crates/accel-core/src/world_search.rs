@@ -414,7 +414,7 @@ impl WorldSearch {
             |row| row.get(0),
         ) {
             Ok(v) => v,
-            // 正常 cache miss：与 custom_by_name:544 同口径，不打 WARN
+            // 正常 cache miss：与 custom_by_name:580 同口径，不打 WARN
             Err(rusqlite::Error::QueryReturnedNoRows) => return None,
             Err(e) => {
                 tracing::warn!("世界城市缓存读取失败（TTL 查询）: {e}");
@@ -1146,12 +1146,22 @@ mod tests {
         search
             .cities
             .push(test_entry("测试同名", "PPL", 90_000, "Asia/Shanghai"));
+        // 中间插入另一条命中项，确保两条同名在排序/过滤后不相邻
+        search
+            .cities
+            .push(test_entry("测试同名中间", "PPL", 80_000, "Asia/Shanghai"));
         search
             .cities
             .push(test_entry("测试同名", "PPLC", 200_000, "Asia/Shanghai"));
         let out = search.local_matches("测试同名");
-        assert_eq!(out.len(), 1, "同名候选应全局去重");
+        assert_eq!(out.len(), 2, "同名去重后应保留同名与中间命中项");
         assert_eq!(out[0].name, "测试同名");
+        assert_eq!(out[1].name, "测试同名中间");
+        assert_eq!(
+            out.iter().filter(|e| e.name == "测试同名").count(),
+            1,
+            "同名候选应全局去重"
+        );
     }
 
     #[test]
@@ -1428,7 +1438,7 @@ mod tests {
 // 逻辑步骤：291 城 SQLite 主表（预置 db；中文/英文/拼音/首字母）→ 未命中查 geo_cache →
 //   调用方用 WeatherClient 代理通道取 geocoding JSON → parse_geocode → 落库
 // 设计理由（PL028）：城市主表启动从预置 world_cache.sqlite 加载；本地主表未命中
-//   都会请求 geocoding，结果只保留 CN/HK/TW/MO 后落 exe 同目录 SQLite；拼音由
+//   都会请求 geocoding；结果落 exe 同目录 SQLite，国家过滤（CN/HK/TW/MO）在 interface；拼音由
 //   pinyin crate 本地生成。
 // 异常处理：SQLite 打开/写入失败仅日志并降级空；geocoding 缺字段条目跳过；
 //   无结果返回空列表，不 panic。

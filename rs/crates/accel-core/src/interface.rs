@@ -737,9 +737,9 @@ impl AppInterface {
         let cmd_tx_main = cmd_tx.clone();
         let clock_main = Arc::clone(&clock);
         let main_handle = tokio::spawn(async move {
-            // A008 #1：tick 改绝对截止时间（sleep 句柄跨循环复用，倍率变化时 reset 重排）——
-            // 原写法每轮循环重建 sleep，命令到达快于 tick 周期时（滑杆拖动每帧一发
-            // SetRate）sleep 永远到不了期，Tick 被饿死 → 时钟页走秒冻结
+            // FIX016.06：sleep 句柄跨循环复用；period 变化只更新后续节奏，
+            // 不重置当前 tick 截止——原写法每轮重建 sleep，命令快于周期时
+            //（拖动每帧 SetRate）sleep 永远到不了期，Tick 被饿死 → 走秒冻结
             let mut period = self.get_tick_interval_ms().max(1) as u64;
             let mut tick_sleep = std::pin::pin!(tokio::time::sleep(Duration::from_millis(period)));
             loop {
@@ -1393,7 +1393,7 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 // 逻辑步骤：spawn 主循环 select——命令分支逐一接线（match 穷尽无兜底——
 //   A005 #4 起新增变体不接线即编译失败；命令/事件协议版本与变体清单以
 //   types.rs 顶部协议记录为准（当前 v1.7：SaveNow/SaveNowDone 等））
-//   与 tick 分支（绝对截止时间，倍率变化比较后 reset 重排）并发
+//   与 tick 分支（period 变化只更新后续节奏，当前 sleep 不重置）并发
 // 设计理由：对齐 Python AppInterface 七域契约方法名（get_time_info/get_rate/
 //   set_rate/save_config_now/get_ui_preferences/...；fetch_weather
 //   拉取式残留已删——A008 #7，总线 RefreshWeather 为唯一天气入口；A009 #9 再删
@@ -1401,9 +1401,9 @@ fn inflight_abort_all(map: &mut WeatherInflight) {
 //   四转发——app 只读直取/全量回推重建；FIX013.19 已删 get_timezone_options
 //   表与夹具 n_tz 计数锚，退役须连带夹具另立决策），
 //   Python 拉取式 + Rust 推送式并存：同步查询供 UI 直拉（Python 习惯对等物），
-//   总线供帧循环 drain（z.plan 修订一信号接口）；tick 用绝对截止时间而非
-//   每轮重建 sleep（A008 #1：命令快于 tick 周期时 sleep 重建会被饿死，
-//   截止时间与命令节奏解耦，倍率变化经比较后 reset 即刻重排）；天气拉取独立
+//   总线供帧循环 drain（z.plan 修订一信号接口）；tick 句柄跨循环复用而非
+//   每轮重建 sleep（命令快于 tick 周期时 sleep 重建会被饿死；FIX016.06：
+//   倍率变化只更新 period，不重置当前截止，到点后按最新 period 从 now 重排）；天气拉取独立
 //   tokio 任务（重试/超时最长秒级，不得阻塞命令通道）；两通道（直连/系统代理）
 //   均网络失败后按 weather_retry_ladder_s 快速重试五次（5/15/30/60/120s），耗尽按
 //   weather_fail_retry_delay_s 长周期续排；主动刷新/切城开启新链（epoch），旧链作废；
@@ -2447,11 +2447,10 @@ mod tests {
     fn world_cities_domain_query() {
         // .10 验收：世界时钟城市表经 data 直取（A009 #9：interface 转发已删——
         // A005 #12 只读直取定案；291 城 SQLite 快照 + 锚点 + 上限 token 锚点）
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../.temp/interface")
-            .join(format!("world_domain_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = crate::world_search::WorldSearch::with_path(dir.join("world_cache.sqlite"));
+        // FIX017.16：复用 SandboxDir RAII，断言失败也不残留
+        let sandbox = SandboxDir::new("world_domain");
+        let db = sandbox.path().with_file_name("world_cache.sqlite");
+        let _ = crate::world_search::WorldSearch::with_path(db);
         let names = crate::world_search::all_names();
         assert!(
             names.len() >= 200,
@@ -2464,7 +2463,6 @@ mod tests {
             10,
             "闹钟上限 token 锚点"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2628,6 +2626,39 @@ mod tests {
             }
         }
         assert!(io_failed, "真 IO 失败仍应回推 ConfigSaved(false)");
+    }
+
+    #[tokio::test]
+    async fn check_missed_alarms_io_failure_pushes_false_and_changes() {
+        // FIX017.16：补提醒保存失败必须回 ConfigSaved(false) + AlarmsChanged，且不丢顺序
+        let sandbox = SandboxDir::new("missedfail");
+        let blocked = sandbox
+            .path()
+            .parent()
+            .expect("沙箱根")
+            .join("blocked_missed");
+        std::fs::create_dir_all(&blocked).expect("占位目录创建失败");
+        let itf = Arc::new(iface(&blocked));
+        let (cmd_tx, mut evt_rx) = AppInterface::spawn(Arc::clone(&itf));
+        cmd_tx
+            .send(FrontendCommand::CheckMissedAlarms)
+            .await
+            .expect("发送失败");
+        let mut saved_false = false;
+        let mut changed_after = false;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            match evt_rx.recv().await {
+                Some(BackendEvent::ConfigSaved(false)) => saved_false = true,
+                Some(BackendEvent::AlarmsChanged(_)) => {
+                    changed_after = saved_false;
+                    break;
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+        assert!(saved_false && changed_after, "失败回执应先于 AlarmsChanged");
     }
 
     #[tokio::test]

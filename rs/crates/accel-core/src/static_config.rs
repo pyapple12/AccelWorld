@@ -147,7 +147,8 @@ impl Static {
 //   不在本层提供 Option 变体（避免双轨语义）
 // 关联依赖：serde_json；消费方：settings（默认值单源）/time_dilation（倍率域）/
 //   weather（TTL/重试参数）/ world_search（geocode TTL）/ alarm（上限）/
-//   day_cache/interface（调度参数）/ app theme·window·logging·bus（视觉与几何 token）
+//   day_cache/interface（调度参数）/ app theme·window·logging·bus·font_profile·pages·
+//   platform·main/lib（视觉、字体与平台 token）
 #[cfg(test)]
 mod tests {
     use super::Static;

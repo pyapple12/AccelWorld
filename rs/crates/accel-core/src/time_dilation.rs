@@ -346,7 +346,8 @@ mod tests {
     #[test]
     fn wraparound_at_rate_2_late_night() {
         // rate=2 深夜：23:00 → 46:00:00，剩余 2h（整数档回归锚点）
-        let td = TimeDilation::new(2.0).unwrap();
+        let (path, _guard) = temp_cache("wrap2");
+        let td = TimeDilation::with_cache_path(2.0, path).unwrap();
         let info = td.time_info(local_of(2026, 9, 23, 23, 0, 0, 0));
         assert_eq!(info.custom_time, "46:00:00");
         assert_eq!(info.day_hours, 48);
@@ -359,7 +360,8 @@ mod tests {
     #[test]
     fn high_rate_hours_exceed_day_wrap() {
         // rate=20 午间：小时远超 24 且按 480 回绕（12:34:56 → 251 时段）
-        let td = TimeDilation::new(20.0).unwrap();
+        let (path, _guard) = temp_cache("wrap20");
+        let td = TimeDilation::with_cache_path(20.0, path).unwrap();
         let info = td.time_info(local_of(2026, 6, 15, 12, 34, 56, 123456));
         assert_eq!(info.custom_time, "251:38:42");
         assert_eq!(info.tick_ms, 50);

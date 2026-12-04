@@ -1090,32 +1090,6 @@ fn draw_footer(
     let name_w = (avail - gap) * crate::theme::layout_f64("countdown_footer_name_ratio");
     let at_w = (avail - gap) * crate::theme::layout_f64("countdown_footer_time_ratio");
     ui.spacing_mut().item_spacing.y = 0.0;
-    let draft_at_empty = state.countdown_draft_at.trim().is_empty();
-    let draft_name_empty = state.countdown_draft_name.trim().is_empty();
-    let (err_msg, local_at) = {
-        let name = state.countdown_draft_name.clone();
-        match accel_core::countdown_input::parse_target_text(&state.countdown_draft_at, *now) {
-            Some(at) => {
-                let names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
-                match validate_add(&name, at, *now, &names) {
-                    Ok(()) => match local_from_naive(at) {
-                        Some(local) => (String::new(), Some(local)),
-                        None => ("本地时刻不存在".to_string(), None),
-                    },
-                    Err(e) => (e.to_string(), None),
-                }
-            }
-            None if draft_at_empty => (
-                if draft_name_empty {
-                    "名称不能为空".to_string()
-                } else {
-                    "请填写目标时刻".to_string()
-                },
-                None,
-            ),
-            None => ("时刻格式不支持".to_string(), None),
-        }
-    };
     let mut do_add = false;
     let mut name_resp: Option<egui::Response> = None;
     let mut at_resp: Option<egui::Response> = None;
@@ -1143,6 +1117,13 @@ fn draw_footer(
         *time_error = false;
         state.countdown_pending_add = None;
     }
+    // FIX017.01：校验放在输入框绘制之后——同帧 IME/粘贴提交必须使用当前草稿
+    let (err_msg, local_at) = evaluate_footer_draft(
+        &state.countdown_draft_name,
+        &state.countdown_draft_at,
+        *now,
+        targets,
+    );
     ui.add_space(gap);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -1236,6 +1217,39 @@ fn draw_footer(
     }
 }
 
+/// 页脚草稿校验（FIX017.01）：调用方必须在输入框绘制之后求值，
+/// 保证同帧 IME/粘贴提交使用当前草稿；返回 (错误文案, 目标时刻)。
+fn evaluate_footer_draft(
+    name: &str,
+    at_text: &str,
+    now: NaiveDateTime,
+    targets: &[(String, NaiveDateTime)],
+) -> (String, Option<chrono::DateTime<chrono::Local>>) {
+    let draft_at_empty = at_text.trim().is_empty();
+    let draft_name_empty = name.trim().is_empty();
+    match accel_core::countdown_input::parse_target_text(at_text, now) {
+        Some(at) => {
+            let names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
+            match validate_add(name, at, now, &names) {
+                Ok(()) => match local_from_naive(at) {
+                    Some(local) => (String::new(), Some(local)),
+                    None => ("本地时刻不存在".to_string(), None),
+                },
+                Err(e) => (e.to_string(), None),
+            }
+        }
+        None if draft_at_empty => (
+            if draft_name_empty {
+                "名称不能为空".to_string()
+            } else {
+                "请填写目标时刻".to_string()
+            },
+            None,
+        ),
+        None => ("时刻格式不支持".to_string(), None),
+    }
+}
+
 // ===== src/pages/countdown.rs 说明区 =====
 // 输入：UiState 的目标快照 + 草稿；输出：固定头（hero/节日）+ 目标列表 + 固定 Footer
 // 逻辑步骤：目标快照 → 固定头（hero 默认春节/选中节日 + 近期节日）→
@@ -1285,6 +1299,16 @@ mod tests {
         let mut out = ctx.end_pass();
         out.textures_delta.clear();
         assert!(ok, "310 宽下错误文案不应截断");
+    }
+
+    #[test]
+    fn footer_draft_uses_current_text() {
+        // FIX017.01：同一草稿位置传入不同时刻，必须得到不同的目标时刻
+        let now = at(2026, 3, 1, 9);
+        let (err_a, a) = evaluate_footer_draft("发布", "2027-05-01 10:00", now, &[]);
+        let (err_b, b) = evaluate_footer_draft("发布", "2027-05-01 11:00", now, &[]);
+        assert!(err_a.is_empty() && err_b.is_empty());
+        assert_ne!(a, b, "校验必须读取当前传入的时刻文本");
     }
 
     #[test]

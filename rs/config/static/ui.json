@@ -15,7 +15,8 @@
     "scroll_edge_ms": 100,
     "scroll_hint_blink_ms": 800,
     "rate_key_commit_ms": 400,
-    "weather_fade_ms": 160
+    "weather_fade_ms": 160,
+    "half_pill_ms": 160
   },
   "font_family": "MiSans",
   "font_family_digits": "Barlow Medium",

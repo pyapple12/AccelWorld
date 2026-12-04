@@ -1,6 +1,6 @@
 # ACCELWORLD Clock —— 天宫时计
 
-[![Version](https://img.shields.io/badge/Version-0.6.7.10-blue.svg)](rs/config/static/base.json)
+[![Version](https://img.shields.io/badge/Version-0.6.7.11-blue.svg)](rs/config/static/base.json)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rs/rust-toolchain.toml)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -115,10 +115,11 @@ rs/ # cargo workspace 根（全部命令在此执行）
 │ │ └── src/ # interface/types/time_dilation/chinese_calendar/weather/
 │ │ # alarm/settings/static_config/audio/data/util/world_search
 │ └── accel-app/ # egui 前端
-│ └── src/ # window/bus/theme/logging/lib/main.rs
+│ └── src/ # window/bus/theme/logging/font_profile/layout_probe/text_probe/lib/main.rs
 │ ├── pages/ # 五页（clock/countdown/world/weather/alarm）+ 设置抽屉
-│ ├── widgets/ # 自绘控件（digits/icons/dock/page_header/field/switch/
-│ │ # primary_button/empty/rate_strip/slider/toast/text_fit/text_ink）
+│ ├── widgets/ # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/
+│ │ # empty/rate_strip/slider/toast/box_stack/interaction/list_scroll/motion/
+│ │ # ring_glow/scroll_kit/text_fit/text_ink/text_metrics/tooltip）
 │ ├── tools/ # 展示运算纯函数
 │ └── platform/ # 系统集成（tray/notify/hotkey）
 ├── assets/ # 托盘图标/窗口图标；fonts/（MiSans Regular/Medium/Semibold 子集 + Barlow Medium 数字族）

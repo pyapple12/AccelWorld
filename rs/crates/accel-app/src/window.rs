@@ -546,6 +546,13 @@ impl AppHandle {
                     if !exit_ready(acked, started.elapsed(), EXIT_SAVE_TIMEOUT) {
                         return;
                     }
+                    // FIX017.10：超时放行必须留痕，不能静默当作已保存
+                    if !acked {
+                        tracing::warn!(
+                            "退出保存回执超时，放行 Quit: request_id={:?}",
+                            self.exit_save_id
+                        );
+                    }
                 }
             }
             self.quit_sent = true;
@@ -578,7 +585,8 @@ impl AppHandle {
     }
 
     /// PL018.04 退出自愈：Close 后窗口仍存活时按 1s/2s/3s 升级——
-    /// 重发 → 显示并重发（覆盖隐藏态吞掉 Close）→ 硬退出（SaveNow 回执已到，数据安全）
+    /// 重发 → 显示并重发（覆盖隐藏态吞掉 Close）→ 硬退出
+    /// （SaveNow 已确认则数据安全；超时放行则可能未保存——FIX017.10）
     fn escalate_close(&mut self, ctx: &Context) {
         let Some(sent) = self.close_sent_at else {
             return;
@@ -839,7 +847,7 @@ pub enum CloseStep {
     Resend,
     /// 显示窗口后重发（隐藏态可能吞掉 Close）
     RevealAndResend,
-    /// 三次重发仍无效 → 硬退出（SaveNow 回执已到，数据安全）
+    /// 三次重发仍无效 → 硬退出（SaveNow 已确认则数据安全；超时放行则可能未保存）
     ForceExit,
 }
 

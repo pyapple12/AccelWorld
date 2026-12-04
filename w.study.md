@@ -33,6 +33,7 @@ rs/                              # cargo workspace 根
     base.json                    # 应用参数 + version（版本单一来源）
     ui.json                      # 字体/布局 tokens/颜色
     holidays.json                # 法定节假日（历年导出）
+    continents.json              # 国家/地区 → 大洲映射
   assets/world_cache.sqlite      # 世界时钟城市主表（预置 SQLite，291 城；天气跟随 hero 取坐标）
   crates/accel-core/             # 纯业务 crate（零 GUI 依赖，CI 机器强制）
     src/interface.rs             # AppInterface（七域契约）+ FrontendCommand/BackendEvent 总线 + spawn
@@ -52,11 +53,13 @@ rs/                              # cargo workspace 根
   crates/accel-app/              # egui 前端 crate
     src/main.rs / lib.rs         # 入口 + build.rs 注入版本（ACCELWORLD_VERSION）
     src/window.rs                # 主窗装配器（AppHandle：drain→窗口夹取→仪器坞→页总装→平台→节奏 + 截图/几何探针）
+    src/font_profile.rs          # 字体组合参数表（盒高/基线/字宽）
+    src/layout_probe.rs / text_probe.rs  # 布局盒/文字墨迹探针（环境变量门控）
     src/bus.rs                   # 信号总线（UiState 快照 + drain/apply + 命令出口）
     src/theme.rs                 # 设计系统（ui.json colors 实心色板 → Visuals 深色单板，仅深色定案）
     src/logging.rs               # tracing 本地日期滚动 + 本地时间戳 + panic hook 崩溃栈
     src/pages/                   # 五页（clock/countdown/world/weather/alarm）+ 设置抽屉（主题/开关/代理/关于）
-    src/widgets/                 # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/empty/rate_strip/slider/toast/text_fit）
+    src/widgets/                 # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/empty/rate_strip/slider/toast/box_stack/interaction/list_scroll/motion/ring_glow/scroll_kit/text_fit/text_ink/text_metrics/tooltip）
     src/tools/                   # 展示运算纯函数（countdown 剩余时间/alarm_text/motion）
     src/platform/                # 系统集成（tray/notify/hotkey，非 Windows 桩化）
   assets/                        # 托盘图标等内嵌资源
@@ -101,7 +104,7 @@ pub fn time_info(&self, now: DateTime<Local>) -> TimeInfo {
 
 - `now` 全参数化（无内部时钟）：测试可注入固定时刻，消除时间依赖
 - 农历/中文日期按标准秒级缓存，标准/加速时间每次现算（对齐 Python 0.4.7.1 修复语义）
-- 47 条 time 向量（含 110.00000000000001 类 ULP 值——启用 `serde_json` `float_roundtrip` 特性）
+- 关键 ULP/边界由内联单测锚定；原 47 条 Python time 向量夹具已移除（`fixtures/` 归档）
 
 ### 3.4 闹钟服务 — 去重键 + 状态机 + Clock 抽象
 

@@ -857,16 +857,23 @@ impl WeatherClient {
         // FIX016.11：显式判 2xx；3xx/4xx/5xx 都归网络类，进入快速重试
         if !resp.status().is_success() {
             let status = resp.status();
-            tracing::warn!("{label}{via}响应状态异常: 服务器返回 {}", status.as_u16());
+            // FIX017.03：竞速落败侧降 debug，避免最终成功时留下假失败 WARN
+            log_channel_failure(
+                warn,
+                format!("{label}{via}响应状态异常: 服务器返回 {}", status.as_u16()),
+            );
             return Err(FetchErr::Network(format!("服务器返回 {}", status.as_u16())));
         }
         resp.json().await.map_err(|e| {
             let chain = error_chain(&e);
             log_channel_failure(warn, format!("{label}{via}响应解析失败: {chain}"));
-            if e.is_decode() {
+            // FIX017.16：body 超时会被 reqwest 同时标 decode=true；先判 timeout/body，
+            // 否则会被误归 Parse 而断掉重试（FIX016.11 的“读体超时→Network”未落地）
+            if e.is_timeout() || e.is_body() {
+                FetchErr::Network(network_reason(&e).to_string())
+            } else if e.is_decode() {
                 FetchErr::Parse("响应格式错误".to_string())
             } else {
-                // 读体超时/body I/O 属网络类，不能归 Parse 断掉重试
                 FetchErr::Network(network_reason(&e).to_string())
             }
         })
@@ -1158,6 +1165,44 @@ mod tests {
         mock.assert_calls(3);
     }
 
+    #[tokio::test]
+    async fn body_timeout_classified_as_network() {
+        // FIX017.16：headers 已到、body 停住时必须归 Network（可重试），不是 Parse
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("绑定本地端口");
+        let addr = listener.local_addr().expect("本地地址");
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("接受连接");
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 64\r\n\r\n")
+                .await
+                .expect("写响应头");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        });
+        let client = WeatherClient::custom(
+            format!("http://{addr}"),
+            RetrySpec {
+                retries: 1,
+                delay: Duration::ZERO,
+            },
+            Duration::from_millis(50),
+            Duration::from_secs(3600),
+            7,
+            24,
+        );
+        let err = client
+            .fetch_json_url(&format!("http://{addr}/slow"))
+            .await
+            .expect_err("body 超时应失败");
+        assert!(
+            matches!(err, FetchErr::Network(_)),
+            "body 超时应归 Network: {err}"
+        );
+        server.abort();
+    }
+
     fn stub(server: &MockServer) -> httpmock::Mock<'_> {
         server.mock(|when, then| {
             when.method(Method::GET)
@@ -1386,8 +1431,12 @@ mod tests {
             .expect("写缓存");
         };
         let max = disk_cache_max_age_secs();
-        write(max);
-        assert!(client.cached_by_city("边界城").is_some(), "上限年龄应命中");
+        // FIX017.16：用 max-1 避免测试跨秒时 age=max+1 偶发拒绝
+        write(max.saturating_sub(1));
+        assert!(
+            client.cached_by_city("边界城").is_some(),
+            "上限内年龄应命中"
+        );
         write(max + 1);
         assert!(client.cached_by_city("边界城").is_none(), "超限应拒绝");
         write(0); // 当前时间

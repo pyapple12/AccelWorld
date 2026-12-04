@@ -90,8 +90,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
                 egui::StrokeKind::Inside,
             );
         }
-        let keyboard = resp.has_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         if compact && (resp.hovered() || resp.has_focus()) {
             show_icon_tooltip(
@@ -102,7 +100,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
                 pill.top(),
             );
         }
-        if resp.clicked() || keyboard {
+        if crate::widgets::interaction::clicked_or_keyboard(ui, &resp) {
             chosen = Some(item.page);
         }
     }
@@ -145,8 +143,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
             egui::StrokeKind::Inside,
         );
     }
-    let gear_keyboard = gear_resp.has_focus()
-        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
     let gear_resp = gear_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if compact && (gear_resp.hovered() || gear_resp.has_focus()) {
         show_icon_tooltip(
@@ -157,7 +153,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
             pill.top(),
         );
     }
-    if gear_resp.clicked() || gear_keyboard {
+    if crate::widgets::interaction::clicked_or_keyboard(ui, &gear_resp) {
         toggle_settings = true;
     }
     if let Some(page) = chosen {

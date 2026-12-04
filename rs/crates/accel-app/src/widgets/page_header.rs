@@ -93,9 +93,7 @@ pub fn show(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>) -> bool {
     let resp = resp
         .on_hover_text("关闭")
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let keyboard = resp.has_focus()
-        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
-    let clicked = resp.clicked() || keyboard;
+    let clicked = crate::widgets::interaction::clicked_or_keyboard(ui, &resp);
 
     // 页头底发丝（结构即信息：页面与内容的分层）
     ui.painter().line_segment(

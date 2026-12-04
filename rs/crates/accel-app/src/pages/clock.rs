@@ -1122,7 +1122,7 @@ fn draw_half_pills(ui: &egui::Ui, center: egui::Pos2, rim_r: f32, ring: f32, pm:
         ctx,
         egui::Id::unique("half_am"),
         if pm { 0.0 } else { 1.0 },
-        160.0,
+        crate::theme::motion_ms("half_pill_ms"),
     );
     let pm_t = 1.0 - am_t;
     let bg = crate::theme::window_bg();

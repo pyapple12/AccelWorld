@@ -1,47 +1,61 @@
-//! 自绘控件键盘激活（FIX016.25）：指针点击之外补 Enter/Space；
-//! 仅对已有/新增焦点环的控件使用，FIX013.36 已豁免的搜索行等不接入。
+//! 自绘控件键盘激活（FIX016.25/FIX017.13）：egui 0.37 对聚焦且 `Sense::click`
+//! 的控件在 Enter/Space 置 `FAKE_PRIMARY_CLICKED`，`Response::clicked()` 已覆盖键盘；
+//! 本入口只做统一语义包装，避免各页重复手写 `key_pressed`。
 
-use egui::{Key, Modifiers, Response, Ui};
+use egui::{Response, Ui};
 
-/// 激活判定纯函数（单测用）：点击或“已聚焦 + Enter/Space”
-fn is_activate(clicked: bool, focused: bool, enter: bool, space: bool) -> bool {
-    clicked || (focused && (enter || space))
-}
-
-/// 自绘控件统一激活入口：聚焦时消费 Enter/Space，避免同帧触发页面滚动
-pub fn clicked_or_keyboard(ui: &Ui, resp: &Response) -> bool {
-    if resp.clicked() {
-        return true;
-    }
-    if !resp.has_focus() {
-        return false;
-    }
-    let (enter, space) = ui.ctx().input_mut(|i| {
-        (
-            i.consume_key(Modifiers::NONE, Key::Enter),
-            i.consume_key(Modifiers::NONE, Key::Space),
-        )
-    });
-    is_activate(false, true, enter, space)
+/// 自绘控件统一激活入口：点击（含 egui 键盘 fake-click）即激活。
+pub fn clicked_or_keyboard(_ui: &Ui, resp: &Response) -> bool {
+    resp.clicked()
 }
 
 // ===== src/widgets/interaction.rs 说明区 =====
 // 输入：Ui + 控件 Response；输出：是否应执行点击动作
-// 逻辑步骤：指针 clicked 直接放行 → 未聚焦返回 false → 聚焦时消费 Enter/Space
-// 设计理由：主按钮/pin/删除等自绘控件原只判指针，键盘焦点环存在但无激活；
-//   统一入口避免各页重复实现，同时不改变 FIX013.36 已豁免控件的行为
-// 异常处理：无 panic 面；未聚焦不消费按键
-// 关联依赖：egui Response/InputState；消费方：primary_button、world、countdown、alarm
+// 逻辑步骤：直接读 Response::clicked（egui 0.37 已把聚焦 Enter/Space 合成 primary click）
+// 设计理由（FIX017.13）：原手动 consume_key 分支在 clicked 为真时不可达；删除后
+//   由 egui 单一来源处理键盘，dock/switch/page_header/快捷胶囊不再各写 key_pressed
+// 异常处理：无 panic 面
+// 关联依赖：egui Response；消费方：world/countdown/alarm/dock/switch/page_header
 #[cfg(test)]
 mod tests {
-    use super::is_activate;
+    use egui::{Context, Event, Key, Modifiers, RawInput, Rect, Sense, pos2, vec2};
 
     #[test]
-    fn activation_matrix() {
-        assert!(is_activate(true, false, false, false), "点击应激活");
-        assert!(is_activate(false, true, true, false), "聚焦 + Enter 应激活");
-        assert!(is_activate(false, true, false, true), "聚焦 + Space 应激活");
-        assert!(!is_activate(false, false, true, true), "未聚焦按键不激活");
-        assert!(!is_activate(false, true, false, false), "聚焦无按键不激活");
+    fn egui_enter_on_focused_click_widget_is_clicked() {
+        // FIX017.13：验证 egui 0.37 的 fake-click 通路——聚焦 + Enter 即 clicked
+        let ctx = Context::default();
+        let id = egui::Id::unique("kbd_test");
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 80.0));
+        let first = RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        ctx.begin_pass(first);
+        egui::Area::new(egui::Id::unique("kbd_area")).show(&ctx, |ui| {
+            let resp = ui.interact(ui.max_rect(), id, Sense::click());
+            resp.request_focus();
+        });
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
+        let mut second = RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        second.events.push(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        ctx.begin_pass(second);
+        let mut clicked = false;
+        egui::Area::new(egui::Id::unique("kbd_area")).show(&ctx, |ui| {
+            let resp = ui.interact(ui.max_rect(), id, Sense::click());
+            clicked = resp.clicked();
+        });
+        let mut out = ctx.end_pass();
+        out.textures_delta.clear();
+        assert!(clicked, "聚焦 + Enter 应经 fake-click 置 clicked");
     }
 }

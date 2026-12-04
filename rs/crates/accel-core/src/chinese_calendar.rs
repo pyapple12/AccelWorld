@@ -115,7 +115,7 @@ static HOLIDAYS: OnceLock<HashMap<String, HashMap<String, String>>> = OnceLock::
 static LAST_WARNED_YEAR: AtomicI32 = AtomicI32::new(i32::MIN);
 
 /// holidays 数据是否覆盖指定年份（FIX012.08 纯函数可测——运维触发信号：
-/// 2027 安排公布后重跑导出脚本前的静默缺失不再无日志）
+/// 2028 安排公布后重跑导出脚本前的静默缺失不再无日志）
 fn holidays_covers_year(table: &HashMap<String, HashMap<String, String>>, year: i32) -> bool {
     table.contains_key(&year.to_string())
 }

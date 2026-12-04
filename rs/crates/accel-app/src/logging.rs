@@ -215,6 +215,27 @@ fn parse_level(text: &str) -> tracing::Level {
 mod tests {
     use super::*;
 
+    /// 测试目录 RAII（FIX017.16）：断言失败也回收；父目录空时顺手清理
+    struct TempDir(std::path::PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+            if let Some(parent) = self.0.parent() {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+
+    fn temp_dir(tag: &str) -> (std::path::PathBuf, TempDir) {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.temp/logging")
+            .join(format!("{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("临时目录创建失败");
+        (dir.clone(), TempDir(dir))
+    }
+
     #[test]
     fn level_parse_matrix() {
         // token 矩阵：大小写不敏感 + 非法回退 INFO
@@ -227,11 +248,7 @@ mod tests {
     #[test]
     fn local_daily_writer_uses_local_date() {
         // 文件名日期取 chrono::Local（不是 tracing-appender 的 UTC 日期）
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../.temp/logging")
-            .join(format!("local_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("临时目录创建失败");
+        let (dir, _guard) = temp_dir("local");
         let mut writer = LocalDailyWriter::new(dir.clone(), "accel-.log");
         writer.write_all(b"x").expect("写入失败");
         writer.flush().expect("冲刷失败");
@@ -245,10 +262,7 @@ mod tests {
     fn crash_log_append_with_location() {
         // panic 写入断言：注入临时路径 → 触发一次真实 panic 捕获 → 文件含
         // "[panic]" 与源码行号；跨日滚动经路径注入覆盖（文件名即日期语义）
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../.temp/logging")
-            .join(format!("crash_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("临时目录创建失败");
+        let (dir, _guard) = temp_dir("crash");
         let path = dir.join("crash-2027-01-01.log");
         set_crash_log_path_for_test(path.clone());
 
@@ -265,6 +279,5 @@ mod tests {
             "应含位置：{text}"
         );
         assert!(text.contains("测试 panic 文本"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -92,7 +92,7 @@
 
 - **现象**：eframe/winit 下程序化 `CloseMainWindow` 偶发不生效（窗口未随请求关闭）
 - **现状**：真窗 WM_CLOSE 正常，退出码 0；原实现只发一次 Close，命令丢失即“核心已退、窗口还在”
-- **自愈（PL018.04）**：`close_step` 状态机——1s 重发 → 2s 显示后重发 → 3s 硬退出（SaveNow 回执已到，数据安全）；`ACCELWORLD_TEST_CLOSE_LOSS` 实测丢弃 1/3 次分别于 1.03s/3.1s 收口
+- **自愈（PL018.04）**：`close_step` 状态机——1s 重发 → 2s 显示后重发 → 3s 硬退出（SaveNow 回执已确认则数据安全；超时放行则可能未保存，见 FIX017.10）；`ACCELWORLD_TEST_CLOSE_LOSS` 实测丢弃 1/3 次分别于 1.03s/3.1s 收口
 - **状态**：✅ 已加自愈（30× 基线 30/30 通过，未复现原故障；兜底在位，真机再发可留日志定位）
 
 ## 10. 窗口 with_position 定位与 token 偏移（P3，winit）

@@ -129,7 +129,8 @@ impl Alarm {
             return None;
         }
         Some(Alarm {
-            label: draft.label,
+            // FIX017.07：标签首尾空白不落盘；时间保留原串，判重时归一
+            label: draft.label.trim().to_string(),
             time: draft.time,
             sound_type: draft.sound_type,
             sound_value: draft.sound_value,
@@ -149,7 +150,7 @@ impl Alarm {
             tracing::warn!("闹钟 created_at 类型非法，整条跳过: {ca:?}");
             return None;
         }
-        let label = obj.get("label").and_then(Value::as_str)?.to_string();
+        let label = obj.get("label").and_then(Value::as_str)?.trim().to_string();
         let time = obj.get("time").and_then(Value::as_str)?.to_string();
         // sound_type Literal 两值之外一律回退 preset（Python 类型过滤语义）
         let sound_type = match obj.get("sound_type").and_then(Value::as_str) {
@@ -341,6 +342,16 @@ pub fn parse_alarm_hhmm(t: &str) -> Option<(u32, u32)> {
     Some((hour, minute))
 }
 
+/// 闹钟判重键（FIX017.07）：时间按 HH:MM 归一、标签 trim；
+/// 解析失败时退回原串比较，避免非法旧条目被误判为重复。
+fn same_alarm_key(a: &Alarm, time: &str, label: &str) -> bool {
+    let label = label.trim();
+    match (parse_alarm_hhmm(&a.time), parse_alarm_hhmm(time)) {
+        (Some(x), Some(y)) => x == y && a.label.trim() == label,
+        _ => a.time == time && a.label.trim() == label,
+    }
+}
+
 /// 恰两位数字 → u32（"09" → 9；"9"/"009" → None——对齐 fromisoformat 严格位宽）
 fn two_digit_u32(s: &str) -> Option<u32> {
     if s.len() != 2 || !s.bytes().all(|b| b.is_ascii_digit()) {
@@ -472,7 +483,7 @@ impl AlarmManager {
         if self
             .alarms
             .iter()
-            .any(|e| e.time == alarm.time && e.label == alarm.label)
+            .any(|e| same_alarm_key(e, &alarm.time, &alarm.label))
         {
             tracing::warn!("已存在相同时间和标签的闹钟");
             return false;
@@ -516,7 +527,7 @@ impl AlarmManager {
         if self
             .alarms
             .iter()
-            .any(|e| e.id != alarm.id && e.time == alarm.time && e.label == alarm.label)
+            .any(|e| e.id != alarm.id && same_alarm_key(e, &alarm.time, &alarm.label))
         {
             tracing::warn!("已存在相同时间和标签的闹钟");
             return false;
@@ -1007,6 +1018,41 @@ mod tests {
         assert!(m.remove_alarm(&other.id));
         assert!(!m.remove_alarm(&other.id));
         assert_eq!(m.alarms.len(), 1);
+    }
+
+    #[test]
+    fn dedup_trims_label_and_normalizes_seconds() {
+        // FIX017.07：首尾空白与 HH:MM:SS 旧档不得绕过同分钟判重
+        let mut m = AlarmManager::new();
+        let base = Alarm::from_draft(AlarmDraft {
+            label: "起床".into(),
+            time: "07:30".into(),
+            sound_type: "preset".into(),
+            sound_value: "classic".into(),
+            repeat_days: vec![],
+            enabled: true,
+        })
+        .expect("合法草稿");
+        assert!(m.add_alarm(base, local(2026, 5, 1, 7, 0)));
+        let spaced = Alarm::from_draft(AlarmDraft {
+            label: " 起床 ".into(),
+            time: "07:30".into(),
+            sound_type: "preset".into(),
+            sound_value: "classic".into(),
+            repeat_days: vec![],
+            enabled: true,
+        })
+        .expect("合法草稿");
+        assert!(!m.add_alarm(spaced, local(2026, 5, 1, 7, 0)));
+        let legacy = Alarm::from_json_value(&alarm_json(
+            "legacy",
+            "起床",
+            "07:30:00",
+            serde_json::json!([]),
+            "2026-05-01T07:00:00",
+        ))
+        .expect("旧档条目");
+        assert!(!m.add_alarm(legacy, local(2026, 5, 1, 7, 0)));
     }
 
     #[test]

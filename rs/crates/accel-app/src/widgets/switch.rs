@@ -77,9 +77,7 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, on: bool) -> bool {
             egui::StrokeKind::Inside,
         );
     }
-    let keyboard = resp.has_focus()
-        && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
-    let activated = resp.clicked() || keyboard;
+    let activated = crate::widgets::interaction::clicked_or_keyboard(ui, &resp);
     let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     activated
 }

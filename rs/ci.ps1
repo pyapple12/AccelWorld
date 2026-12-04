@@ -31,5 +31,5 @@ Write-Host "ALL_GREEN: 四关卡全过"
 # 关卡 4 原理：cargo tree 展平 core 正式依赖（--edges normal 排除 dev），
 #   包名逐行匹配 egui/eframe——core 是纯业务 crate，任何 GUI 依赖混入即架构违规
 # FIX006.18：四关卡一律先判 $LASTEXITCODE（原关卡 4 漏判，命令失败会静默通过）
-# GitHub Actions（PL011.14）在 windows-latest 上按同序执行四命令，不重复实现逻辑
+# GitHub Actions（PL011.14/FIX017.19）直接调用本脚本——四关卡唯一实现，不复制门禁逻辑
 # fmt 用 --check：本地格式化须主动 cargo fmt 提交，CI 只做守门
