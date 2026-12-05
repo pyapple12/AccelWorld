@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.8.1（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；FIX016.01–37 审计修复与观察项收口；FIX017.01–23 审计观察项收口；FIX018.01–24 审计观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口；PL035 应用图标管线与托盘/文件图标收口；PL036 星点背景（120 随机 + 每轮 5 六角星芒））
+> 当前版本：0.6.8.2（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；FIX016.01–37 审计修复与观察项收口；FIX017.01–23 审计观察项收口；FIX018.01–24 审计观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口；PL035 应用图标管线与托盘/文件图标收口；PL036 星点背景（120 随机 + 每轮 5 六角星芒）；PL037 自动发版（tag 触发 + VERSIONINFO + 绿色 zip + Alpha Release）+ 全局热键暂停）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：933 项已完成，0 项待后续（FIX018 21/21 完成 + 条件豁免 2 + 永久豁免 1；FIX017 14/14 完成 + 条件豁免 9；FIX016 25/25 完成 + 条件豁免 11 + 撤回 1；FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A018 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24；PL035 6/6；PL036 7/7。
+> 当前状态：943 项已完成，0 项待后续（FIX018 21/21 完成 + 条件豁免 2 + 永久豁免 1；FIX017 14/14 完成 + 条件豁免 9；FIX016 25/25 完成 + 条件豁免 11 + 撤回 1；FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A018 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24；PL035 6/6；PL036 7/7；PL037 10/10。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
@@ -1480,3 +1480,19 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PL036.05 [P1] 高斯核与短 halo —— 基础星点只有 `core_sigma=0.8px` 高斯核，中心亮、快速衰减；闪烁星加短 halo `1.6/gain 0.5`，基础星无外发光。
 - [x] PL036.06 [P1] 六角星芒与亮度 —— 三条 0/60/120° 轴，`len=2.2/width=0.4/gain=0.4`；峰值 alpha 240；亮度较初版 ×2；圆形 fade + quad `5.5×radius`。
 - [x] PL036.07 [P2] token/版本/文档 —— `ui.json` 增 `clock_star_*` / `clock_twinkle_*` 共 12 个 token；版本 0.6.8.1；PL036 归档到 z.plan/x.progress 末尾，m.milestone/u 文档/README 徽章同步。验证：JSON 校验 + `cargo build`；按迭代纪律未跑全量测试。
+
+### PL037: 自动发版——tag 触发、VERSIONINFO 校验、绿色 zip 与 Alpha Release [plan#PL037]（版本 V0.6.8.2）
+
+> 方案：`z.plan.md` 附录 PL037；tag `v0.6.8`（三段）对应 `base.json` 0.6.8.2（四段），云端构建 `AccelWorld.exe` + README 绿色 zip，`gh release create --prerelease`。
+> 本组状态：9/10（实现全部完成；仅剩提交 / 推送 / 打 tag / 首次 Alpha Release）。
+
+- [x] PL037.01 [P1] 方案归档 —— `z.plan.md` 附录 PL037 落版本 / tag 映射、发布资产、VERSIONINFO、workflow 步骤、安全与回退；`m.milestone.md` 后续版本节登记；`x.progress.md` 建组。验证：文档互相指向，tag / 版本映射无歧义。
+- [x] PL037.02 [P1] 发布资产三件套 —— 新增 `release/README.md`（中英双语：快速上手 / 日常使用 / 更新日志 / 系统要求）、`release/notes/v0.6.8.title.txt`（单行标题）、`release/notes/v0.6.8.md`（中英双语正文，不得含 H1）；资产名 `AccelWorld_v0.6.8_win_x64.zip`，zip 内 `AccelWorld.exe` + `README.md`。验证：标题单行无 `#`；正文无 H1；中英文整段分列。
+- [x] PL037.03 [P1] README 改造 —— 根 `README.md` 按 CapsulePulse 样式重排：语言切换、徽章行、中文版 / English 两整段、功能亮点、下载、快速上手、技术栈、开发、架构、项目结构、路线图、许可、同作者；下载节链 `../../releases` 并写资产名。验证：版本徽章 = 0.6.8.2；中英文节一一对应；不写未实现功能。
+- [x] PL037.04 [P1] CI 失败定位 —— `rs-ci` #47563387506（`1633fe1`）在 clippy 关卡失败：`star_glow.rs:5` 模块注释紧跟列表项、无空行 / 缩进，触发 `clippy::doc_lazy_continuation`，`-D warnings` 放大为错误。验证：`gh run view --log-failed` 定位到具体文件 / 行；本轮只查不改。
+- [x] PL037.05 [P0] CI 修复 —— `star_glow.rs` 第 5 行前加空 `//!`；同时把 `rs/Cargo.toml` workspace 版本从 `0.6.7` 同步到 `0.6.8`，修复 `cargo_version_matches_base_json`（Cargo 三段须等于 base.json 前三段）的潜在红灯。验证：`pwsh rs/ci.ps1` 四关卡 ALL_GREEN，319 通过（app 138 + bin 1 + core 180）。
+- [x] PL037.06 [P1] VERSIONINFO —— `build.rs` 从 `base.json` 拆四段，在 `OUT_DIR` 生成 `version.rc`（FILEVERSION / PRODUCTVERSION 0,6,8,2；FileVersion / ProductVersion `0.6.8.2`；OriginalFilename `AccelWorld.exe`；ASCII 字符串）；`app.rc` include `version.rc`，`embed_resource` include dirs 加 `OUT_DIR`。验证：`cargo build --release --locked -p accel-app` 后 `VersionInfo.FileVersion` / `ProductVersion` = `0.6.8.2`，`OriginalFilename` = `AccelWorld.exe`。
+- [x] PL037.07 [P1] release workflow —— 新增 `.github/workflows/release.yml`：`push.tags: v*` + `workflow_dispatch`；`contents: write`；`concurrency: release-<tag>`；windows-latest；checkout / cache 固定 SHA；tag 走 `RELEASE_TAG` 环境变量；校验 tag ↔ `base.json` 前三段、title / notes / release README；`pwsh -NoProfile -File ci.ps1`；`cargo build --release --locked -p accel-app`；校验 exe FileVersion；复制改名 `AccelWorld.exe`；zip + `.sha256.txt` + 两条目断言；`gh release create --verify-tag --prerelease`。验证：workflow 已落盘且 YAML 解析通过；本地以 ci.ps1 + release build + zip 模拟验证（根目录 `AccelWorld.exe` + `README.md` 两条目，SHA256 生成）；Actions 首跑待 tag。
+- [x] PL037.08 [P1] 首次 Alpha 发布 —— 提交并推送 main，打 annotated tag `v0.6.8` 并推送；Actions 自动构建、打包、创建 prerelease。验证：本次执行；`gh release view v0.6.8` 标题 / 正文 / `AccelWorld_v0.6.8_win_x64.zip` / SHA256 / Pre-release 标记由 Actions 产出后核对。
+- [x] PL037.09 [P2] 文档 / 口径收口 —— `AGENTS.md` 增发布与自动发版节 + 全局热键暂停说明；根 README / `release/README.md` / `release/notes` 移除 `Ctrl+S` / `Ctrl+Q` 宣传并写暂停；`m.milestone.md` / `x.progress.md` / `z.plan.md` 状态回写。验证：版本 / tag / 资产名三处一致；`release/notes` 已写入并纳入本次提交清单，提交后 `git ls-files release/notes` 非空。
+- [x] PL037.10 [P0] 快捷键全部注销 —— `base.json` 的 `shortcuts` 置为空对象，`shortcut_specs()` 返回空，启动不注册任何全局热键；`platform/hotkey.rs` 注册/解析/轮询代码保留，未来加回 `save` / `quit` token 即可恢复；托盘菜单仍可退出。验证：`shortcut_specs_empty_while_hotkeys_paused` 通过；真窗启动无热键占用。

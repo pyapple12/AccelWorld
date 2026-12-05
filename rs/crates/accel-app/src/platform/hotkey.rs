@@ -1,5 +1,5 @@
-//! 全局热键（global-hotkey 集成，PL015.02）
-//! 键位读 base.json shortcuts token（Ctrl+S 保存 / Ctrl+Q 退出；A008 #2 主题键退役）
+//! 全局热键（global-hotkey 集成，PL015.02；PL037 当前 Alpha 暂停注册）
+//! 键位读 base.json shortcuts token（当前为空 = 不注册；恢复时按 Save/Quit 两键读取）
 //! 注册于主线程（winit 消息泵驱动 WM_HOTKEY），window 每帧 drain → HotkeyKind
 
 #[cfg(windows)]
@@ -17,7 +17,7 @@ pub enum HotkeyKind {
     Quit,
 }
 
-/// 快捷键 token → 动作清单（base.json /shortcuts/*；缺键降级跳过）
+/// 快捷键 token → 动作清单（base.json /shortcuts/*；当前 Alpha 为空 = 不注册）
 pub fn shortcut_specs() -> Vec<(HotkeyKind, String)> {
     let base = &accel_core::static_config::Static::get().base;
     let keys = [(HotkeyKind::Save, "save"), (HotkeyKind::Quit, "quit")];
@@ -103,13 +103,14 @@ impl HotkeyHandles {
 // #[cfg(windows)] 装载，文件内 cfg(not(windows)) 桩永不编译属死代码，已删）
 
 // ===== src/platform/hotkey.rs 说明区 =====
-// 输入：base.json /shortcuts/{save,quit} token + GlobalHotKeyEvent 全局通道
+// 输入：base.json /shortcuts/{save,quit} token（当前 Alpha 为空）+ GlobalHotKeyEvent 全局通道
 // 输出：HotkeyKind 流（Save/Quit；A008 #2 主题键退役，/shortcuts/theme 键同步删除）
 // 逻辑步骤：shortcut_specs 读 token → parse_binding 解析（global-hotkey FromStr，
 //   大小写不敏感）→ manager.register 注册（id→动作映射留存）→ poll 每帧 drain
 // 设计理由：键位零硬编码（token 单源）；注册失败降级不崩（对齐 plan「注册失败降级
 //   日志不崩」）；主线程注册（winit 泵 WM_HOTKEY，无独立线程）；按下沿触发避免
-//   松开沿重复（SendInput 合成验证的判定基准）
+//   松开沿重复（SendInput 合成验证的判定基准）；PL037 当前 Alpha 暂停注册
+//   （快捷键方案未定），托盘菜单仍可退出；恢复时向 base.json 加回 token 即可
 // FIX006.28：global-hotkey 仅 Windows 依赖（Cargo.toml target 段）——HotkeyKind 与
 //   shortcut_specs（纯 token 读）不分档；parse_binding/HotkeyHandles 走 cfg 分档，
 //   非 Windows 为编译期桩（new 返 Err → 与 Windows 侧注册失败同形的降级路径）
@@ -121,17 +122,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shortcut_specs_reads_base_tokens() {
-        // 两键位 token 齐备且取值与 base.json 一致（A008 #2：theme 键已删不再出现）
+    fn shortcut_specs_empty_while_hotkeys_paused() {
+        // PL037：当前 Alpha 暂停全局热键——shortcuts 为空，不注册任何键位；
+        // 恢复时把 save/quit token 加回 base.json 即可，注册与轮询代码不变。
         let specs = shortcut_specs();
-        assert_eq!(specs.len(), 2);
-        assert!(specs.contains(&(HotkeyKind::Save, "Ctrl+S".to_string())));
-        assert!(specs.contains(&(HotkeyKind::Quit, "Ctrl+Q".to_string())));
+        assert!(specs.is_empty(), "当前 Alpha 不应注册任何全局热键");
+        let base = &accel_core::static_config::Static::get().base;
+        assert!(base.pointer("/shortcuts/save").is_none());
+        assert!(base.pointer("/shortcuts/quit").is_none());
         assert!(
-            !accel_core::static_config::Static::get()
-                .base
-                .pointer("/shortcuts/theme")
-                .is_some(),
+            base.pointer("/shortcuts/theme").is_none(),
             "主题热键 token 应已随定案删除"
         );
     }
@@ -155,10 +155,12 @@ mod tests {
         // （按键沿注入属 SendInput 真窗验证——PL015.02 检验项；同场景人工矩阵已取消）
         match HotkeyHandles::new() {
             Ok(handles) => {
-                // FIX013.13：本机已有 accel-app/其它程序占用 Ctrl+S/Ctrl+Q 时，
-                // manager 可创建但两键均注册失败（Ok(empty)）——这是合法降级，
-                // 断言只在至少一键注册成功时执行，避免非 hermetic 环境误红
-                if handles.ids.is_empty() {
+                if shortcut_specs().is_empty() {
+                    // PL037：当前 Alpha 主动空配置，不应注册任何键位
+                    assert!(handles.ids.is_empty(), "shortcuts 为空时不应注册任何热键");
+                } else if handles.ids.is_empty() {
+                    // FIX013.13：本机已有 accel-app/其它程序占用键位时，
+                    // manager 可创建但全部注册失败（Ok(empty)）——合法降级
                     tracing::warn!("热键均被占用，跳过非空断言（降级路径）");
                 } else {
                     assert!(handles.ids.len() <= shortcut_specs().len());

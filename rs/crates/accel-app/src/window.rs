@@ -551,7 +551,7 @@ impl AppHandle {
         }
         let close_requested = ctx.input(|i| i.viewport().close_requested());
         // A005 #7 / FIX013.10：只有托盘能恢复窗口；无托盘时关闭按钮直接升级为退出，
-        // 不再把“仅有 Ctrl+S”当成隐藏驻留的出口
+        // 不再把仅有的保存热键当成隐藏驻留的出口
         let has_tray = self.tray.is_some();
         if close_requested && close_action(has_tray) == CloseAction::Quit {
             self.quit_requested = true;
@@ -1317,7 +1317,7 @@ pub fn run_with_counter(
             // PL027：天气首拉改到首帧后异步触发（不参与启动关键路径；缓存已先上屏）
 
             // 平台集成（PL015.01/.02）：托盘 + 全局热键（主线程创建，winit 泵消息；
-            // 失败降级 None 继续运行——无托盘/热键环境行为无损）
+            // PL037 当前 Alpha 由 base.json 空 shortcuts 关闭热键；失败降级 None 继续运行）
             let tray = match crate::platform::tray::TrayHandles::new() {
                 Ok(t) => Some(t),
                 Err(e) => {

@@ -55,3 +55,8 @@ rs/target/
 
 # My Own WorkingBoard
 # workingboard/
+
+# 发布产物（PL037：release/README.md 与 release/notes/ 入库；exe / zip / hash 不入库）
+release/*.exe
+release/*.zip
+release/*.sha256.txt

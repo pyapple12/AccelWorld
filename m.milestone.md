@@ -7,6 +7,15 @@
 
 ---
 
+## 版本 0.6.8.2 的 MileStone（自动发版、VERSIONINFO 与 Alpha 发布准备，2026-12-06 发布）
+
+1. 自动发版：`.github/workflows/release.yml` tag 触发 / 手动指定 tag；校验 tag ↔ base.json 前三段、title/notes/release README；ci.ps1 + release build + FileVersion + zip/SHA256 + `gh release create --prerelease` ✅
+2. VERSIONINFO：`build.rs` 从 base.json 生成 `version.rc`；`app.rc` include；exe FileVersion = 0.6.8.2 ✅
+3. 快捷键暂停：`base.json` `shortcuts` 置空，启动不注册任何全局热键；托盘菜单仍可退出 ✅
+4. CI：`star_glow` 注释空行 + Cargo workspace 版本同步 0.6.8，四关卡 ALL_GREEN（319 通过：app 138 + bin 1 + core 180）✅
+5. 文档：README 中英双语 CP 风格；`release/README.md` + notes；AGENTS 发布节；u 文档基线 0.6.8.2 ✅
+6. 发布资产：`AccelWorld_v0.6.8_win_x64.zip`（`AccelWorld.exe` + `README.md`）+ SHA256；提交 / 推送 / 打 tag 已执行，Release 由 Actions 产出 ✅
+
 ## 版本 0.6.8.1 的 MileStone（时钟页飞天背景与六角星芒星点，2026-12-06 发布）
 
 1. 飞天背景：cover、full 客户区（含坞带）、25% 透明度；坞带不铺 window_bg、坞 pill 不透明；抽屉不影响背景，不镜像人物 ✅

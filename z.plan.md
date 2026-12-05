@@ -1,7 +1,7 @@
 # AccelWorld 重构方案与进度（z.plan.md）
 
 > 依据：2026-08-08 项目审计（对照 AGENTS.md 规范，参考 DeepTransHub 分层结构）
-> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，**PATCH002 已实施（时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落 + toast 形式收口）**，**PL035 已实施（应用图标管线 + 托盘/文件图标收口）**，**PL036 已实施（120 随机星点 + 每轮 5 六角星芒）**，当前版本 **V0.6.8.1**；A017 第 17 轮审计已归档，FIX017 已收口（14 修复 + 9 条件豁免）；A018 第 18 轮审计已归档，FIX018 已收口（20 修复 + 2 条件 + 1 永久）
+> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，**PATCH002 已实施（时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落 + toast 形式收口）**，**PL035 已实施（应用图标管线 + 托盘/文件图标收口）**，**PL036 已实施（120 随机星点 + 每轮 5 六角星芒）**，**PL037 已实施（tag 触发自动发版 + VERSIONINFO + 绿色 zip + Alpha Release）**，当前版本 **V0.6.8.2**；A017 第 17 轮审计已归档，FIX017 已收口（14 修复 + 9 条件豁免）；A018 第 18 轮审计已归档，FIX018 已收口（20 修复 + 2 条件 + 1 永久）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 更新（2026-09-10）：接入 DeepTransHub 工作流体系；本文件新增「审计观察项豁免定案清单」与「附录（审计报告归档区）」，旧内容原样保留
 > 更新（2026-10-16）：新增「Rust 重构总纲：AccelWorld RS」节（见下文），Python 版全量归档 `.archived/`
@@ -4947,3 +4947,140 @@ rs/assets/icons/
 ### 状态
 
 - 2026-12-06：已实施；待用户 live 走查。
+
+## 附录 PL037：自动发版——tag 触发、VERSIONINFO 校验、绿色 zip 与 Alpha Release（2026-12-06 立项/实施）
+
+### 目标
+
+- 推送 `v*` tag 后由 GitHub Actions 自动构建 Windows 绿色包并创建 GitHub Release。
+- 发布输入全部入库：`release/README.md` + `release/notes/v<X.Y.Z>.title.txt` + `release/notes/v<X.Y.Z>.md`。
+- 本机只负责代码 / 文档 / commit / tag；构建、压缩、建 Release 全在云端。
+- 首个发布：`v0.6.8`，按 Alpha / prerelease 发布。
+
+### 定案
+
+#### 版本与 tag 映射
+
+| 项                                   | 值                                           |
+| ------------------------------------ | -------------------------------------------- |
+| 代码版本（`base.json`）              | 四段 `0.6.8.2`                               |
+| Git tag                              | 三段 `v0.6.8`（= `v` + `base.json` 前三段）  |
+| Release 标题                         | `天宫时计 V0.6.8 Alpha —— <摘要>`            |
+| Release 类型                         | prerelease / Alpha                           |
+| exe `FileVersion` / `ProductVersion` | `0.6.8.2`（完整四段）                        |
+| zip 名                               | `AccelWorld_v0.6.8_win_x64.zip`              |
+| zip 内容                             | `AccelWorld.exe` + `README.md`（根目录平铺） |
+
+- tag 只取前三段；第四段修订号只进 exe VERSIONINFO 与 commit 标题。
+- 版本单一来源仍是 `rs/config/static/base.json`；`rs/Cargo.toml` 的 crate 版本不参与发布判定。
+
+#### 发布资产
+
+```text
+release/
+├─ README.md                  # 随 zip 分发的中英双语使用说明（入库）
+└─ notes/
+   ├─ v0.6.8.title.txt        # 单行标题（入库）
+   └─ v0.6.8.md               # Release 正文，中英双语，不得含 H1（入库）
+```
+
+- `.gitignore` 增 `release/*.exe`、`release/*.zip`、`release/*.sha256.txt`；README 与 notes 必须入库。
+- workflow 只消费 notes，不生成文案；缺文件 / 格式不符在构建前失败。
+
+#### VERSIONINFO
+
+- `build.rs` 读 `base.json` 的 `version`，拆成四段数字。
+- 在 `OUT_DIR` 生成 `version.rc`：
+  - `FILEVERSION 0,6,8,2` / `PRODUCTVERSION 0,6,8,2`
+  - `FileVersion "0.6.8.2"` / `ProductVersion "0.6.8.2"`
+  - `OriginalFilename "AccelWorld.exe"` / `InternalName "AccelWorld"`
+  - 字符串资源用 ASCII（`AccelWorld` / `pyapple12` / `MIT License`），避免 `rc.exe` 代码页问题。
+- `app.rc` 增加 `#include "version.rc"`；`embed_resource` 的 include dirs 增加 `OUT_DIR`。
+- 校验：workflow 读 `(Get-Item exe).VersionInfo.FileVersion.Trim()`，必须等于 `base.json` 的完整版本。
+
+#### Workflow
+
+新增 `.github/workflows/release.yml`：
+
+- 触发：`push.tags: ["v*"]` + `workflow_dispatch`（输入已存在的 tag）。
+- 权限：`contents: write`；并发组 `release-<tag>`，不取消进行中。
+- 运行环境：`windows-latest`，`timeout-minutes: 60`。
+- 动作固定完整 SHA（沿用 `rs-ci.yml` 的 checkout / cache pin），不退回 major tag。
+- tag 走环境变量 `RELEASE_TAG: ${{ inputs.tag || github.ref_name }}`，不拼进 PowerShell 源码。
+- 步骤：
+  1. checkout tag
+  2. 校验 tag 格式 `^v\d+\.\d+\.\d+$`
+  3. 读 `rs/config/static/base.json` 的 `version`，校验 `tag == "v" + 前三段`
+  4. 校验 `release/notes/<tag>.title.txt` 存在、单行、无 `#`、格式 `天宫时计 V<X.Y.Z>( Alpha)? —— <摘要>`
+  5. 校验 `release/notes/<tag>.md` 存在、无 H1
+  6. 校验 `release/README.md` 存在
+  7. `pwsh -NoProfile -File ci.ps1`（工作目录 `rs/`）
+  8. `cargo build --release --locked -p accel-app`
+  9. 校验 exe `FileVersion` 等于完整版本
+  10. 复制 `rs/target/release/accel-app.exe` → `release/AccelWorld.exe`
+  11. `Compress-Archive` 只打 `AccelWorld.exe` + `release/README.md` → `release/AccelWorld_v0.6.8_win_x64.zip`
+  12. 用 .NET `ZipFile` 断言 zip 只有两个根条目
+  13. `Get-FileHash` 生成 `.sha256.txt`
+  14. `gh release create <tag> <zip> <sha256> --verify-tag --prerelease --title <title> --notes-file <notes>`
+- Alpha 发布必须带 `--prerelease`；不抢占 Latest。
+
+#### 安全与回退
+
+- 不使用个人 PAT；`GITHUB_TOKEN` + `contents: write`。
+- tag 值只经环境变量进入脚本，避免 `${{ }}` 直接插值注入。
+- 发布失败不产出半成品：校验步骤全部在构建前；zip 断言在发布前。
+- 手工回退：本地 `cargo build --release --locked -p accel-app` → 复制 / 改名 → `Compress-Archive` → `gh release create`，使用同一份 notes。
+
+#### README 改造
+
+- 根 README 按 CapsulePulse 样式重排：语言切换、徽章行、中文版 / English 两整段、功能亮点、下载、快速上手、技术栈、开发、架构、项目结构、路线图、许可、同作者。
+- 下载节链 `../../releases`，正文写资产名 `AccelWorld_v0.6.8_win_x64.zip`；徽章版本 = `base.json` 代码版本。
+- `release/README.md` 随 zip 分发，中英双语，脚注版本随发版更新。
+
+#### 快捷键暂停（2026-12-06 插入）
+
+- 用户尚未确定最终快捷键方案，本版不注册任何全局热键。
+- `base.json` 的 `shortcuts` 置为空对象；`shortcut_specs()` 返回空，`HotkeyHandles` 启动即无键可注册。
+- `platform/hotkey.rs` 的注册/解析/轮询代码保留；未来确定键位后向 `base.json` 加回 `save` / `quit` token 即可恢复，不需要改代码。
+- 托盘仍常驻，关闭按钮隐藏到托盘，托盘菜单「退出」仍可正常退出。
+- `README`、`release/README.md`、`release/notes/v0.6.8.md` 移除 `Ctrl+S` / `Ctrl+Q` 宣传，并写明本版暂停全局热键。
+- 测试调整：`shortcut_specs_empty_while_hotkeys_paused` 断言空配置；`register_and_poll_roundtrip` 对空配置跳过非空断言。
+
+### CI 红灯（2026-12-06 定位并修复）
+
+- 运行 `rs-ci` #47563387506（`1633fe1`）失败于 clippy 关卡。
+- 原因：`rs/crates/accel-app/src/widgets/star_glow.rs:5` 模块注释 `//! GL 资源懒初始化；...` 紧跟在第 2–4 行的列表项后，无空行 / 缩进，触发 `clippy::doc_lazy_continuation`；`ci.ps1` 使用 `-D warnings`，直接失败。
+- 修复：第 5 行前加一行空 `//!`，或在行首缩进；属注释排版修复，不改逻辑。
+- 连带修复：`base.json` 已到 `0.6.8.2`，而 `rs/Cargo.toml` 仍为 `0.6.7`，会触发 `cargo_version_matches_base_json`（要求 Cargo 三段 = base.json 前三段）；本次把 workspace 版本同步到 `0.6.8`。
+- 发版 workflow 会把 `ci.ps1` 作为门禁，必须先修 CI 再打 tag。
+
+### 实施顺序
+
+1. 修 CI：`star_glow.rs` 模块注释空行 + `rs/Cargo.toml` 版本 `0.6.8`，`pwsh rs/ci.ps1` 转绿。
+2. 补 VERSIONINFO：`build.rs` 生成 `version.rc`，`app.rc` include，`cargo build -p accel-app` 后用 `VersionInfo.FileVersion` 验证。
+3. 新增 `.github/workflows/release.yml` 与 `.gitignore` 发布产物规则。
+4. 快捷键暂停：`base.json` `shortcuts` 置空，更新热键测试与 README/release 文档。
+5. 本地模拟：`pwsh rs/ci.ps1` + `cargo build --release --locked -p accel-app` + zip 断言。
+6. 提交并推送 main；打 annotated tag `v0.6.8` 并推送。
+7. Actions 自动创建 prerelease；核对标题 / 正文 / 资产名 / SHA256 / Pre-release 标记。
+
+### 验证
+
+- `pwsh rs/ci.ps1` ALL_GREEN；319 通过（app 138 + bin 1 + core 180）。
+- `cargo build --release --locked -p accel-app` 成功；`VersionInfo.FileVersion` / `ProductVersion` = `0.6.8.2`，`OriginalFilename` = `AccelWorld.exe`。
+- 本地 zip 模拟：根目录只有 `AccelWorld.exe` + `README.md`，两条目断言通过，SHA256 生成。
+- 真窗启动标题 `天宫时计 · V0.6.8.2`。
+- `gh release view v0.6.8` 显示 prerelease、标题、正文、zip、sha256。
+- 下载 zip 解压后双击可运行；首次启动在 exe 同级创建 `config/`、`.logs/`、`world_cache.sqlite`。
+
+### 风险与回退
+
+- 首次自动发版未经实战：若 workflow 在校验 / 打包 / 发布任一环节失败，按「手工回退」路径用同一份 notes 发布。
+- exe 未签名 / SmartScreen / 杀软误报不由自动发版解决；README 与 notes 必须写明。
+- `release/notes` 忘记入库会导致 tag 推送后立即失败；发布前用 `git ls-files release/notes` 核对。
+- Actions 未 SHA pin 会引入供应链风险；沿用 `rs-ci.yml` 的完整 SHA。
+- 回退发布：删除 Release 与 tag 后重推；不要复用已发布 tag。
+
+### 状态
+
+- 2026-12-06：已完成；方案、发布资产三件套、README 改造、CI 修复、VERSIONINFO、release workflow、快捷键暂停均已落地；已提交 / 推送 / 打 tag `v0.6.8`，Release 由 Actions 产出并跟踪。

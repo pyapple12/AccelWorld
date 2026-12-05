@@ -13,7 +13,7 @@ cargo workspace 双 crate 桌面应用：基于加速倍率的时间膨胀时钟
 [输入]   用户设定加速倍率（rate_min 1.0 - rate_max 365.0，来自 config/static/base.json）
 [引擎]   accel-core::time_dilation 按倍率换算：加速时钟 1 秒 = 现实 1/rate 秒
 [展示]   accel-app（egui + eframe/glow）：单环四针星盘主仪恒驻 + 悬浮仪器坞 + 抽屉页（页头/滚动/页脚）+ 设置抽屉（单强调色）
-[周边]   农历干支节气 / 世界时钟 / 倒计时 / 天气（Open-Meteo）/ 闹钟 / 托盘 / 全局热键
+[周边]   农历干支节气 / 世界时钟 / 倒计时 / 天气（Open-Meteo）/ 闹钟 / 托盘（全局热键本版暂停）
 [持久化] 用户配置 config/user_config.json（exe 同目录，FIX007.15 基准；倍率/主题/城市/世界 hero/倒计时/窗口几何/闹钟）；世界城市缓存 world_cache.sqlite（同目录）
 ```
 
@@ -21,7 +21,7 @@ cargo workspace 双 crate 桌面应用：基于加速倍率的时间膨胀时钟
 - **中华元素**：lunar-rust 农历/干支/生肖/节气 + holidays.json 法定节假日 + 财神方位本地表
 - **天气**：Open-Meteo 免费 API，天气城市跟随世界页 hero（291 城 SQLite/自定义城市坐标），WMO 天气代码映射，TTL 缓存 + 直连/代理并发竞速（设置 → 使用代理服务器：可关代理/指定地址）+ 冷启动缓存首屏 + 打开程序强制刷新 + 每 30 分钟自动刷新 + 失败 5 次快速重试（5/15/30/60/120s）后转 10 分钟长周期；天气页无 ScrollArea，内容超出抽屉内容区即裁掉
 - **闹钟**：多闹钟（上限 max_alarms）、默认铃声、系统通知、去重键触发 + `Clock` 抽象（VirtualClock 可拨钟测试）；PL033 一次性快速闹钟：`AppInterface` 内存目标（不落盘、不生成闹钟卡），调度任务到点只触发一次；PL034 单次/星期切换、单次正常到点删卡、启动与睡眠补提醒
-- **系统集成**：tray-icon 托盘菜单树、global-hotkey 全局热键、WinRT toast 通知（失败一律降级不崩）
+- **系统集成**：tray-icon 托盘菜单树、WinRT toast 通知（失败一律降级不崩）；global-hotkey 模块保留，当前 Alpha 暂停注册（快捷键方案未定）
 
 ## 2. 目录结构与模块职责
 
@@ -60,7 +60,7 @@ rs/                              # cargo workspace 根
     src/pages/                   # 五页（clock/countdown/world/weather/alarm）+ 设置抽屉（主题/开关/代理/关于）
     src/widgets/                 # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/empty/rate_strip/slider/toast/box_stack/interaction/list_scroll/motion/ring_glow/scroll_kit/text_fit/text_ink/text_metrics/tooltip）
     src/tools/                   # 展示运算纯函数（countdown 剩余时间/alarm_text/motion）
-    src/platform/                # 系统集成（tray/notify/hotkey/window_icon，非 Windows 桩化）
+    src/platform/                # 系统集成（tray/notify/hotkey（本版暂停）/window_icon，非 Windows 桩化）
   assets/                        # world_cache.sqlite（291 城）+ icons/（SVG 母版、mk-icons.ps1、五 PNG + icon.ico）+ art/（飞天背景）+ fonts/
   .logs/                         # 运行日志（exe 同目录；cargo run 为 target/debug/.logs）
 

@@ -2,6 +2,7 @@
 //! - 星点位置进静态 VBO；每轮随机 5 个闪烁，shader 按 u_twinkle_ids 判断，120 颗都有机会。
 //! - 背景 PNG 的 alpha 做成遮罩纹理；星点 sampling 到人物/飘带就 discard，避免压在人物上。
 //! - 呼吸、径向衰减、圆形 fade 全在 shader；CPU 每帧只选 5 个 id、写 uniform。
+//!
 //! GL 资源懒初始化；失败只日志，不阻断页面。
 
 use std::sync::{Arc, Mutex, OnceLock};

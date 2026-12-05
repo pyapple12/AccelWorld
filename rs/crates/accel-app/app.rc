@@ -1,3 +1,6 @@
 // 应用图标资源（PL035）：资源号 32512 与 CT/CP（tauri-winres）一致。
 // icon.ico 由 build.rs 通过 include dir 指向 rs/assets/icons 解析。
 32512 ICON "icon.ico"
+
+// 版本资源（PL037）：由 build.rs 从 base.json 生成到 OUT_DIR，再经 include dir 解析。
+#include "version.rc"

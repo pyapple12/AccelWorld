@@ -1,0 +1,159 @@
+# AccelWorld 自动发版（PL037）
+# 触发：推送 v* tag，或 Actions → Release → Run workflow 指定已存在的 tag。
+# 发布输入入库：release/README.md + release/notes/v<X.Y.Z>.title.txt + release/notes/v<X.Y.Z>.md
+# 运行于 windows-latest，使用内置 GITHUB_TOKEN（contents: write），不需要个人 PAT。
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已存在的 tag，如 v0.6.8"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: 工具链（rust-toolchain.toml 锁 stable）
+        working-directory: rs
+        run: rustup show active-toolchain
+
+      - name: 缓存构建产物
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rs/target
+          key: ${{ runner.os }}-release-cargo-${{ hashFiles('rs/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-release-cargo-
+
+      - name: 校验 tag / 版本 / 发布输入
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:RELEASE_TAG
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "tag 格式不支持：$tag（应为 vX.Y.Z，三段式）"
+          }
+
+          $base = Get-Content "rs/config/static/base.json" -Raw | ConvertFrom-Json
+          $version = [string]$base.version
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            throw "base.json version 不是四段式：$version"
+          }
+          $prefix = ($version -split '\.')[0..2] -join '.'
+          if ($tag -ne "v$prefix") {
+            throw "tag $tag 与 base.json 前三段 v$prefix 不一致"
+          }
+
+          $titleFile = "release/notes/$tag.title.txt"
+          $notesFile = "release/notes/$tag.md"
+          if (-not (Test-Path $titleFile)) { throw "缺少 Release 标题文件：$titleFile" }
+          if (-not (Test-Path $notesFile)) { throw "缺少 Release 正文文件：$notesFile" }
+          if (-not (Test-Path "release/README.md")) { throw "缺少随包 README：release/README.md" }
+
+          $titleLines = @(Get-Content $titleFile | Where-Object { $_.Trim() -ne "" })
+          if ($titleLines.Count -ne 1) {
+            throw "标题文件必须只有一行：$titleFile"
+          }
+          $title = $titleLines[0].Trim()
+          if ($title -match '#') {
+            throw "标题文件不得含 #：$titleFile"
+          }
+          $tagNoV = $tag.TrimStart('v')
+          if ($title -notmatch "^天宫时计 V$([regex]::Escape($tagNoV))( Alpha)? —— .+$") {
+            throw "标题格式不符（应为 天宫时计 V$tagNoV( Alpha) —— 摘要）：$title"
+          }
+
+          $h1 = Select-String -Path $notesFile -Pattern '^# ' | Select-Object -First 1
+          if ($h1) {
+            throw "Release 正文不得含 H1（第 $($h1.LineNumber) 行）：$notesFile"
+          }
+
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TITLE=$title" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TAG_NO_V=$tagNoV" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 四关卡（复用 rs/ci.ps1）
+        working-directory: rs
+        run: pwsh -NoProfile -File ci.ps1
+
+      - name: 构建发布 exe
+        working-directory: rs
+        run: cargo build --release --locked -p accel-app
+
+      - name: 校验 FileVersion / 打包 zip / SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "rs/target/release/accel-app.exe"
+          if (-not (Test-Path $exe)) { throw "缺少发布 exe：$exe" }
+          $actual = (Get-Item $exe).VersionInfo.FileVersion
+          if ($null -eq $actual) { throw "exe 无 FileVersion 资源" }
+          $actual = $actual.Trim()
+          if ($actual -ne $env:VERSION) {
+            throw "exe FileVersion $actual 与 base.json $($env:VERSION) 不一致"
+          }
+
+          $packageExe = "release/AccelWorld.exe"
+          Copy-Item $exe $packageExe -Force
+          $zipName = "AccelWorld_v$($env:TAG_NO_V)_win_x64.zip"
+          $zip = "release/$zipName"
+          Compress-Archive -Path $packageExe, "release/README.md" -DestinationPath $zip -Force
+
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName })
+          } finally {
+            $archive.Dispose()
+          }
+          if ($names.Count -ne 2) {
+            throw "zip 文件数不符（只应有 exe + README）：$($names -join ', ')"
+          }
+          foreach ($name in @("AccelWorld.exe", "README.md")) {
+            if ($names -notcontains $name) {
+              throw "zip 内缺少 $name：$($names -join ', ')"
+            }
+          }
+
+          $hashFile = "$zip.sha256.txt"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "$hash  $zipName" | Out-File $hashFile -Encoding utf8
+          "ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "HASH=$hashFile" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 创建 GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          gh release create $env:RELEASE_TAG $env:ZIP $env:HASH `
+            --verify-tag `
+            --prerelease `
+            --title "$env:TITLE" `
+            --notes-file "release/notes/$($env:RELEASE_TAG).md"

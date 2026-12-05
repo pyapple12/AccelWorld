@@ -1,5 +1,5 @@
 {
-  "version": "0.6.8.1",
+  "version": "0.6.8.2",
   "rate_min": 1.0,
   "rate_max": 365.0,
   "rate_step": 1.0,
@@ -7,10 +7,7 @@
   "default_rate": 2.0,
   "default_alarm_sound_type": "preset",
   "default_alarm_sound_value": "classic",
-  "shortcuts": {
-    "save": "Ctrl+S",
-    "quit": "Ctrl+Q"
-  },
+  "shortcuts": {},
   "default_theme": "auto",
   "default_city": "上海",
   "default_weather_use_proxy": 1,

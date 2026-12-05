@@ -12,6 +12,7 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 - **版本单一来源**：`rs/config/static/base.json` 的 `version` 字段（以该字段为准，不在文档写死当前值）；app 侧 `build.rs` 编译期注入 `ACCELWORLD_VERSION`，窗口标题/关于页/托盘 tooltip 一律经运行期 `Static::get().version()` 读取，代码中不得出现版本字符串
 - **时间口径**：程序面向本地用户，所有用户可见时间与日志一律本地时区（`chrono::Local` / `ChronoLocal` / `LocalDailyWriter` 本地日期滚动）；世界时钟按 IANA 时区显示属跨时区功能，内部 UTC 仅作换算中间值。禁止使用 tracing-subscriber 默认 UTC 时间戳或 tracing-appender 的 UTC 日滚
 - **版本体系**：四段式纯数字 `X.Y.Z.P`（无 `ver ` 前缀）；`feat`/`fix`/`refactor`/`perf` 提交前 bump patch 位；bump 以 **HEAD 已提交版本**为基准，同一批未提交改动只加一次，不得在工作区已 bump 的值上再加一；历史存量 `ver 0.4x` 三段式仅存于历史文档与提交记录，不回溯改写
+- **全局热键当前暂停（PL037）**：`base.json` 的 `shortcuts` 置空，`platform/hotkey.rs` 保留但启动不注册任何键；托盘菜单仍可退出。快捷键方案确定后向 `base.json` 加回 `save`/`quit` token 即可恢复，注册/轮询代码不变
 
 ## 环境陷阱
 
@@ -148,6 +149,16 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 - **文件修改必须用 edit 工具**：修改既有 `.rs`/`.md`/`.json` 一律用 edit 的精确 oldString/newString 替换，禁止用脚本做内容替换
 - **版本单一来源**：见「运行与验证」节
 - **全量回归输出**：`cargo test --workspace` 的结果行全量显示，禁止截断（会掩盖前段 FAIL）
+
+## 发布与自动发版（PL037，2026-12-06 定案）
+
+- **版本与 tag**：代码版本 = `base.json` 四段 `X.Y.Z.P`；Git tag = 三段 `vX.Y.Z`（取前三段）；首个 Alpha 代码版本 `0.6.8.2` → tag `v0.6.8`。
+- **发布输入（必须入库）**：`release/README.md` + `release/notes/v<X.Y.Z>.title.txt`（单行 `天宫时计 V<X.Y.Z>( Alpha)? —— <摘要>`，无 `#`）+ `release/notes/v<X.Y.Z>.md`（中英双语，不得含 H1）。
+- **资产**：`AccelWorld_v<X.Y.Z>_win_x64.zip`，根目录只含 `AccelWorld.exe` + `README.md`；同发 `.sha256.txt`。`release/*.exe`、`release/*.zip`、`release/*.sha256.txt` 已 gitignore。
+- **Workflow**：`.github/workflows/release.yml`；push `v*` tag 或手动指定 tag；`contents: write`；checkout/cache 固定完整 SHA；tag 走 `RELEASE_TAG` 环境变量（不拼进 PowerShell 源码）；校验 tag ↔ `base.json` 前三段、title/notes/release README；`pwsh rs/ci.ps1`；`cargo build --release --locked -p accel-app`；校验 exe `VersionInfo.FileVersion`；复制改名 `AccelWorld.exe`；zip + SHA256 + 两条目断言；`gh release create --verify-tag --prerelease`。
+- **VERSIONINFO**：`build.rs` 从 `base.json` 生成 `OUT_DIR/version.rc`（FILEVERSION/PRODUCTVERSION 四段、FileVersion/ProductVersion 字符串、OriginalFilename `AccelWorld.exe`）；`app.rc` include；ASCII 字符串避免 rc.exe 代码页问题。
+- **本机边界**：本机只负责代码 / 文档 / commit / tag；构建、压缩、建 Release 全在云端。手工回退用同一份 notes。
+- **当前 Alpha 暂停全局热键**：`base.json` `shortcuts` 为空，`platform/hotkey.rs` 保留但不注册；托盘菜单仍可退出；快捷键方案确定后向 `base.json` 加回 `save`/`quit` token 即可，无需改注册代码。
 
 ## Commit 提交规范
 
