@@ -63,6 +63,8 @@ pub struct AppHandle {
     pub bus: Bus,
     pub state: UiState,
     pub pages: Pages,
+    /// 飞天背景纹理（首次绘制加载；固定 full 客户区）
+    background: Option<egui::TextureHandle>,
     /// 后端接口（节日等只读快照的刷新源）
     iface: std::sync::Arc<accel_core::interface::AppInterface>,
     start_time: std::time::Instant,
@@ -206,6 +208,8 @@ impl eframe::App for AppHandle {
             && let RawWindowHandle::Win32(w) = h.into()
         {
             self.titlebar_hwnd = Some(w.hwnd.get());
+            // PL035：exe 内嵌多帧 ICO 按系统尺寸设入 ICON_BIG/SMALL
+            crate::platform::window_icon::apply_app_icon(w.hwnd.get());
         }
         if let Some(hwnd) = self.titlebar_hwnd {
             apply_caption_color(hwnd, crate::theme::sidebar_bg());
@@ -250,6 +254,8 @@ impl eframe::App for AppHandle {
             egui::Rect::from_min_size(ui.max_rect().min, size)
         };
         ui.painter().rect_filled(full, 0, crate::theme::window_bg());
+        // PL035 追加：飞天背景铺满 full（含坞带）；坞 pill 自身不透明
+        self.paint_background(ui, full);
         let content = full.shrink(crate::theme::layout_f32("window_content_inset"));
         // C2 坞高度两级跌落：正常 56，矮窗 44（断点与高度均为 token）
         let dock_h = if full.height() >= crate::theme::layout_f32("dock_height_breakpoint") {
@@ -277,9 +283,8 @@ impl eframe::App for AppHandle {
             self.pages.ui(page_ui, &mut self.state, &self.bus);
         });
         ui.scope_builder(egui::UiBuilder::new().max_rect(dock_rect), |dock_ui| {
-            dock_ui
-                .painter()
-                .rect_filled(dock_rect, 0, crate::theme::window_bg());
+            // PL035 追加：坞带不铺 window_bg，背景从 pill 四周透出；
+            // 坞 pill 自身在 dock::show 内用 card_bg 实心绘制，不透背景。
             crate::widgets::dock::show(dock_ui, &mut self.state, &dock_items);
         });
 
@@ -341,6 +346,47 @@ fn sidebar_label(page: PageId) -> &'static str {
 }
 
 impl AppHandle {
+    /// 时钟页飞天背景（PL035 追加）：固定 full 客户区（含坞带），cover 居中；
+    /// 坞带不再铺 window_bg，只保留坞 pill 自身 card_bg 不透明。
+    fn paint_background(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        if self.background.is_none() {
+            const BG_PNG: &[u8] = include_bytes!("../../../assets/art/flying-apsara-final.png");
+            match image::load_from_memory(BG_PNG) {
+                Ok(img) => {
+                    let img = img.into_rgba8();
+                    let size = [img.width() as usize, img.height() as usize];
+                    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+                    self.background = Some(ui.ctx().load_texture(
+                        "flying-apsara-bg",
+                        color,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
+                Err(e) => tracing::warn!("飞天背景解码失败: {e}"),
+            }
+        }
+        let Some(texture) = &self.background else {
+            return;
+        };
+        let [w, h] = texture.size();
+        let tex = egui::vec2(w as f32, h as f32);
+        if tex.x <= 0.0 || tex.y <= 0.0 {
+            return;
+        }
+        // cover：取较大比例铺满 full，居中后超出部分由 clip 裁掉
+        let scale = (rect.width() / tex.x).max(rect.height() / tex.y);
+        let target = egui::Rect::from_center_size(rect.center(), tex * scale);
+        let opacity = crate::theme::layout_f64("background_image_opacity").clamp(0.0, 1.0);
+        let tint =
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, (opacity * 255.0).round() as u8);
+        ui.painter().with_clip_rect(rect).image(
+            texture.id(),
+            target,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            tint,
+        );
+    }
+
     /// PL029：天气城市跟随世界 hero——首帧后绑定 hero、启动强制首拉；
     /// 运行期 hero 变更即切城并拉取；打开程序期间每 weather_auto_refresh_s 秒自动刷新
     fn weather_tick(&mut self) {
@@ -1227,7 +1273,7 @@ pub fn run_with_counter(
             accel_core::static_config::Static::get().version(),
         ));
     if let Ok(icon) =
-        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/accelworld-tray.png"))
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/icon.png"))
     {
         viewport = viewport.with_icon(icon);
     }
@@ -1291,6 +1337,7 @@ pub fn run_with_counter(
                 bus,
                 state,
                 pages: Pages::new(),
+                background: None,
                 iface: Arc::clone(&iface),
                 start_time: std::time::Instant::now(),
                 probe_close_secs,
@@ -1503,6 +1550,20 @@ mod tests {
     use super::*;
     use crate::platform::hotkey::HotkeyKind;
     use crate::platform::tray::TrayCommand;
+
+    #[test]
+    fn icon_ico_frame_order() {
+        // PL035：首帧 64；帧序锁定，托盘/任务栏取帧不回退
+        let bytes = include_bytes!("../../../assets/icons/icon.ico");
+        let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+        assert_eq!(count, 7, "icon.ico 应为 7 帧");
+        let mut sizes = Vec::new();
+        for i in 0..count {
+            let width = bytes[6 + i * 16];
+            sizes.push(if width == 0 { 256 } else { width as usize });
+        }
+        assert_eq!(sizes, vec![64, 48, 32, 24, 16, 128, 256]);
+    }
 
     #[test]
     fn sidebar_icon_label_matrix() {
@@ -1816,11 +1877,12 @@ mod tests {
 // 逻辑步骤：build_runtime → AppInterface::new → NativeOptions（token 几何 + 最小
 //   尺寸下限 + 存档几何优先恢复）→ run_native（create_app：主题 apply/fonts/state
 //   装配 + 托盘/热键挂接 → AppHandle）→ logic（drain → 平台事件 → 探针时序 →
-//   退出/驻留（条件成立才存档几何）→ 托盘状态）→ ui（仪器坞 → 页总装（抽屉+主仪） → toast → 设置
-//   抽屉 → 截图探针 → 节奏）
+//   退出/驻留（条件成立才存档几何）→ 托盘状态）→ ui（full 填充 → 飞天背景
+//   cover（25%，含坞带）→ 仪器坞 → 页总装（抽屉+主仪） → toast → 设置抽屉 → 截图探针 → 节奏）
 // 设计理由：drain→部件→节奏对齐 z.plan A 节主循环骨架（UIR4 页面区 + 星盘主仪 + 抽屉）
 //   实心 window_bg，玻璃面注册/acrylic/透明 viewport 整体废弃——A008 #6 说明区
-//   随实心现状重写）；**隐藏期不重绘但 logic 仍逐轮驱动**——视口命令（托盘恢复/
+//   随实心现状重写）；飞天背景固定 full、抽屉开合不参与；坞带不铺 window_bg，
+//   背景从坞 pill 四周透出，pill 自身 card_bg 不透明；**隐藏期不重绘但 logic 仍逐轮驱动**——视口命令（托盘恢复/
 //   退出/探针）与托盘状态推送一律落在 logic，落在 ui 会在隐藏驻留后失效（.01 真窗
 //   实证的返工教训）
 // 退出语义（PL015.01 定案，对齐 Python closeEvent）：关闭按钮 → CancelClose+隐藏

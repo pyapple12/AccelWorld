@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 2048 2048">
+<title>Celestial clock icon</title>
+<desc>Gold orbit ring, clock bezel, two thick hands and a four-point star on a transparent background.</desc>
+<defs>
+  <!-- 星环在时钟背面：表圈外圆（600 + 130/2 = 665）以内遮掉，表盘内部保持透明 -->
+  <mask id="ring-behind-clock">
+    <rect width="2048" height="2048" fill="white"/>
+    <circle cx="1024" cy="1024" r="665" fill="black"/>
+  </mask>
+  <!-- 星环分上下两半：上半弧在时钟背面，下半弧在时钟正面 -->
+  <clipPath id="upper-half">
+    <rect x="0" y="0" width="2048" height="1024"/>
+  </clipPath>
+  <clipPath id="lower-half">
+    <rect x="0" y="1024" width="2048" height="1024"/>
+  </clipPath>
+</defs>
+<g fill="none" stroke="#F5B83D" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 上半弧：被时钟表圈遮住（背面） -->
+  <ellipse cx="1024" cy="1024" rx="940" ry="440" transform="rotate(-32 1024 1024)" stroke-width="140" clip-path="url(#upper-half)" mask="url(#ring-behind-clock)"/>
+  <circle cx="1024" cy="1024" r="600" stroke-width="130"/>
+</g>
+<g fill="none" stroke="#F5B83D" stroke-width="100" stroke-linecap="round">
+  <path d="M 1024 1024 L 699 699"/>
+  <path d="M 1024 1024 L 1349 699"/>
+</g>
+<circle cx="1024" cy="1024" r="110" fill="#F5B83D"/>
+<!-- 下半弧：不遮，画在时钟之后（正面） -->
+<ellipse cx="1024" cy="1024" rx="940" ry="440" transform="rotate(-32 1024 1024)" fill="none" stroke="#F5B83D" stroke-width="140" clip-path="url(#lower-half)"/>
+<path d="M 1810 40 C 1825 200 1865 250 2020 280 C 1865 310 1825 360 1810 520 C 1795 360 1755 310 1600 280 C 1755 250 1795 200 1810 40 Z" fill="#F5B83D"/>
+</svg>

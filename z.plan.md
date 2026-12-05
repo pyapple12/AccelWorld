@@ -1,7 +1,7 @@
 # AccelWorld 重构方案与进度（z.plan.md）
 
 > 依据：2026-08-08 项目审计（对照 AGENTS.md 规范，参考 DeepTransHub 分层结构）
-> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，**PATCH002 已实施（时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落 + toast 形式收口）**，当前版本 **V0.6.7.12**；A017 第 17 轮审计已归档，FIX017 已收口（14 修复 + 9 条件豁免）；A018 第 18 轮审计已归档，FIX018 已收口（20 修复 + 2 条件 + 1 永久）
+> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，**PATCH002 已实施（时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落 + toast 形式收口）**，**PL035 已实施（应用图标管线 + 托盘/文件图标收口）**，**PL036 已实施（120 随机星点 + 每轮 5 六角星芒）**，当前版本 **V0.6.8.1**；A017 第 17 轮审计已归档，FIX017 已收口（14 修复 + 9 条件豁免）；A018 第 18 轮审计已归档，FIX018 已收口（20 修复 + 2 条件 + 1 永久）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 更新（2026-09-10）：接入 DeepTransHub 工作流体系；本文件新增「审计观察项豁免定案清单」与「附录（审计报告归档区）」，旧内容原样保留
 > 更新（2026-10-16）：新增「Rust 重构总纲：AccelWorld RS」节（见下文），Python 版全量归档 `.archived/`
@@ -4787,3 +4787,163 @@ C. gap 到下限仍不够，周块整体消失
 2. **分层与 CI 稳定**：core 零 egui/eframe 第 4 关、单一 `ci.ps1` 入口；312 测试全绿。
 3. **世界/天气链路继续收敛**：代理竞速、重试阶梯、缓存原子写、geocode 国家过滤、SQLite 自愈路径完整。
 4. **文档主链一致**：版本 0.6.7.11 在 README/u/m.milestone/x.progress/z.plan 一致；本轮仅发现局部公式、编号与结构树漂移。
+
+## 附录 PL035：应用图标管线——单 SVG 母版、多帧 ICO 与 exe/托盘图标收口（2026-12-05 立项/实施）
+
+### 目标
+
+把当前只有一个 32×32 `accelworld-tray.png` 的图标状态，升级为可复现的 Windows 图标体系：单一 SVG 母版（星环时计：金环 + 表盘 + 双针 + 右上星，内盘透明）→ 五 PNG + 多帧 ICO（首帧 64）→ exe 资源（RT_GROUP_ICON 32512）→ 窗口/任务栏/托盘按 DPI 取帧。
+
+### 定案
+
+- 不使用 AI 生成的 2048 原图作母版；`source.svg`（星环时计：金环 + 表盘 + 双针 + 右上星，内盘透明）是唯一源。
+- 五 PNG：`32x32.png` / `64x64.png` / `128x128.png` / `128x128@2x.png` / `icon.png(512)`，全部由同一 SVG 渲染。
+- ICO 帧序：`64 / 48 / 32 / 24 / 16 / 128 / 256`，首帧 64（防止任务栏 / Alt+Tab 放大首帧发糊）；全部同源。
+- 托盘：`64x64.png`，与 CT/CP 的 `default_window_icon`（ICO 首帧 64）同口径；Windows 按 DPI 缩放。
+- 文件图标：`icon.ico` 以 `RT_GROUP_ICON` 资源号 **32512** 嵌入 exe，Windows 按场景挑帧。
+- 窗口/任务栏/Alt+Tab：`window_icon.rs` 从 exe 资源 `LoadImageW(32512, LR_DEFAULTSIZE)` 取原生帧，`ICON_BIG` + `ICON_SMALL` 同设。
+- 源码保留：`source.svg` + `mk-icons.ps1` 入库；16/24/48 中间帧与预览落 `.temp/icons-build/`，不入库。
+
+### 资产布局
+
+```text
+rs/assets/icons/
+├─ source.svg          # 星环时计单母版（内盘透明）
+├─ mk-icons.ps1        # SVG → PNG/ICO/预览（开发期，依赖 ImageMagick）
+├─ 32x32.png           # 同一母版
+├─ 64x64.png           # 同一母版（托盘）
+├─ 128x128.png         # 同一母版
+├─ 128x128@2x.png      # 256 同一母版
+├─ icon.png            # 512 同一母版（窗口创建期）
+└─ icon.ico            # 64/48/32/24/16/128/256（同源）
+```
+
+### 改动
+
+- `rs/assets/icons/`：新增单 SVG、`mk-icons.ps1`、五 PNG、`icon.ico`；删除旧 `rs/assets/accelworld-tray.png` 与旧双母版。
+- `source.svg`：星环分上半弧/下半弧——上半弧加 `ring-behind-clock` mask（表圈外圆 r=665 内隐藏，画在时钟前）表示背面；下半弧不加 mask、画在时钟之后，表示正面；表盘内部保持透明。
+- `rs/crates/accel-app/Cargo.toml`：`[build-dependencies]` 增加 `embed-resource = "3.0"`。
+- `rs/Cargo.toml`：`windows` features 增加 `Win32_System_LibraryLoader`（`GetModuleHandleW`）。
+- `rs/crates/accel-app/app.rc`：`32512 ICON "icon.ico"`。
+- `rs/crates/accel-app/build.rs`：`embed_resource::compile("app.rc", ParamsIncludeDirs([assets/icons])) + manifest_optional()`；`rerun-if-changed` 指向 ICO 与 `.rc`。
+- `rs/crates/accel-app/src/platform/window_icon.rs`：Windows `LoadImageW` + `WM_SETICON` 双槽；非 Windows 空桩。
+- `rs/crates/accel-app/src/window.rs`：`with_icon` 改 `icon.png(512)`；首次拿到 `titlebar_hwnd` 时调用 `apply_app_icon`；新增 ICO 帧序测试。
+- `rs/crates/accel-app/src/platform/tray.rs`：托盘 PNG 改 `64x64.png`。
+- `rs/crates/accel-app/src/platform/mod.rs`：装载 `window_icon`。
+
+### 验证
+
+- `pwsh rs/ci.ps1` ALL_GREEN；`icon_ico_frame_order` 通过。
+- `cargo clean -p accel-app && cargo build -p accel-app` 后，`ExtractAssociatedIcon` 提取到新图标（32×32），证明 exe 资源已嵌入。
+- 启动 app：任务栏 / Alt+Tab / 标题栏 / 托盘目测为新图标；托盘在 100% / 125% / 150% DPI 不糊。
+- `WM_GETICON` 探针：`ICON_BIG` / `ICON_SMALL` 为当前 DPI 原生尺寸，不是首帧放大。
+
+### 风险与回退
+
+- `embed-resource` 是 build 期依赖，不进运行时树；`rc.exe` 由 MSVC 工具链提供。
+- ImageMagick 仅重生成图标时需要；生成物已入库，CI 不调用脚本。
+- Windows 图标缓存可能延迟：重建后必要时 `ie4uinit.exe -show` 刷新再目测。
+- 回退：回滚 PL035 提交即可恢复旧 `accelworld-tray.png` 与旧窗口图标逻辑。
+
+### 状态
+
+- 2026-12-05：已收口——单一星环时计 SVG 母版、build 资源、窗口/托盘接线、ICO 测试已落；`ci.ps1` ALL_GREEN，319 测试；`ExtractAssociatedIcon` 与 `WM_GETICON`（40/20）验证通过；星环上下半弧已分层（上半背面 mask、下半正面不遮，表盘内透明）；托盘多 DPI 目测待用户桌面确认。
+
+### 追加：时钟页飞天背景（2026-12-06）
+
+- 资产：`rs/assets/art/flying-apsara-final.png`（1881×1254，3:2，alpha）。
+- 定案：**cover**（铺满、居中裁切）；**不镜像**人物；固定画在 **full 客户区（含坞带）**，不随抽屉开合缩放/位移；透明度 **25%**（`layout.background_image_opacity=0.25`）。
+- 坞带：不再铺 `window_bg`，背景从坞 pill 四周透出；坞 pill 自身 `card_bg` 实心，不透背景。
+- 实现：`AppHandle::paint_background` 首次 `include_bytes!` + `image` 解码 + `ctx.load_texture`；`window.rs` 在 `full` 填充后、页面/坞之前按 `full` 画；时钟 stage Frame 透明，露出背景；抽屉仍在上层。
+- 视觉副作用：人物在右侧，抽屉打开会盖住人物（用户接受，不镜像）。
+- 验证：按用户要求**不跑测试**；`cargo build` 后 live 目测，后续调整。
+
+## 附录 PL036：时钟页星点背景——120 随机星点 + 每轮 5 个六角星芒（2026-12-06 立项/实施）
+
+### 目标
+
+- 12 个写死星点 → 120 个随机星点。
+- 固定 5 颗闪烁 → 每轮随机 5 颗，120 颗都有机会。
+- CPU 同心圆 → GPU 单 draw call。
+- 用背景 alpha 遮罩避开人物/飘带/祥云。
+
+### 定案
+
+#### 数量与轮换
+
+- 星点数量：`clock_star_count=120`。
+- 坐标：相对页面 `(fx, fy)`，首次绘制生成一次（`OnceLock`）。
+- 窗口缩放/抽屉开合：按相对坐标跟随，不跳动。
+- 随机种子：启动时间；同一次运行稳定，跨启动变化。
+- 闪烁轮换：一轮 1800ms，每轮随机抽 5 个 id；下一轮重新抽，120 颗都有机会。
+
+#### 渲染
+
+- 模块：`widgets/star_glow.rs`。
+- 绘制：一个 `PaintCallback` + 一次 `draw_arrays`。
+- VBO：星点位置 + quad corner 静态上传。
+- 闪烁：每轮 5 个 id 写 uniform，shader 判断，不逐星 CPU 判断。
+- 呼吸/径向衰减/星芒：全部在 shader；CPU 只写 uniform。
+
+#### 遮罩
+
+- 背景 PNG 降采样为 256 宽的 alpha 纹理。
+- 星点按 cover 映射采样背景 UV。
+- `alpha > 0.05` → `discard`，不压在人物/飘带/祥云上。
+
+#### 视觉
+
+- 星色：`#C7D6F5`（原 `#2A3552` 深蓝不可见）。
+- 基础星点：高斯核 `core_sigma=0.8px`，中心最亮、快速衰减；无 halo/星芒。
+- 闪烁星：短 halo `sigma=1.6px / gain=0.5`。
+- 六角星芒：三条轴 0/60/120°，`len=2.2 / width=0.4 / gain=0.4`，随 pulse 出现。
+- 圆形 fade：`length(v_local)/half` 在 0.70..1.0 归零；quad `5.5×radius`。
+- 禁止：`max(|x|,|y|)` 的方形 fade、宽平台 smoothstep、长尾 `exp(-d/σ)`。
+
+#### 配置
+
+| token                       | 值   | 用途               |
+| --------------------------- | ---- | ------------------ |
+| `clock_star_count`          | 120  | 星点数量           |
+| `clock_star_alpha`          | 80   | 基础星点亮度       |
+| `clock_star_core_sigma`     | 0.8  | 高斯核 sigma（px） |
+| `clock_twinkle_count`       | 5    | 每轮闪烁数量       |
+| `clock_twinkle_period_ms`   | 1800 | 轮换/呼吸周期      |
+| `clock_twinkle_alpha_max`   | 240  | 闪烁峰值 alpha     |
+| `clock_twinkle_radius_max`  | 1.8  | quad 尺寸基准      |
+| `clock_twinkle_halo_sigma`  | 1.6  | halo sigma（px）   |
+| `clock_twinkle_halo_gain`   | 0.5  | halo 强度          |
+| `clock_twinkle_spike_len`   | 2.2  | 星芒长度 sigma     |
+| `clock_twinkle_spike_width` | 0.4  | 星芒宽度 sigma     |
+| `clock_twinkle_spike_gain`  | 0.4  | 星芒强度           |
+
+### 改动
+
+- `widgets/star_glow.rs`：新增 GPU 星点模块、VBO、遮罩纹理、轮换 id、Gaussian/halo/spike、圆形 fade。
+- `pages/clock.rs`：`draw_stars` 只调 `paint_stars`；删除 CPU 同心圆。
+- `ui.json`：新增星点/闪烁 token。
+- `m.milestone.md` / `x.progress.md`：版本与任务同步。
+
+### 验证
+
+- `cargo build -p accel-app` 通过。
+- shader 日志无编译/链接失败。
+- live：120 点、每轮换 5 颗、六角星芒、遮罩避人、窗口/抽屉跟随。
+- 参数不合适只调 token，不改代码。
+
+### 修订记录（2026-12-06）
+
+- 数量：12 个写死星点 → 120 个随机星点。
+- 轮换：固定 5 颗 → 每轮随机 5 个 id。
+- 渲染：CPU 同心圆 → GPU 单 draw call。
+- 星色：深蓝 `#2A3552` → 浅蓝 `#C7D6F5`。
+- 衰减：方形 `max(|x|,|y|)` fade → 圆形 `length()` fade。
+- 星形：大而平均的指数光斑 → 高斯核 + 短 halo。
+- 星芒：无 → **六角星芒**（0/60/120°）。
+- 亮度：halo `0.25→0.5`、spike `0.2→0.4`、len `1.8→2.2`、width `0.35→0.4`、alpha `220→240`。
+- 遮罩：新增背景 alpha 遮罩，星点避开人物/飘带/祥云。
+- 配置：radius `2.6→1.8`、base alpha `64→80`，新增 core/halo/spike token。
+
+### 状态
+
+- 2026-12-06：已实施；待用户 live 走查。

@@ -7,6 +7,22 @@
 
 ---
 
+## 版本 0.6.8.1 的 MileStone（时钟页飞天背景与六角星芒星点，2026-12-06 发布）
+
+1. 飞天背景：cover、full 客户区（含坞带）、25% 透明度；坞带不铺 window_bg、坞 pill 不透明；抽屉不影响背景，不镜像人物 ✅
+2. 星点背景：120 随机星点 + 每轮随机 5 颗六角星芒；GPU 单 draw call、静态 VBO + 高斯核/短 halo/六角星芒（亮度 ×2）、圆形 fade；背景 alpha 遮罩避开人物；基础星点只有核 ✅
+3. token：clock_star_count / clock_star_alpha / clock_twinkle_count / clock_twinkle_period_ms / clock_twinkle_alpha_max / clock_twinkle_radius_max ✅
+4. 构建通过；按迭代纪律未跑全量测试 ✅
+
+## 版本 0.6.7.13 的 MileStone（应用图标管线与托盘/文件图标收口，2026-12-05 发布）
+
+1. 单一 SVG 母版：星环时计（金环 + 表盘 + 双针 + 右上星，内盘透明；星环上半弧背面 mask、下半弧正面不遮）✅
+2. 五 PNG + 多帧 ICO：首帧 64，帧序 64/48/32/24/16/128/256，全部同源 ✅
+3. exe 文件图标：icon.ico 以 RT_GROUP_ICON 32512 嵌入；window_icon.rs 按 DPI 取帧设 ICON_BIG/SMALL ✅
+4. 托盘改用 64 首帧（同 CT/CP）；删除旧 32px 托盘图 ✅
+5. 测试/文档：ICO 帧序测试；319 通过（app 138 + bin 1 + core 180）；README/w.study 资产树；版本 0.6.7.13 ✅
+6. 时钟页飞天背景：cover 居中、固定 full 客户区（含坞带）、25% 透明度；坞带不铺 window_bg、坞 pill 不透明；抽屉开合不影响背景，不镜像人物 ✅
+
 ## 版本 0.6.7.12 的 MileStone（A018 审计修复收口与观察项顺手修，2026-12-05 发布）
 
 1. FIX018 收口：18 项审计修复 + 2 项条件豁免 + 1 项永久豁免；O6/O2 两个观察项顺手修 ✅

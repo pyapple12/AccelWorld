@@ -1,7 +1,7 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.7.12（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；FIX016.01–37 审计修复与观察项收口；FIX017.01–23 审计观察项收口；FIX018.01–24 审计观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口）
+> 当前版本：0.6.8.1（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；FIX016.01–37 审计修复与观察项收口；FIX017.01–23 审计观察项收口；FIX018.01–24 审计观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口；PL035 应用图标管线与托盘/文件图标收口；PL036 星点背景（120 随机 + 每轮 5 六角星芒））
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
 > 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：920 项已完成，0 项待后续（FIX018 21/21 完成 + 条件豁免 2 + 永久豁免 1；FIX017 14/14 完成 + 条件豁免 9；FIX016 25/25 完成 + 条件豁免 11 + 撤回 1；FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A018 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24。
+> 当前状态：933 项已完成，0 项待后续（FIX018 21/21 完成 + 条件豁免 2 + 永久豁免 1；FIX017 14/14 完成 + 条件豁免 9；FIX016 25/25 完成 + 条件豁免 11 + 撤回 1；FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A018 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24；PL035 6/6；PL036 7/7。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
@@ -1455,3 +1455,28 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] FIX018.22 [P3] 收尾验证 —— `pwsh rs/ci.ps1` ALL_GREEN；UI_SHOT 960×720 + 560×420 六页；A018 状态与 FIX018 勾选同步；README/u 文档/AGENTS 连带清单复核。验证：全量测试 + 两套截图全 `ok`，工作区干净。
 - [x] FIX018.23 [P3] ASCII 自定义名 name_en 守卫 —— `world_search.rs` 迁移 CN/HK/TW/MO 时，`pinyin_of` 空串保留原 `name_en`，不再覆盖为空。验证：`ascii_custom_name_keeps_name_en_on_migration` 通过；`ci.ps1` ALL_GREEN。
 - [x] FIX018.24 [P3] AddWorldCityEntry 预检同口径 —— `interface.rs` 先 `trim` 名称；内置名不要求 tz，非内置名才校验；补“带空白 + 内置坏 tz”用例。验证：`add_world_city_entry_trims_and_allows_builtin_bad_tz` 通过；`ci.ps1` ALL_GREEN。
+
+### PL035: 应用图标管线——单 SVG 母版、多帧 ICO 与 exe/托盘图标收口 [plan#PL035]（版本 V0.6.7.13）
+
+> 方案：`z.plan.md` 附录 PL035；单 SVG 母版 + 64 首帧 ICO + exe 资源 32512 + 托盘 64；追加时钟页飞天背景。
+> 本组状态：6/6 完成。
+
+- [x] PL035.01 [P1] 资产与生成脚本 —— `rs/assets/icons/` 新增 `source.svg`（星环时计单母版，内盘透明）/`mk-icons.ps1`；脚本从同一 SVG 渲染 16/24/32/48/64/128/256/512，生成五 PNG + ICO（64/48/32/24/16/128/256，首帧 64）；中间帧/预览落 `.temp/icons-build`。验证：脚本首帧/帧序断言通过；预览 16–128 目测；星环上半弧 mask（r=665）隐藏背面段，下半弧画在时钟正面不遮。
+- [x] PL035.02 [P1] exe 文件图标 —— `embed-resource = "3.0"` + `app.rc`（32512 ICON）+ `build.rs` `ParamsIncludeDirs([assets/icons])`/`manifest_optional`；`windows` features 加 `Win32_System_LibraryLoader`。验证：`cargo build -p accel-app` 后 `ExtractAssociatedIcon` 提取到 32×32 新图标。
+- [x] PL035.03 [P1] 窗口/任务栏/Alt+Tab —— 新增 `platform/window_icon.rs`（`LoadImageW(32512, LR_DEFAULTSIZE)` + `WM_SETICON` 双槽；非 Windows 空桩）；`window.rs` 首次拿到 `titlebar_hwnd` 时调用；`with_icon` 改 `icon.png(512)`。验证：`WM_GETICON` 探针 `ICON_BIG=40×40` / `ICON_SMALL=20×20`（当前窗口 DPI 原生尺寸，非 16/32 放大）。
+- [x] PL035.04 [P1] 托盘 64 —— `tray.rs` 改 `64x64.png`；删除旧 `rs/assets/accelworld-tray.png`。验证：托盘已随 64 首帧注册；100%/125% 桌面目测待用户确认，150% 未实测。
+- [x] PL035.05 [P2] 测试/文档/版本 —— `window.rs` 新增 `icon_ico_frame_order`；README/w.study 资产树、m.milestone、z.plan、x.progress 同步；版本 0.6.7.13。验证：`pwsh rs/ci.ps1` ALL_GREEN；319 通过（app 138 + bin 1 + core 180）。
+- [x] PL035.06 [P1] 时钟页飞天背景 —— `rs/assets/art/flying-apsara-final.png`（1881×1254，3:2，alpha）迁入；`AppHandle::paint_background` 首次 `include_bytes!` + `image` 解码 + `ctx.load_texture`；`window.rs` 在 `full` 填充后、页面/坞之前按 **full 客户区（含坞带）** **cover** 居中绘制；透明度 **25%**（`layout.background_image_opacity=0.25`）；坞带不铺 `window_bg`，背景从坞 pill 四周透出，坞 pill 自身 `card_bg` 不透明；时钟 stage Frame 透明；不镜像人物。验证：按用户要求不跑测试，`cargo build` 后 live 目测；抽屉开合背景不缩放/不位移；人物右侧、抽屉打开会遮挡人物（用户接受）。
+
+### PL036: 时钟页星点背景——120 随机星点 + 每轮随机 5 六角星芒 [plan#PL036]（版本 V0.6.8.1）
+
+> 方案：`z.plan.md` 附录 PL036；相对坐标星点场 + 每轮随机 5 个闪烁 id，GPU 遮罩避人，token 化。
+> 本组状态：7/7 完成。
+
+- [x] PL036.01 [P1] 星点场 —— `OnceLock` 生成 120 个相对坐标星点（`fx/fy`），种子取启动时间；窗口缩放/抽屉开合按比例跟随，不跳动。
+- [x] PL036.02 [P1] 每轮随机闪烁 —— 一轮 1800ms，每轮随机 5 个 id，下一轮从 120 颗里重新抽；id 每轮写 uniform，不再固定 5 颗。
+- [x] PL036.03 [P1] GPU 单 draw call —— 新增 `widgets/star_glow.rs`：静态 VBO + 一个 `PaintCallback` + 一次 `draw_arrays`；位置进 VBO，呼吸/衰减/星芒全在 shader，CPU 只写 uniform。
+- [x] PL036.04 [P1] 背景 alpha 遮罩 —— 背景 PNG 降采样 256 宽为 `sampler2D`；星点按 cover 映射采样，`alpha > 0.05` 时 `discard`，避开人物/飘带/祥云。
+- [x] PL036.05 [P1] 高斯核与短 halo —— 基础星点只有 `core_sigma=0.8px` 高斯核，中心亮、快速衰减；闪烁星加短 halo `1.6/gain 0.5`，基础星无外发光。
+- [x] PL036.06 [P1] 六角星芒与亮度 —— 三条 0/60/120° 轴，`len=2.2/width=0.4/gain=0.4`；峰值 alpha 240；亮度较初版 ×2；圆形 fade + quad `5.5×radius`。
+- [x] PL036.07 [P2] token/版本/文档 —— `ui.json` 增 `clock_star_*` / `clock_twinkle_*` 共 12 个 token；版本 0.6.8.1；PL036 归档到 z.plan/x.progress 末尾，m.milestone/u 文档/README 徽章同步。验证：JSON 校验 + `cargo build`；按迭代纪律未跑全量测试。

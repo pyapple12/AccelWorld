@@ -1,6 +1,6 @@
 # ACCELWORLD Clock —— 天宫时计
 
-[![Version](https://img.shields.io/badge/Version-0.6.7.12-blue.svg)](rs/config/static/base.json)
+[![Version](https://img.shields.io/badge/Version-0.6.8.1-blue.svg)](rs/config/static/base.json)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rs/rust-toolchain.toml)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -120,8 +120,8 @@ rs/ # cargo workspace 根（全部命令在此执行）
 │ │ # empty/rate_strip/slider/toast/box_stack/interaction/list_scroll/motion/
 │ │ # ring_glow/scroll_kit/text_fit/text_ink/text_metrics/tooltip）
 │ ├── tools/ # 展示运算纯函数
-│ └── platform/ # 系统集成（tray/notify/hotkey）
-├── assets/ # world_cache.sqlite（世界城市主表，291 城）+ 托盘/窗口图标；fonts/（MiSans + Barlow）
+│ └── platform/ # 系统集成（tray/notify/hotkey/window_icon）
+├── assets/ # world_cache.sqlite（291 城）+ icons/（SVG 母版/生成脚本/五 PNG/icon.ico）+ art/（飞天背景）+ fonts/
 └── .logs/ # 运行日志（exe 同目录；cargo run 为 target/debug/.logs，gitignore）
 
 ```

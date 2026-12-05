@@ -31,6 +31,8 @@ tauri-winrt-notification = { workspace = true }
 # 构建期依赖（build.rs 专用，不进运行时依赖树）
 [build-dependencies]
 serde_json = { workspace = true }
+# PL035：把 assets/icons/icon.ico 写成 RT_GROUP_ICON 32512（同 Tauri 的写资源步骤）
+embed-resource = "3.0"
 
 # ===== crates/accel-app/Cargo.toml 说明区 =====
 # version：继承 [workspace.package].version（与 base.json 由测试锚定）；

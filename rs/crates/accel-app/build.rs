@@ -19,6 +19,19 @@ fn main() {
         .and_then(serde_json::Value::as_str)
         .expect("base.json version 字段存在");
     println!("cargo:rustc-env=ACCELWORLD_VERSION={version}");
+
+    // PL035：把 icon.ico 写成 exe 的 RT_GROUP_ICON 32512（等价 tauri-build 的写资源步骤）。
+    // 资源号与 CT/CP 一致；window_icon.rs 运行时按同一 ID 取帧。
+    #[cfg(windows)]
+    {
+        let icon_dir = rs_root.join("assets/icons");
+        let icon = icon_dir.join("icon.ico");
+        println!("cargo:rerun-if-changed={}", icon.display());
+        println!("cargo:rerun-if-changed=app.rc");
+        embed_resource::compile("app.rc", embed_resource::ParamsIncludeDirs([icon_dir]))
+            .manifest_optional()
+            .expect("应用图标资源编译失败（检查 icon.ico / rc.exe）");
+    }
 }
 
 /// 工作区内文件安全读取：规范化后校验仍位于工作区根内（防穿越纪律），越界即 panic
@@ -43,11 +56,16 @@ fn read_workspace_file(rs_root: &Path, rel: &Path) -> String {
 }
 
 // ===== crates/accel-app/build.rs 说明区 =====
-// 输入：rs/config/static/base.json（version 字段）
-// 输出：ACCELWORLD_VERSION 编译期 env
-// 逻辑步骤：读 base.json → 注入 env（cargo:rustc-env）
+// 输入：rs/config/static/base.json（version 字段）；rs/assets/icons/icon.ico + app.rc（PL035）
+// 输出：ACCELWORLD_VERSION 编译期 env；Windows exe 的 RT_GROUP_ICON 32512
+// 逻辑步骤：读 base.json → 注入 env（cargo:rustc-env）；Windows 下 embed_resource
+//   编译 app.rc（32512 ICON "icon.ico"）并链接进 exe
 // 设计理由：版本单一来源纪律的编译期承接——env! 与运行期 Static::get().version()
-//   同出 base.json 一文件（lib.rs compiled_version 单测锚定两路 parity）
+//   同出 base.json 一文件（lib.rs compiled_version 单测锚定两路 parity）；
+//   eframe 无 Tauri 的自动写资源步骤，用 build 期 embed-resource 补齐，
+//   资源号与 CT/CP（tauri-winres）一致，window_icon.rs 运行时按同一 ID 取帧
 // 异常处理：base.json 缺失/损坏/version 缺字段 panic 快速失败（构建期暴露）；
-//   工作区文件读取前置谓词（相对路径禁点分量）+ 规范化后容器校验，越界即中止
-// 关联配置：base.json version；消费方：lib.rs compiled_version（编译期 parity 锚定）
+//   工作区文件读取前置谓词（相对路径禁点分量）+ 规范化后容器校验，越界即中止；
+//   icon.ico/app.rc 编译失败同样 panic（构建期暴露，不带病打包）
+// 关联配置：base.json version；app.rc / assets/icons/icon.ico；
+//   消费方：lib.rs compiled_version、platform/window_icon.rs

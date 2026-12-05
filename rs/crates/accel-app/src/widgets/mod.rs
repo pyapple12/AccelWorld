@@ -18,6 +18,7 @@ pub mod rate_strip;
 pub mod ring_glow;
 pub mod scroll_kit;
 pub mod slider;
+pub mod star_glow;
 pub mod switch;
 pub mod text_fit;
 pub mod text_ink;

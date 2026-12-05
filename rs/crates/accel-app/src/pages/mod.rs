@@ -139,7 +139,8 @@ impl Pages {
                     egui::Layout::top_down(egui::Align::Min),
                     |stage| {
                         egui::Frame::new()
-                            .fill(crate::theme::window_bg())
+                            // PL035 追加：舞台透明，露出下面的飞天背景
+                            .fill(egui::Color32::TRANSPARENT)
                             .inner_margin(egui::Margin::same(0))
                             .show(stage, |inner| {
                                 self.clock.ui(inner, state, bus);
@@ -328,8 +329,8 @@ mod tests {
 // 逻辑步骤：ESC 关设置/回时钟 → 设置关闭沿提交代理 → current 镜像 →
 //   非 Clock/设置右抽屉（PageHeader + 正文 + 可选 Footer；固定 350；<760 全宽）→
 //   正文统一裁到抽屉内容区 → 页面区星盘主仪恒驻
-// 设计理由（PL017/PL032）：时钟是「住在里面」的仪表——主仪永不下场，抽屉页是「查阅」
-//   用的临时面板；三段式让页脚添加控件永远可达；设置与四页同构，不再是三行浮窗；
-//   PL032 把正文裁剪收口到 Pages，所有抽屉页共用同一越界规则
+// 设计理由（PL017/PL032/PL035 追加）：时钟是「住在里面」的仪表——主仪永不下场，
+//   抽屉页是「查阅」用的临时面板；飞天背景由 window.rs 画在 full 客户区，
+//   本层舞台 Frame 透明以露出背景；抽屉只改 stage_w/drawer_w，不影响背景
 // 异常处理：无 panic 面（页 id 固定五档，match 穷尽）
 // 关联依赖：crate::bus（Bus/PageId/UiState）/widgets::page_header；消费方：window.rs

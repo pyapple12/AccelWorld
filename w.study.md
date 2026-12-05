@@ -60,8 +60,8 @@ rs/                              # cargo workspace 根
     src/pages/                   # 五页（clock/countdown/world/weather/alarm）+ 设置抽屉（主题/开关/代理/关于）
     src/widgets/                 # 自绘控件（digits/icons/dock/page_header/field/switch/primary_button/empty/rate_strip/slider/toast/box_stack/interaction/list_scroll/motion/ring_glow/scroll_kit/text_fit/text_ink/text_metrics/tooltip）
     src/tools/                   # 展示运算纯函数（countdown 剩余时间/alarm_text/motion）
-    src/platform/                # 系统集成（tray/notify/hotkey，非 Windows 桩化）
-  assets/                        # world_cache.sqlite（291 城）+ 托盘图标等内嵌资源
+    src/platform/                # 系统集成（tray/notify/hotkey/window_icon，非 Windows 桩化）
+  assets/                        # world_cache.sqlite（291 城）+ icons/（SVG 母版、mk-icons.ps1、五 PNG + icon.ico）+ art/（飞天背景）+ fonts/
   .logs/                         # 运行日志（exe 同目录；cargo run 为 target/debug/.logs）
 
 ```

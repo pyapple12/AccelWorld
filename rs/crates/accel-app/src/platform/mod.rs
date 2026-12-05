@@ -9,6 +9,9 @@ pub mod notify;
 #[cfg(windows)]
 pub mod tray;
 
+/// 窗口图标整定（PL035）：Windows 从 exe 资源取帧，非 Windows 空桩
+pub mod window_icon;
+
 #[cfg(not(windows))]
 pub mod tray {
     // 非 Windows 降级桩：构造恒失败（调用方降级无托盘），事件流恒空

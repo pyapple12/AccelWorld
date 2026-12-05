@@ -39,7 +39,7 @@ egui_plot = "0.38"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 # Gdi/Xps/WindowsAndMessaging：UI 截图探针（UIR.2 PrintWindow 在 Storage::Xps +
 #   GetClientRect/GetDIBits）——开发期视觉自检
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 raw-window-handle = "0.6.2"
 # PL015 系统集成三件：托盘菜单（含 muda）/全局热键/WinRT 通知
 tray-icon = "0.25.1"

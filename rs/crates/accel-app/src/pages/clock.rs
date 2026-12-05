@@ -160,8 +160,8 @@ impl crate::pages::Page for crate::pages::ClockPage {
         let fixed = header_h + m.readout_h + rate_h + box_gap * 3.0;
         let b3_h = page_h - fixed;
 
-        // 星点背景（低对比、静态；点击穿透）
-        draw_stars(ui);
+        // 星点背景（PL036：GPU 单 draw call；相对坐标）
+        crate::widgets::star_glow::paint_stars(ui);
 
         let real_time = time_part(&info.standard_datetime);
         let hour = hour_fraction(real_time);
@@ -829,32 +829,6 @@ fn draw_yi_ji(
     }
 }
 
-/// 12 个固定星点（静态、不随机——不引入帧间状态）
-fn draw_stars(ui: &egui::Ui) {
-    let r = ui.max_rect();
-    const STARS: [(f32, f32); 12] = [
-        (0.07, 0.18),
-        (0.13, 0.72),
-        (0.21, 0.36),
-        (0.29, 0.86),
-        (0.37, 0.12),
-        (0.71, 0.14),
-        (0.79, 0.62),
-        (0.86, 0.31),
-        (0.92, 0.78),
-        (0.63, 0.88),
-        (0.46, 0.06),
-        (0.55, 0.94),
-    ];
-    for (fx, fy) in STARS {
-        ui.painter().circle_filled(
-            egui::pos2(r.left() + r.width() * fx, r.top() + r.height() * fy),
-            1.0,
-            crate::theme::star_color(),
-        );
-    }
-}
-
 /// 星盘（PL020）：60 刻度 + 12/3/6/9 内侧 + 四针 + 金圈 + AM/PM
 #[allow(clippy::too_many_arguments)]
 fn draw_dial(
@@ -1485,13 +1459,19 @@ fn draw_rate(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bu
 
 // ===== src/pages/clock.rs 说明区 =====
 // 输入：UiState（Tick 快照/倍率域）；输出：星盘 + readout + 倍率条 + SetRate/ApplyRate
-// 逻辑步骤：12h 星盘（60 刻度 + 四针 + 金圈 + AM/PM 胶囊）→ 盘下 readout
-//   （标签 11.5 + 5 + 数值行盒）→ 倍率条高 = max(11.5, 12.5) + 5 + 24 + 5 + 10.0 + 5 + 11.5 = 73.0
-// 设计理由（PL023/PL024）：页头高 = max(日期 15.5, 农历块 11.5×2 + 3 = 26.0)，块高 = 26.0 + 5 + 1 = 32.0；星盘盒 = min(剩余高, 页宽−164).max(120)；
+// 逻辑步骤：星点背景由 widgets/star_glow 单次 GPU draw call 画 → 12h 星盘（60 刻度 +
+//   四针 + 金圈 + AM/PM 胶囊）→ 盘下 readout（标签 11.5 + 5 + 数值行盒）→
+//   倍率条高 73.0（max(11.5, 12.5) + 5 + 24 + 5 + 10.0 + 5 + 11.5）
+// 设计理由（PL023/PL024/PL036）：页头高 = max(日期 15.5, 农历块 11.5×2 + 3 = 26.0)，
+//   块高 = 26.0 + 5 + 1 = 32.0；星盘盒 = min(剩余高, 页宽−164).max(120)；
 //   盘内 320 母版，scale = dial_d/320，几何/字号/线宽/尾长/光晕全乘 scale；
-//   四针固定 60/90/110/100，胶囊固定；读数三盒盒底对齐；倍率四固定盒
-// 异常处理：time 为 None 显示读取中；各 hand/parse 异常回 0；读数横向按表跌落
-// 关联依赖：widgets(digits/motion/rate_strip)/theme 针色与半日色；消费方：pages::Pages
+//   四针固定 60/90/110/100，胶囊固定；读数三盒盒底对齐；倍率四固定盒；
+//   星点位置/相位进静态 VBO，闪烁与径向衰减在 shader，CPU 只更新 uniform；
+//   50ms 重绘只用于低对比呼吸
+// 异常处理：time 为 None 显示读取中；各 hand/parse 异常回 0；读数横向按表跌落；
+//   star_glow shader 编译失败只日志，页面照常
+// 关联依赖：widgets(digits/motion/rate_strip/star_glow)/theme 针色与半日色；
+//   消费方：pages::Pages
 #[cfg(test)]
 mod tests {
     use super::*;

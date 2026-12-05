@@ -13,9 +13,9 @@ pub const ID_HIDE: &str = "hide";
 pub const ID_RATE: &str = "rate";
 pub const ID_QUIT: &str = "quit";
 
-// 托盘图标（32×32 品牌金时钟环，rs/assets/accelworld-tray.png，gen_icon 产物）
+// 托盘图标（PL035：64×64 品牌金时钟环，与 ICO 首帧同源；系统按 DPI 缩放）
 #[cfg(windows)]
-const TRAY_PNG: &[u8] = include_bytes!("../../../../assets/accelworld-tray.png");
+const TRAY_PNG: &[u8] = include_bytes!("../../../../assets/icons/64x64.png");
 
 /// 托盘命令（菜单/双击事件归一后的窗口意图）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +122,7 @@ impl TrayHandles {
     }
 }
 
-/// 解码内嵌 PNG → 托盘 Icon（image crate 解 32×32 直通 RGBA）
+/// 解码内嵌 PNG → 托盘 Icon（image crate 解 64×64 直通 RGBA）
 #[cfg(windows)]
 fn tray_icon() -> Result<tray_icon::Icon, String> {
     let img = image::load_from_memory(TRAY_PNG)
