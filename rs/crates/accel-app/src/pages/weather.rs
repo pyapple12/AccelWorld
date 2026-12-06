@@ -1,10 +1,11 @@
 //! 天气页（PL029/PL032）：取消整页滚动；天气城市跟随世界页 hero，无城市下拉/刷新。
 //! 第一块三列（城市/温度/图标）、三列指标、24 小时折线（3 小时标注）、七日范围条。
 
+use crate::i18n::{Keys, t};
 use crate::widgets::text_ink::{self, InkKind};
 use crate::widgets::{digits, icons};
-use accel_core::data::weather_codes::WeatherKind;
-use accel_core::types::HourlyPoint;
+use accel_core::data::weather_codes::{self, WeatherKind};
+use accel_core::types::{HourlyPoint, Language};
 
 /// 天气码 → 现象矢量图标（PATCH001：现象类别由 core `kind` 单源，app 只映射图标）
 pub fn icon_for_code(code: i64) -> icons::Icon {
@@ -65,6 +66,7 @@ impl crate::pages::Page for crate::pages::WeatherPage {
             gap_step: crate::theme::layout_f32("weather_degrade_gap_step"),
             min_days,
             max_days,
+            bottom_gap: crate::theme::layout_f32("weather_bottom_gap"),
         };
         let plan = data
             .as_ref()
@@ -86,24 +88,34 @@ impl crate::pages::Page for crate::pages::WeatherPage {
                 crate::widgets::empty::card_at(
                     ui,
                     rect,
-                    "天气获取中…",
-                    "正在拉取 hero 城市天气；已有数据会保留到新数据到达",
+                    t(Keys::WeatherLoadingTitle),
+                    t(Keys::WeatherLoadingBody),
                 );
             } else {
                 crate::widgets::empty::card_at(
                     ui,
                     rect,
-                    "还没有天气数据",
-                    "世界页选中的 hero 城市会在此自动显示天气",
+                    t(Keys::WeatherEmptyTitle),
+                    t(Keys::WeatherEmptyBody),
                 );
             }
             return;
         };
 
         let plan = plan.expect("data 存在时布局计划必已生成");
-        // 第一块：城市 / 温度 / 图标（三列均分）
+        // 第一块：城市 / 温度 / 图标（三列均分）；PL038 英文界面主副名互换
+        let (city_primary, city_secondary) = match accel_core::i18n::language() {
+            Language::ZhCn => (city.clone(), city_en.clone()),
+            Language::EnUs => {
+                if city_en.trim().is_empty() {
+                    (city.clone(), String::new())
+                } else {
+                    (city_en.clone(), city.clone())
+                }
+            }
+        };
         let hero = stack.next_with_gap(ui, hero_h, plan.gap);
-        draw_weather_hero(ui, hero, &city, &city_en, &w, &ink);
+        draw_weather_hero(ui, hero, &city_primary, &city_secondary, &w, &ink);
 
         // 第二块：体感 / 湿度 / 风力（三列均分）
         let metrics = stack.next_with_gap(ui, metric_h, plan.gap);
@@ -173,6 +185,8 @@ struct WeatherLayoutMetrics {
     gap_step: f32,
     min_days: usize,
     max_days: usize,
+    /// 页面内容底部留白（周块/折线不贴抽屉底）
+    bottom_gap: f32,
 }
 
 impl WeatherLayoutMetrics {
@@ -187,7 +201,7 @@ impl WeatherLayoutMetrics {
             + days.saturating_sub(1) as f32 * self.week_row_gap
     }
 
-    /// 块列表成本：顶层补足间隔 + Σ(块高 + gap_after)
+    /// 块列表成本：顶层补足间隔 + Σ(块高 + gap_after) + 底部留白
     /// FIX018.14：Frame 已扣 top_pad，实际只补 gap-top_pad，不能再算满 gap
     fn cost(&self, days: usize, gap: f32, show_week: bool) -> f32 {
         let top_extra = (gap - self.top_pad).max(0.0);
@@ -195,7 +209,7 @@ impl WeatherLayoutMetrics {
         if show_week {
             total += self.week_gap + self.week_h(days);
         }
-        total
+        total + self.bottom_gap
     }
 }
 
@@ -246,16 +260,21 @@ fn plan_weather_layout(viewport_h: f32, m: &WeatherLayoutMetrics) -> WeatherLayo
     }
 }
 
-/// 周块标题（布局只允许 3..7 天）
-fn week_title(days: usize) -> &'static str {
+/// 周块标题（布局只允许 3..7 天；语言可注入）
+fn week_title_in(language: Language, days: usize) -> &'static str {
     match days {
-        7 => "七日天气预测",
-        6 => "六日天气预测",
-        5 => "五日天气预测",
-        4 => "四日天气预测",
-        3 => "三日天气预测",
-        _ => "天气预测",
+        7 => accel_core::i18n::tr(language, Keys::WeatherWeek7),
+        6 => accel_core::i18n::tr(language, Keys::WeatherWeek6),
+        5 => accel_core::i18n::tr(language, Keys::WeatherWeek5),
+        4 => accel_core::i18n::tr(language, Keys::WeatherWeek4),
+        3 => accel_core::i18n::tr(language, Keys::WeatherWeek3),
+        _ => accel_core::i18n::tr(language, Keys::WeatherWeek),
     }
+}
+
+/// 周块标题（当前语言）
+fn week_title(days: usize) -> &'static str {
+    week_title_in(accel_core::i18n::language(), days)
 }
 
 /// 周块实测尺寸：标题盒、文字行高、标题下间隔、行间距；图标盒不参与行高
@@ -286,6 +305,32 @@ fn equal_columns(rect: egui::Rect) -> [egui::Rect; 3] {
     ]
 }
 
+/// 天气城市名适配（PL038.14）：中文沿用 title + 宽度截断；英文按 28→20→16 字号跌落，
+/// 超过 10 个字符取前 10 + 省略号；全部档位仍放不下时才按宽度再截断，hover 显示全名。
+fn fit_city_name(ui: &egui::Ui, name: &str, max_w: f32) -> (String, egui::FontId, bool) {
+    if accel_core::i18n::language() == Language::ZhCn {
+        let font = crate::theme::font_medium(crate::theme::font_size("title"));
+        let (text, truncated) = crate::widgets::text_fit::fit(ui, name, &font, max_w);
+        return (text, font, truncated);
+    }
+    let over_cap = name.chars().count() > 10;
+    let target: String = if over_cap {
+        format!("{}…", name.chars().take(10).collect::<String>())
+    } else {
+        name.to_string()
+    };
+    for key in ["title", "section", "body"] {
+        let font = crate::theme::font_medium(crate::theme::font_size(key));
+        let (text, truncated) = crate::widgets::text_fit::fit(ui, &target, &font, max_w);
+        if !truncated {
+            return (text, font, over_cap);
+        }
+    }
+    let font = crate::theme::font_medium(crate::theme::font_size("body"));
+    let (text, _) = crate::widgets::text_fit::fit(ui, &target, &font, max_w);
+    (text, font, true)
+}
+
 /// 第一块：左列城市/英文名居中，中列温度/描述居中，右列图标盒垂直居中整块
 fn draw_weather_hero(
     ui: &egui::Ui,
@@ -311,14 +356,13 @@ fn draw_weather_hero(
     let painter = ui.painter().clone();
 
     let city_full = city;
-    let (city, city_truncated) =
-        crate::widgets::text_fit::fit(ui, city, &title_font, cols[0].width());
-    let city_ink = text_ink::measure(ui, &city, &title_font, InkKind::Cjk);
+    let (city_text, city_font, city_truncated) = fit_city_name(ui, city, cols[0].width());
+    let city_ink = text_ink::measure(ui, &city_text, &city_font, InkKind::Cjk);
     painter.text(
         egui::pos2(cols[0].center().x, city_ink.top_for_bottom(row1_bottom)),
         egui::Align2::CENTER_TOP,
-        city,
-        title_font,
+        &city_text,
+        city_font,
         ink.strong,
     );
     if city_truncated {
@@ -373,7 +417,10 @@ fn draw_weather_hero(
         }
     }
 
-    let desc_full = &w.description;
+    let desc_full = match accel_core::i18n::language() {
+        Language::ZhCn => weather_codes::lookup(w.weather_code).description,
+        Language::EnUs => weather_codes::lookup_en(w.weather_code).description,
+    };
     let (desc, desc_truncated) =
         crate::widgets::text_fit::fit(ui, desc_full, &body_font, cols[1].width());
     let desc_ink = text_ink::measure(ui, &desc, &body_font, InkKind::Cjk);
@@ -425,9 +472,12 @@ fn draw_metrics(
     let value_bottom = label_bottom + gap + value_h;
     let painter = ui.painter();
     let metrics = [
-        ("体感", format!("{:.1}°C", w.apparent_temperature)),
-        ("湿度", format!("{:.0}%", w.humidity)),
-        ("风力", format!("{:.1}km/h", w.wind_speed)),
+        (
+            t(Keys::WeatherFeels),
+            format!("{:.1}°C", w.apparent_temperature),
+        ),
+        (t(Keys::WeatherHumidity), format!("{:.0}%", w.humidity)),
+        (t(Keys::WeatherWind), format!("{:.1}km/h", w.wind_speed)),
     ];
     for (i, (label, value)) in metrics.iter().enumerate() {
         let col = cols[i];
@@ -516,12 +566,12 @@ fn draw_hourly(
                     .map(|(i, h)| [i as f64, h.temperature])
                     .collect();
                 plot_ui.line(
-                    egui_plot::Line::new("温度", pts.clone())
+                    egui_plot::Line::new(t(Keys::WeatherTemp), pts.clone())
                         .color(accent)
                         .width(line_width),
                 );
                 plot_ui.points(
-                    egui_plot::Points::new("每小时", pts)
+                    egui_plot::Points::new(t(Keys::WeatherHourly), pts)
                         .color(accent)
                         .radius(point_radius),
                 );
@@ -833,8 +883,9 @@ fn draw_week(
 mod tests {
     use super::{
         WeatherLayoutMetrics, equal_columns, icon_for_code, plan_weather_layout,
-        temp_label_indices, week_title,
+        temp_label_indices, week_title_in,
     };
+    use accel_core::types::Language;
 
     /// 合成块高（测试夹具；实现不依赖这些数值）
     fn layout_metrics() -> WeatherLayoutMetrics {
@@ -853,16 +904,19 @@ mod tests {
             gap_step: 1.0,
             min_days: 3,
             max_days: 7,
+            bottom_gap: 2.0,
         }
     }
 
     #[test]
     fn week_title_tracks_days() {
-        assert_eq!(week_title(7), "七日天气预测");
-        assert_eq!(week_title(6), "六日天气预测");
-        assert_eq!(week_title(5), "五日天气预测");
-        assert_eq!(week_title(4), "四日天气预测");
-        assert_eq!(week_title(3), "三日天气预测");
+        let zh = Language::ZhCn;
+        assert_eq!(week_title_in(zh, 7), "七日天气预测");
+        assert_eq!(week_title_in(zh, 6), "六日天气预测");
+        assert_eq!(week_title_in(zh, 5), "五日天气预测");
+        assert_eq!(week_title_in(zh, 4), "四日天气预测");
+        assert_eq!(week_title_in(zh, 3), "三日天气预测");
+        assert_eq!(week_title_in(Language::EnUs, 7), "7-day forecast");
     }
 
     #[test]
@@ -881,6 +935,19 @@ mod tests {
                 assert_eq!(p.days, days - 1, "少 0.1 应降到 {} 日", days - 1);
             }
         }
+    }
+
+    #[test]
+    fn layout_reserves_bottom_gap() {
+        // 周块/折线底部留 weather_bottom_gap，不贴抽屉底
+        let m = layout_metrics();
+        let full = m.cost(m.max_days, m.gap_max, true);
+        let no_week = m.cost(0, m.gap_max, false);
+        assert!(m.bottom_gap > 0.0);
+        assert!(
+            (full - (no_week + m.week_gap + m.week_h(m.max_days))).abs() < 1e-4,
+            "周块成本应含底部留白且只多周块与 G3"
+        );
     }
 
     #[test]

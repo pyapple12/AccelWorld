@@ -3,7 +3,7 @@
 **简体中文** | [English](#english)
 
 [![CI](https://github.com/pyapple12/AccelWorld/actions/workflows/rs-ci.yml/badge.svg)](../../actions/workflows/rs-ci.yml)
-[![Version](https://img.shields.io/badge/Version-0.6.9.1-blue.svg)](../../releases)
+[![Version](https://img.shields.io/badge/Version-0.6.9.2-blue.svg)](../../releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6.svg)](#下载)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rs/rust-toolchain.toml)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -27,21 +27,22 @@
 ### ✨ 功能亮点
 
 - ⏱ **时间膨胀** —— 1×–365× 整数倍率，默认 2×；365× 时现实 1 天 = 加速 1 年，拖动短条或按方向键即生效
-- 🕰 **单环星盘** —— 时 / 分 / 秒三针走现实，第四根黄针走加速时刻；AM/PM 胶囊跟随现实半日，金圈按加速日进度生长并走色谱光晕
+- 🕰 **单环星盘** —— 时 / 分 / 秒三针走现实，第四根黄针走加速时刻；AM/PM 胶囊跟随现实半日，金圈按加速日进度生长并走色谱光晕；跨日 1 秒平滑回首色
+- 🌐 **中英双语** —— 首发 zh-CN / en-US；设置页语言行三按钮「系统 / 中文 / 英文」，系统模式每次启动跟随系统，中文/英文永久固定；农历等无英文 API 的内容回退中文原文
 - 🌙 **农历与节气** —— 天干地支年、生肖、月相、节气、公历节日、财神方向；页头 hover 展开周数 / 节日 / 宜忌
 - 🌏 **世界时钟** —— 固定 hero + 291 城列表（12 中国 + 279 境外）；城市行常显 pin，点击替换 hero；搜索支持中文 / 英文 / 拼音
 - 🌤 **天气** —— 城市跟随世界页 hero；Open-Meteo 免费 API；24 小时折线 + 周范围条；30 分钟自动刷新；代理直连并发竞速；冷启动先显缓存
 - ⏳ **倒计时** —— hero 与近期节日固定，目标卡独立滚动；支持 `2027` / `2027-2` / `2027-2-6` / `3-3` / 完整时分
-- ⏰ **闹钟** —— 多闹钟、单次 / 星期循环、快速一次性倒计时、系统通知、启动与睡眠补提醒、两步删除
+- ⏰ **闹钟** —— 多闹钟、单次 / 星期循环、快速一次性倒计时、系统通知、启动与睡眠补提醒、两步删除；时间支持 `12` / `930` / `0920` 与全角半角简写
 - 🛰 **托盘** —— 关闭隐藏到托盘；右键菜单 / 双击还原；本版暂不注册全局热键（快捷键方案未定），托盘菜单仍可退出
 - 🎒 **绿色便携** —— 设置 `config/user_config.json`、日志 `.logs/`、城市缓存 `world_cache.sqlite` 全部在 exe 同级
 - 🎨 **视觉** —— 深色「子夜星图」、飞天背景 25% 透明、120 随机星点 + 每轮 5 颗六角星芒、三档字重、可一键减少动效
 
 ### 📥 下载
 
-从 [Releases](../../releases) 下载 `AccelWorld_v0.6.8_win_x64.zip`（Alpha），解压到任意目录，双击 `AccelWorld.exe` 即用——绿色版、无需安装。首次运行会在 exe 同级创建 `config\` 与 `.logs\`，世界城市缓存写入 `world_cache.sqlite`。详见随包 `README.md`。
+从 [Releases](../../releases) 下载 `AccelWorld_v0.6.9_win_x64.zip`，解压到任意目录，双击 `AccelWorld.exe` 即用——绿色版、无需安装。首次运行会在 exe 同级创建 `config\` 与 `.logs\`，世界城市缓存写入 `world_cache.sqlite`。详见随包 `README.md`。
 
-> ⚠️ 当前为 Alpha：exe 未签名，Windows SmartScreen 可能提示；仅提供 Windows 10 / 11 64 位。
+> ⚠️ exe 未签名，Windows SmartScreen 可能提示；仅提供 Windows 10 / 11 64 位。
 
 ### 🕹️ 快速上手
 
@@ -97,9 +98,10 @@ AccelWorld/
 │   ├── config/static/           # ⚙️ 静态配置（零硬编码 token）
 │   │   ├── base.json            # 应用参数 + version（版本单一来源）
 │   │   ├── ui.json              # 字体 / 布局 / 颜色
+│   │   ├── i18n/                # 中英词条（zh-CN.json / en-US.json，build.rs 生成 Keys）
 │   │   ├── holidays.json        # 法定节假日
 │   │   └── continents.json      # 国家/地区 → 大洲
-│   ├── data/                    # 数据表（weather_codes 生产；timezones 测试）
+│   ├── data/                    # 数据表（weather_codes / weather_codes_en 生产；timezones 测试）
 │   ├── crates/
 │   │   ├── accel-core/          # 🧠 纯业务（零 GUI 依赖，CI 强制）
 │   │   │   └── src/             # interface / types / time_dilation / chinese_calendar /
@@ -136,9 +138,10 @@ AccelWorld/
 
 - ✅ 0.6.0–0.6.7 —— Rust 重构、五页与系统集成、UI 盒体系、世界时钟 / 天气 / 闹钟、应用图标
 - ✅ 0.6.8.2 —— 飞天背景 + 120 随机星点 + 每轮 5 颗六角星芒；本版暂停全局热键（代码版本）
-- ✅ 0.6.9.1 —— PL038 立项：金圈跨日 + 多语言方案（13 任务，英文沿用 CJK 盒型）
 - ✅ v0.6.8 Alpha —— 首个 GitHub Release 已发布（[Release](../../releases/tag/v0.6.8)）：tag 触发自动发版、VERSIONINFO、绿色 zip + SHA256
-- ⏳ PL038 —— 金圈跨日颜色过渡 + 多语言界面（中/英首发）
+- ✅ 0.6.9.1 —— PL038 立项：金圈跨日 + 多语言方案（13 任务，英文沿用 CJK 盒型）
+- ✅ 0.6.9.2 —— PL038 实施：中英双语（系统/中文/英文三按钮）、错误短文案、金圈跨日 1s 过渡、闹钟时间简写、公共节日短英文名
+- ✅ v0.6.9 —— 正式版：中英双语 + 金圈跨日
 - ⏳ 后续 —— 按 `m.milestone.md` 推进
 
 ### 📄 许可
@@ -163,21 +166,22 @@ An acceleration clock inspired by _Accel World_: real time is scaled by 1×–36
 ### ✨ Highlights
 
 - ⏱ **Time dilation** — integer rates from 1× to 365×, default 2×; at 365× one real day equals one accelerated year; drag the strip or use the arrow keys
-- 🕰 **Single-ring dial** — hour / minute / second hands follow real time, a fourth yellow hand follows accelerated time; AM/PM capsules track the real half-day, and the gold ring grows with the accelerated-day progress through a colour-spectrum glow
+- 🕰 **Single-ring dial** — hour / minute / second hands follow real time, a fourth yellow hand follows accelerated time; AM/PM capsules track the real half-day, and the gold ring grows with the accelerated-day progress through a colour-spectrum glow, then eases back to the start colour over 1 s at midnight
+- 🌐 **Bilingual UI** — zh-CN / en-US; the Settings language row has System / Chinese / English (SYS / CN / EN in English), System follows the OS on every launch while Chinese/English stay fixed; lunar content without an English API falls back to Chinese
 - 🌙 **Lunar calendar & solar terms** — sexagenary year, zodiac, moon phase, solar terms, public holidays and wealth-god direction; hover the header for week number / festivals / auspices
 - 🌏 **World clock** — fixed hero + 291-city list (12 in China + 279 overseas); every row shows a pin, clicking a row replaces the hero; search in Chinese / English / pinyin
 - 🌤 **Weather** — city follows the world-clock hero; free Open-Meteo API; 24-hour line + weekly range bars; 30-minute auto refresh; direct and proxy channels race; cold start shows the disk cache first
 - ⏳ **Countdown** — hero and upcoming festivals stay pinned, target cards scroll independently; accepts `2027` / `2027-2` / `2027-2-6` / `3-3` / full date-time
-- ⏰ **Alarms** — multiple alarms, once / weekday repeat, one-off quick countdown, system notifications, catch-up after launch or sleep, two-step delete
+- ⏰ **Alarms** — multiple alarms, once / weekday repeat, one-off quick countdown, system notifications, catch-up after launch or sleep, two-step delete; time accepts `12` / `930` / `0920` plus full-width/half-width shorthand
 - 🛰 **Tray** — closing hides to the tray; right-click menu / double-click restore; global hotkeys are paused in this release (shortcut scheme undecided), and the tray menu still quits
 - 🎒 **Portable** — `config/user_config.json`, `.logs/` and `world_cache.sqlite` all live next to the exe
 - 🎨 **Visuals** — dark "midnight star map", 25%-opacity flying-apsara background, 120 random stars with 5 hexagonal sparkles per round, three font weights, one-switch reduced motion
 
 ### 📥 Download
 
-Grab `AccelWorld_v0.6.8_win_x64.zip` (Alpha) from [Releases](../../releases), unzip anywhere, and run `AccelWorld.exe` — portable, no installer. The first launch creates `config\` and `.logs\` next to the exe; the world-city cache is written to `world_cache.sqlite`. See the bundled `README.md` for details.
+Grab `AccelWorld_v0.6.9_win_x64.zip` from [Releases](../../releases), unzip anywhere, and run `AccelWorld.exe` — portable, no installer. The first launch creates `config\` and `.logs\` next to the exe; the world-city cache is written to `world_cache.sqlite`. See the bundled `README.md` for details.
 
-> ⚠️ Alpha: the exe is unsigned, so Windows SmartScreen may warn; Windows 10 / 11 64-bit only.
+> ⚠️ The exe is unsigned, so Windows SmartScreen may warn; Windows 10 / 11 64-bit only.
 
 ### 🕹️ Quick Start
 
@@ -233,9 +237,10 @@ AccelWorld/
 │   ├── config/static/           # ⚙️ static config (zero hard-coded tokens)
 │   │   ├── base.json            # app parameters + version (single source of truth)
 │   │   ├── ui.json              # fonts / layout / colours
+│   │   ├── i18n/                # zh-CN / en-US strings (build.rs generates Keys)
 │   │   ├── holidays.json        # public holidays
 │   │   └── continents.json      # country/region → continent
-│   ├── data/                    # data tables (weather_codes in production; timezones for tests)
+│   ├── data/                    # data tables (weather_codes / weather_codes_en in production; timezones for tests)
 │   ├── crates/
 │   │   ├── accel-core/          # 🧠 pure business logic (zero GUI deps, enforced by CI)
 │   │   │   └── src/             # interface / types / time_dilation / chinese_calendar /
@@ -272,9 +277,10 @@ AccelWorld/
 
 - ✅ 0.6.0–0.6.7 — Rust rewrite, five pages and system integration, box-based UI, world clock / weather / alarms, app icon
 - ✅ 0.6.8.2 — flying-apsara background + 120 random stars with 5 hexagonal sparkles per round; global hotkeys paused (code version)
-- ✅ 0.6.9.1 — PL038 scoped: gold-ring midnight transition + localisation plan (13 tasks; English keeps CJK text boxes)
 - ✅ v0.6.8 Alpha — first GitHub Release is live ([Release](../../releases/tag/v0.6.8)): tag-triggered automation, VERSIONINFO, portable zip + SHA256
-- ⏳ PL038 — gold-ring midnight colour transition + UI localisation (zh-CN/en-US first)
+- ✅ 0.6.9.1 — PL038 scoped: gold-ring midnight transition + localisation plan (13 tasks; English keeps CJK text boxes)
+- ✅ 0.6.9.2 — PL038 delivered: zh-CN/en-US UI (System / Chinese / English buttons), short error copy, 1s gold-ring midnight transition, flexible alarm time input, short English holiday names
+- ✅ v0.6.9 — full release: bilingual UI + gold-ring midnight transition
 - ⏳ Next — follow `m.milestone.md`
 
 ### 📄 License

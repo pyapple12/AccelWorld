@@ -25,11 +25,12 @@ use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 use accel_core::interface::AppInterface;
-use accel_core::types::FrontendCommand;
+use accel_core::types::{FrontendCommand, Language};
 use egui::{Context, Pos2, Vec2};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::bus::{Bus, PAGE_ORDER, PageId, UiState};
+use crate::i18n::{Keys, t};
 use crate::pages::Pages;
 
 /// 窗口几何 token 基准（base.json；恢复优先用户存档几何，缺档时用本基准）
@@ -128,6 +129,10 @@ pub struct AppHandle {
     last_status: std::time::Instant,
     /// 帧计数（.13 空闲节奏探针）
     pub repaint_count: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// 当前 UI 语言（PL038：切换后重建托盘/标题）
+    last_language: Language,
+    /// PL038 语言切换探针已发起（ACCELWORLD_TEST_LANG_TOGGLE=1）
+    lang_probe_sent: bool,
 }
 
 impl eframe::App for AppHandle {
@@ -145,6 +150,22 @@ impl eframe::App for AppHandle {
             self.startup_missed_sent = true;
         }
         self.bus.drain(&mut self.state);
+        // PL038：语言切换回执落地后同步标题/托盘/重绘
+        self.sync_language(ctx);
+        // PL038 探针：首帧后 1s 切到另一语言；sync_language 应用后自动退出
+        if std::env::var("ACCELWORLD_TEST_LANG_TOGGLE").as_deref() == Ok("1")
+            && !self.lang_probe_sent
+            && self.first_show_done
+            && self.start_time.elapsed() >= std::time::Duration::from_secs(1)
+        {
+            self.lang_probe_sent = true;
+            let next = match self.state.prefs.language {
+                Language::ZhCn => accel_core::types::LanguageMode::EnUs,
+                Language::EnUs => accel_core::types::LanguageMode::ZhCn,
+            };
+            tracing::info!("[LANG_PROBE] request={}", next.as_str());
+            self.bus.send(FrontendCommand::SetLanguage(next));
+        }
         // 节日快照：启动/跨日从后端拉取，前端只读
         refresh_festivals(&self.iface, &mut self.state);
         // PL029：天气城市跟随 hero + 启动/自动刷新节拍
@@ -318,9 +339,17 @@ impl eframe::App for AppHandle {
     }
 }
 
-/// 窗口标题（AGENTS：标题读 version 单一来源）
+/// 窗口标题（AGENTS：标题读 version 单一来源；PL038 产品名按语言）
 fn window_title(version: &str) -> String {
-    format!("天宫时计 · V{version}")
+    window_title_in(accel_core::i18n::language(), version)
+}
+
+/// 指定语言的窗口标题（测试可注入）
+fn window_title_in(language: Language, version: &str) -> String {
+    crate::i18n::fill(
+        accel_core::i18n::tr(language, Keys::WindowTitle),
+        &[("version", version)],
+    )
 }
 
 /// 页 → 导航图标（纯函数可测）
@@ -334,15 +363,20 @@ fn sidebar_icon(page: PageId) -> crate::widgets::icons::Icon {
     }
 }
 
-/// 页 → 导航文字（纯函数可测）
-fn sidebar_label(page: PageId) -> &'static str {
+/// 页 → 导航词条（PL038：dock 短词单源；标题键在 pages::page_title）
+fn sidebar_key(page: PageId) -> Keys {
     match page {
-        PageId::Clock => "时钟",
-        PageId::Countdown => "倒计时",
-        PageId::World => "世界",
-        PageId::Weather => "天气",
-        PageId::Alarm => "闹钟",
+        PageId::Clock => Keys::NavClock,
+        PageId::Countdown => Keys::NavCountdown,
+        PageId::World => Keys::NavWorld,
+        PageId::Weather => Keys::NavWeather,
+        PageId::Alarm => Keys::NavAlarm,
     }
+}
+
+/// 页 → 导航文字（当前语言）
+fn sidebar_label(page: PageId) -> &'static str {
+    t(sidebar_key(page))
 }
 
 impl AppHandle {
@@ -707,6 +741,34 @@ impl AppHandle {
         }
     }
 
+    /// 语言切换同步（PL038）：全局词条语言 → 窗口标题 → 托盘菜单 → 状态文本。
+    /// 首帧 last_language 已初始化，不触发重复重建。
+    fn sync_language(&mut self, ctx: &Context) {
+        let lang = self.state.prefs.language;
+        if lang == self.last_language {
+            return;
+        }
+        self.last_language = lang;
+        accel_core::i18n::set_language(lang);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title(
+            accel_core::static_config::Static::get().version(),
+        )));
+        if let Some(tray) = &self.tray {
+            tray.set_language();
+        }
+        // 强制下一帧刷新托盘悬停/倍率文本
+        self.last_status = std::time::Instant::now() - std::time::Duration::from_secs(2);
+        self.push_tray_status();
+        if self.lang_probe_sent {
+            tracing::info!(
+                "[LANG_PROBE] applied={} title={}",
+                lang.as_str(),
+                window_title(accel_core::static_config::Static::get().version())
+            );
+            self.quit_requested = true;
+        }
+    }
+
     /// 托盘状态推送（悬停文本 = 加速时间 + 倍率；节流 1s；隐藏期同样更新）
     fn push_tray_status(&mut self) {
         let Some(tray) = &self.tray else { return };
@@ -715,9 +777,16 @@ impl AppHandle {
         }
         self.last_status = std::time::Instant::now();
         let tooltip = match &self.state.time {
-            Some(t) => format!("天宫时计 - {} @ {:.0}x", t.custom_time, self.state.rate),
+            Some(info) => crate::i18n::fill(
+                t(Keys::TrayTooltip),
+                &[
+                    ("time", info.custom_time.as_str()),
+                    ("rate", &format!("{:.0}", self.state.rate)),
+                ],
+            ),
             None => format!(
-                "天宫时计 - {}",
+                "{} - {}",
+                crate::i18n::product_name(),
                 accel_core::static_config::Static::get().version()
             ),
         };
@@ -1224,6 +1293,10 @@ pub fn run_with_counter(
     let runtime = Arc::new(build_runtime());
     let iface = Arc::new(AppInterface::new());
 
+    // PL038：首次启动检测系统语言并立即写入；之后只读配置。必须在窗口标题/首帧前完成。
+    let initial_language = iface.ensure_language(crate::platform::locale::system_language());
+    accel_core::i18n::set_language(initial_language);
+
     // 窗口几何恢复（UIR.7）：用户存档 "x,y,w,h" 优先，缺档/非法回退 token 基准；
     // A009 #6：恢复侧自行钳到最小尺寸下限（winit 创建期不施加 min_inner_size 实证）
     // PL017.01：截图探针固定测试几何，不读用户存档；首帧再按当前显示器夹取
@@ -1376,6 +1449,8 @@ pub fn run_with_counter(
                 test_close_loss,
                 last_status: std::time::Instant::now(),
                 repaint_count: counter,
+                last_language: initial_language,
+                lang_probe_sent: false,
             }))
         };
 
@@ -1588,8 +1663,13 @@ mod tests {
             sidebar_icon(PageId::Alarm),
             crate::widgets::icons::Icon::Bell
         );
-        assert_eq!(sidebar_label(PageId::Clock), "时钟");
-        assert_eq!(sidebar_label(PageId::Alarm), "闹钟");
+        assert_eq!(sidebar_key(PageId::Clock), Keys::NavClock);
+        assert_eq!(sidebar_key(PageId::Alarm), Keys::NavAlarm);
+        assert_eq!(accel_core::i18n::tr(Language::ZhCn, Keys::NavClock), "时钟");
+        assert_eq!(
+            accel_core::i18n::tr(Language::EnUs, Keys::NavClock),
+            "Clock"
+        );
     }
 
     #[test]
@@ -1637,7 +1717,14 @@ mod tests {
     #[test]
     fn window_title_reads_version() {
         // FIX013.30：标题版本单一来源，不再固定写死；用合成串避免绑定当前版本
-        assert_eq!(window_title("1.2.3.4"), "天宫时计 · V1.2.3.4");
+        assert_eq!(
+            window_title_in(Language::ZhCn, "1.2.3.4"),
+            "天宫时计 · V1.2.3.4"
+        );
+        assert_eq!(
+            window_title_in(Language::EnUs, "1.2.3.4"),
+            "AccelWorld · V1.2.3.4"
+        );
     }
 
     #[test]

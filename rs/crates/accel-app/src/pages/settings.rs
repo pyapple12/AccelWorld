@@ -2,9 +2,11 @@
 //! 主题/开关/关于行取最高盒并按盒中线对齐；关于保留 20/600 标题 + 2px 横线。
 
 use crate::bus::{Bus, UiState};
+use crate::i18n::{Keys, t};
 use crate::widgets::text_ink::InkKind;
 use crate::widgets::{field, switch};
 use accel_core::types::FrontendCommand;
+use accel_core::types::LanguageMode;
 
 /// 设置页跌落所需实测块高与 token（每次布局现测，不写死阈值）
 #[derive(Clone, Copy)]
@@ -14,6 +16,7 @@ struct SettingsLayoutMetrics {
     group_gap: f32,
     rule_h: f32,
     theme_h: f32,
+    language_h: f32,
     switch_h: f32,
     field_h: f32,
     about_title_h: f32,
@@ -33,6 +36,8 @@ impl SettingsLayoutMetrics {
         debug_assert!(!font || source, "字体行必须跟数据来源一起出现");
         let mut total = self.top_extra
             + self.theme_h
+            + self.group_gap
+            + self.language_h
             + self.group_gap
             + self.switch_h
             + self.group_gap
@@ -140,6 +145,7 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
         group_gap,
         rule_h,
         theme_h: theme_row_h,
+        language_h: theme_row_h,
         switch_h: switch_row_h,
         field_h,
         about_title_h: section_h,
@@ -164,7 +170,19 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
 
     // 主题块：主题盒 / 子夜星图盒，取高者，盒中线对齐
     let rect = stack.next_with_gap(ui, theme_row_h, group_gap);
-    row_box(ui, rect, "主题", "子夜星图（深色）", &ink);
+    row_box(
+        ui,
+        rect,
+        t(Keys::SettingsTheme),
+        t(Keys::SettingsThemeValue),
+        &ink,
+    );
+
+    // 语言块（PL038.14）：系统 / 中文 / 英文三按钮，选中亮起；经总线落盘
+    let rect = stack.next_with_gap(ui, theme_row_h, group_gap);
+    if let Some(mode) = language_row(ui, rect, state, &ink) {
+        bus.send(FrontendCommand::SetLanguage(mode));
+    }
 
     // 减少动效块：标题盒 / 开关盒，取高者，盒中线对齐
     let rect = stack.next_with_gap(ui, switch_row_h, group_gap);
@@ -173,7 +191,7 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
             switch_row(
                 ui,
                 rect,
-                "减少动效",
+                t(Keys::SettingsReduceMotion),
                 "settings_reduce_motion",
                 state.reduce_motion,
                 &ink,
@@ -191,7 +209,7 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
             switch_row(
                 ui,
                 rect,
-                "使用代理服务器",
+                t(Keys::SettingsProxy),
                 "settings_weather_use_proxy",
                 state.proxy_draft.enabled,
                 &ink,
@@ -217,8 +235,8 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
             ui.set_opacity(if proxy_enabled { 1.0 } else { 0.45 });
             field::show_fixed(
                 ui,
-                "代理服务器",
-                "留空=跟随系统代理",
+                t(Keys::SettingsProxyServer),
+                t(Keys::SettingsProxyPh),
                 &mut state.proxy_draft.server,
                 rect.width(),
             )
@@ -240,7 +258,7 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     // 关于：标题盒 + 10 + 2px 横线；无标题时只剩横线
     let rect = stack.next(ui, about_block_h);
     if plan.show_about_title {
-        section_title(ui, rect, "关于", rule_h, &ink);
+        section_title(ui, rect, t(Keys::SettingsAbout), rule_h, &ink);
     } else {
         let offset = collapsed_rule_offset(ui, section_h + row_gap);
         section_rule(ui, rect, rule_h, offset);
@@ -249,16 +267,22 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
     let version = accel_core::static_config::Static::get()
         .version()
         .to_string();
-    row_box(ui, rect, "版本", &version, &ink);
+    row_box(ui, rect, t(Keys::SettingsVersion), &version, &ink);
     let mut last_row = rect;
     if plan.show_source {
         let rect = stack.next(ui, source_row_h);
-        row_box(ui, rect, "数据来源", "Open-Meteo", &ink);
+        row_box(ui, rect, t(Keys::SettingsSource), "Open-Meteo", &ink);
         last_row = rect;
     }
     if plan.show_font {
         let rect = stack.next(ui, font_row_h);
-        row_box(ui, rect, "字体", "MiSans / Barlow Medium (OFL)", &ink);
+        row_box(
+            ui,
+            rect,
+            t(Keys::SettingsFont),
+            "MiSans / Barlow Medium (OFL)",
+            &ink,
+        );
         last_row = rect;
     }
 
@@ -270,8 +294,8 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
         egui::vec2(last_row.width(), brand_h),
     );
     let _ = ui.allocate_rect(brand_rect, egui::Sense::hover());
-    let brand_ink =
-        crate::widgets::text_ink::measure(ui, "天宫时计 · 子夜星图", &meta_font, InkKind::Cjk);
+    let brand = t(Keys::SettingsBrand);
+    let brand_ink = crate::widgets::text_ink::measure(ui, brand, &meta_font, InkKind::Cjk);
     // 由 Pages 的抽屉正文统一裁剪：超出抽屉内容底在边界处消失，不穿过面板
     ui.painter().text(
         egui::pos2(
@@ -279,7 +303,7 @@ pub fn ui(ui: &mut egui::Ui, state: &mut UiState, bus: &Bus) {
             brand_ink.top_for_bottom(brand_rect.bottom()),
         ),
         egui::Align2::RIGHT_TOP,
-        "天宫时计 · 子夜星图",
+        brand,
         meta_font,
         ink.meta,
     );
@@ -343,7 +367,8 @@ fn section_rule(ui: &egui::Ui, rect: egui::Rect, rule_h: f32, offset: f32) {
 
 /// 只读行盒：左标签、右值各自成盒；行高由调用方取最高盒，两个盒按中线对齐
 fn row_box(ui: &egui::Ui, rect: egui::Rect, label: &str, value: &str, ink: &crate::theme::Ink) {
-    let painter = ui.painter().with_clip_rect(rect);
+    // PL038.14：文字盒不是裁切边界；不加行盒 clip，英文 g/p/y 下探允许画出盒底
+    let painter = ui.painter();
     let label_font = crate::theme::font_regular(crate::theme::font_size("body"));
     let value_font = crate::theme::font_regular(crate::theme::font_size("meta"));
     let value_kind = crate::widgets::text_metrics::kind_for(&value_font, value);
@@ -367,6 +392,126 @@ fn row_box(ui: &egui::Ui, rect: egui::Rect, label: &str, value: &str, ink: &crat
         value_font,
         ink.muted,
     );
+}
+
+/// 语言行（PL038.14）：左“语言”，右三枚分段按钮（系统 / 中文 / 英文；
+/// 英文界面 SYS / CN / EN）；选中项亮起；点击返回要切换的模式。
+fn language_row(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    state: &UiState,
+    ink: &crate::theme::Ink,
+) -> Option<LanguageMode> {
+    let label_font = crate::theme::font_regular(crate::theme::font_size("body"));
+    let btn_font = crate::theme::font_medium(crate::theme::font_size("meta"));
+    let label = t(Keys::SettingsLanguage);
+    let label_ink = crate::widgets::text_ink::measure(ui, label, &label_font, InkKind::Cjk);
+    let label_bottom = rect.center().y + label_ink.h / 2.0;
+    ui.painter().text(
+        egui::pos2(rect.left(), label_ink.top_for_bottom(label_bottom)),
+        egui::Align2::LEFT_TOP,
+        label,
+        label_font.clone(),
+        ink.body,
+    );
+
+    let options = [
+        (LanguageMode::System, t(Keys::SettingsLanguageSystem)),
+        (LanguageMode::ZhCn, t(Keys::SettingsLanguageZh)),
+        (LanguageMode::EnUs, t(Keys::SettingsLanguageEn)),
+    ];
+    let pad_x = crate::theme::spacing_f32("sm");
+    let gap = crate::theme::spacing_f32("xs");
+    let btn_h = crate::widgets::text_metrics::height(ui.ctx(), &btn_font, InkKind::Cjk) + 2.0 * gap;
+    let max_text_w = options
+        .iter()
+        .map(|(_, text)| {
+            ui.painter()
+                .layout_no_wrap(text.to_string(), btn_font.clone(), ink.body)
+                .rect
+                .width()
+        })
+        .fold(0.0_f32, f32::max);
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), label_font.clone(), ink.body)
+        .rect
+        .width();
+    let group_w = 3.0 * (max_text_w + 2.0 * pad_x) + 2.0 * gap;
+    let group_left = (rect.right() - group_w).max(rect.left() + label_w + gap);
+    let btn_w = ((rect.right() - group_left - 2.0 * gap) / 3.0).max(1.0);
+    let btn_top = rect.center().y - btn_h / 2.0;
+    let accent = crate::theme::accent_color();
+    let mut clicked = None;
+    for (i, (mode, text)) in options.iter().enumerate() {
+        let cell = egui::Rect::from_min_size(
+            egui::pos2(group_left + i as f32 * (btn_w + gap), btn_top),
+            egui::vec2(btn_w, btn_h),
+        );
+        let selected = state.prefs.language_mode == *mode;
+        let resp = ui
+            .interact(
+                cell,
+                egui::Id::unique(("settings_language", mode.as_str())),
+                egui::Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let hover = resp.hovered() || resp.has_focus();
+        let fill = if selected {
+            crate::theme::with_alpha(accent, 30)
+        } else if hover {
+            crate::theme::hover_bg()
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        if fill != egui::Color32::TRANSPARENT {
+            ui.painter().rect_filled(
+                cell,
+                egui::epaint::CornerRadius::same((btn_h / 2.0) as u8),
+                fill,
+            );
+        }
+        ui.painter().rect_stroke(
+            cell,
+            egui::epaint::CornerRadius::same((btn_h / 2.0) as u8),
+            egui::Stroke::new(
+                1.0,
+                if selected {
+                    accent
+                } else if hover {
+                    crate::theme::border_strong_color()
+                } else {
+                    crate::theme::border_color()
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+        let color = if selected {
+            accent
+        } else if hover {
+            ink.body
+        } else {
+            ink.muted
+        };
+        let text_y = crate::widgets::text_ink::top_for_center(
+            ui,
+            text,
+            &btn_font,
+            InkKind::Cjk,
+            cell.center().y,
+        );
+        ui.painter().text(
+            egui::pos2(cell.center().x, text_y),
+            egui::Align2::CENTER_TOP,
+            text,
+            btn_font.clone(),
+            color,
+        );
+        if crate::widgets::interaction::clicked_or_keyboard(ui, &resp) {
+            clicked = Some(*mode);
+        }
+    }
+    clicked
 }
 
 /// 单行开关行：左侧标题盒、右侧开关盒，盒中线对齐；只有开关本体可点
@@ -409,6 +554,7 @@ mod tests {
             group_gap: 4.0,
             rule_h: 1.0,
             theme_h: 3.0,
+            language_h: 3.0,
             switch_h: 4.0,
             field_h: 5.0,
             about_title_h: 6.0,
@@ -487,8 +633,8 @@ mod tests {
 }
 
 // ===== src/pages/settings.rs 说明区 =====
-// 输入：UiState（reduce_motion / weather 代理偏好）；输出：UI 偏好与 SetWeatherProxy 命令
-// 逻辑步骤：页头横线 20 → 主题块 → 20 → 减少动效块 → 20 → 代理开关行 → 10 →
+// 输入：UiState（reduce_motion / weather 代理偏好 / 语言）；输出：UI 偏好、SetWeatherProxy / SetLanguage 命令
+// 逻辑步骤：页头横线 20 → 主题块 → 20 → 语言行 → 20 → 减少动效块 → 20 → 代理开关行 → 10 →
 //   代理字段（label 5 输入）→ 20 → 关于标题 10 + 2px 横线 → 10 → 版本/数据来源/字体
 //   → 浮动间隔（最小 20；最后一档 20→10）→ 天宫时计块（右对齐，距抽屉底 20）
 // 设计理由（PL017/PL032）：设置页与其余抽屉页同构；PL032 按块盒子化——每行取最高盒、

@@ -2,7 +2,8 @@
 //! hero = 下一个春节/选中节日（不与列表重复：列表只列自定义目标）+ 目标行卡；
 //! 添加表单常驻页脚，目标再多也够得着。纯逻辑（校验/最近目标/派生）保持可测。
 
-use crate::tools::countdown::format_remaining;
+use crate::i18n::{Keys, t};
+use crate::tools::countdown::remaining_parts;
 use crate::widgets::text_ink::{self, InkKind};
 use crate::widgets::{digits, field, icons, text_fit};
 use accel_core::types::FrontendCommand;
@@ -64,19 +65,44 @@ pub fn validate_add(
 }
 
 /// 加号校验错误
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddErr {
     Empty,
     Dup,
     NotYet,
 }
 
-impl std::fmt::Display for AddErr {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+/// 页脚草稿错误（PL038：只存错误类型，文案按当前语言查词条）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftError {
+    NameEmpty,
+    Dup,
+    NotYet,
+    LocalMissing,
+    TimeEmpty,
+    BadFormat,
+}
+
+impl DraftError {
+    /// 错误短句（词条；不把内部细节塞进 UI）
+    pub fn text(self) -> &'static str {
         match self {
-            AddErr::Empty => write!(f, "名称不能为空"),
-            AddErr::Dup => write!(f, "同名目标已存在"),
-            AddErr::NotYet => write!(f, "必须晚于当前时刻"),
+            DraftError::NameEmpty => t(Keys::CountdownErrNameEmpty),
+            DraftError::Dup => t(Keys::CountdownErrDup),
+            DraftError::NotYet => t(Keys::CountdownErrNotYet),
+            DraftError::LocalMissing => t(Keys::CountdownErrLocalMissing),
+            DraftError::TimeEmpty => t(Keys::CountdownErrTimeEmpty),
+            DraftError::BadFormat => t(Keys::CountdownErrBadFormat),
+        }
+    }
+}
+
+impl From<AddErr> for DraftError {
+    fn from(e: AddErr) -> Self {
+        match e {
+            AddErr::Empty => DraftError::NameEmpty,
+            AddErr::Dup => DraftError::Dup,
+            AddErr::NotYet => DraftError::NotYet,
         }
     }
 }
@@ -124,7 +150,7 @@ impl crate::pages::Page for crate::pages::CountdownPage {
                 state
                     .spring_festival
                     .and_then(|d| d.and_hms_opt(0, 0, 0))
-                    .map(|at| ("春节".to_string(), at))
+                    .map(|at| (t(Keys::CountdownSpring).to_string(), at))
             });
 
         // 页脚高度：字段实际行高 + footer_gap + 按钮实际行高 + footer_bottom
@@ -268,8 +294,8 @@ impl crate::pages::Page for crate::pages::CountdownPage {
                         crate::widgets::empty::card_at(
                             ui,
                             card,
-                            "还没有自定义目标",
-                            "在下方填写名称与时刻",
+                            t(Keys::CountdownEmptyTitle),
+                            t(Keys::CountdownEmptyBody),
                         );
                     }
                 });
@@ -325,7 +351,7 @@ fn draw_festivals(
     ink: &crate::theme::Ink,
 ) -> Option<(NaiveDate, String)> {
     let font = crate::theme::font_regular(crate::theme::font_size("meta"));
-    let label = "近期节日";
+    let label = t(Keys::CountdownFestivals);
     let label_w = ui
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), ink.muted)
@@ -351,9 +377,13 @@ fn draw_festivals(
         ink.muted,
     );
 
-    let widths: Vec<f32> = items
+    let display_names: Vec<String> = items
         .iter()
-        .map(|(_, name)| {
+        .map(|(_, name)| crate::i18n::holiday_name(name))
+        .collect();
+    let widths: Vec<f32> = display_names
+        .iter()
+        .map(|name| {
             ui.painter()
                 .layout_no_wrap(name.clone(), font.clone(), ink.body)
                 .rect
@@ -395,7 +425,7 @@ fn draw_festivals(
         ui.painter().text(
             egui::pos2(x, text_y),
             egui::Align2::LEFT_TOP,
-            name,
+            &display_names[i],
             font.clone(),
             accent,
         );
@@ -435,7 +465,8 @@ fn draw_empty_cta(
     _ink: &crate::theme::Ink,
 ) {
     let font = crate::theme::font_medium(crate::theme::font_size("body"));
-    let cta_ink = text_ink::measure(ui, "添加第一个目标", &font, InkKind::Cjk);
+    let cta = t(Keys::CountdownCta);
+    let cta_ink = text_ink::measure(ui, cta, &font, InkKind::Cjk);
     let resp = ui.interact(
         rect,
         egui::Id::unique("countdown_empty_cta"),
@@ -444,7 +475,7 @@ fn draw_empty_cta(
     ui.painter().text(
         egui::pos2(rect.center().x, cta_ink.top_for_bottom(rect.bottom())),
         egui::Align2::CENTER_TOP,
-        "添加第一个目标",
+        cta,
         font,
         crate::theme::accent_color(),
     );
@@ -509,9 +540,10 @@ fn draw_hero(
     let pad_y = crate::theme::layout_f32("hero_pad_y");
     let line_gap = crate::theme::layout_f32("hero_line_gap");
     let text_gap = crate::theme::spacing_f32("sm");
-    let label_ink = text_ink::measure(ui, "下一个节日", &label_font, InkKind::Cjk);
-    let name_ink = text_ink::measure(ui, name, &name_font, InkKind::Cjk);
-    let date_prefix = "到期日：";
+    let label_ink = text_ink::measure(ui, t(Keys::CountdownHero), &label_font, InkKind::Cjk);
+    let name_display = crate::i18n::holiday_name(name);
+    let name_ink = text_ink::measure(ui, &name_display, &name_font, InkKind::Cjk);
+    let date_prefix = t(Keys::CountdownDue);
     let date_value = at.format("%Y-%m-%d %H:%M").to_string();
     let date_prefix_w = ui
         .painter()
@@ -520,30 +552,27 @@ fn draw_hero(
         .width();
     let date_value_w = digits::text_width(ui.painter(), &date_value, &date_digit_font);
 
-    let (value_text, ended) = format_remaining(at, now);
-    let (day_text, time_text) = if ended {
-        ("", "")
-    } else {
-        value_text
-            .split_once('天')
-            .map(|(d, t)| (d, t.trim()))
-            .unwrap_or((value_text.as_str(), ""))
-    };
+    let (days, time_text, ended) = remaining_parts(at, now);
+    let day_text = format!("{days:02}");
+    let day_unit = t(Keys::CommonDayUnit);
+    let ended_text = t(Keys::CountdownEnded);
+    let hero_label = t(Keys::CountdownHero);
     let remain_font = crate::theme::font_regular(crate::theme::font_size("title"));
     let value_font = crate::theme::font_semibold(crate::theme::font_size("title"));
     let digit_font = digits::digit_font(crate::theme::font_size("title"));
+    let remain_label = t(Keys::CountdownRemaining);
     let remain_w = ui
         .painter()
-        .layout_no_wrap("还剩".to_string(), remain_font.clone(), ink.strong)
+        .layout_no_wrap(remain_label.to_string(), remain_font.clone(), ink.strong)
         .rect
         .width();
     // 固定留 3 位：天数槽宽按 000 算死，2 位时左侧空 1 槽，秒数变化不抖
     let day_template_w = digits::text_width(ui.painter(), "000", &digit_font);
-    let day_actual_w = digits::text_width(ui.painter(), day_text, &digit_font);
+    let day_actual_w = digits::text_width(ui.painter(), &day_text, &digit_font);
     let time_w = digits::text_width(ui.painter(), "00:00:00", &digit_font);
     let tian_w = ui
         .painter()
-        .layout_no_wrap("天".to_string(), value_font.clone(), ink.strong)
+        .layout_no_wrap(day_unit.to_string(), value_font.clone(), ink.strong)
         .rect
         .width();
 
@@ -571,14 +600,14 @@ fn draw_hero(
     let label_y = label_ink.top_for_bottom(line_bottom);
     let label_w = ui
         .painter()
-        .layout_no_wrap("下一个节日".to_string(), label_font.clone(), ink.muted)
+        .layout_no_wrap(hero_label.to_string(), label_font.clone(), ink.muted)
         .rect
         .width();
     crate::layout_probe::rect(ui, "cd.hero", rect);
     crate::layout_probe::text(
         ui,
         "cd.hero_label",
-        "下一个节日",
+        hero_label,
         &label_font,
         InkKind::Cjk,
         egui::pos2(rect.left() + pad_x, label_y),
@@ -587,7 +616,7 @@ fn draw_hero(
     crate::layout_probe::text(
         ui,
         "cd.hero_name",
-        name,
+        &name_display,
         &name_font,
         InkKind::Cjk,
         egui::pos2(rect.left() + pad_x + label_w + text_gap, name_y),
@@ -596,14 +625,14 @@ fn draw_hero(
     painter.text(
         egui::pos2(rect.left() + pad_x, label_y),
         egui::Align2::LEFT_TOP,
-        "下一个节日",
+        hero_label,
         label_font,
         crate::theme::accent_color(),
     );
     painter.text(
         egui::pos2(rect.left() + pad_x + label_w + text_gap, name_y),
         egui::Align2::LEFT_TOP,
-        name,
+        &name_display,
         name_font,
         ink.strong,
     );
@@ -639,23 +668,24 @@ fn draw_hero(
     if ended {
         let text_w = ui
             .painter()
-            .layout_no_wrap(value_text.clone(), value_font.clone(), ink.danger)
+            .layout_no_wrap(ended_text.to_string(), value_font.clone(), ink.danger)
             .rect
             .width();
-        let y = text_ink::top_for_center(ui, &value_text, &value_font, InkKind::Cjk, center_y);
+        let y = text_ink::top_for_center(ui, ended_text, &value_font, InkKind::Cjk, center_y);
         painter.text(
             egui::pos2(right - text_w, y),
             egui::Align2::LEFT_TOP,
-            &value_text,
+            ended_text,
             value_font,
             ink.danger,
         );
     } else {
-        let remain_y = text_ink::top_for_center(ui, "还剩", &remain_font, InkKind::Cjk, center_y);
+        let remain_y =
+            text_ink::top_for_center(ui, remain_label, &remain_font, InkKind::Cjk, center_y);
         painter.text(
             egui::pos2(remain_box.left(), remain_y),
             egui::Align2::LEFT_TOP,
-            "还剩",
+            remain_label,
             remain_font,
             crate::theme::accent_color(),
         );
@@ -663,15 +693,15 @@ fn draw_hero(
             &painter,
             day_box.bottom(),
             day_box.right() - day_actual_w / 2.0,
-            day_text,
+            &day_text,
             &digit_font,
             ink.strong,
         );
-        let tian_y = text_ink::top_for_center(ui, "天", &value_font, InkKind::Cjk, center_y);
+        let tian_y = text_ink::top_for_center(ui, day_unit, &value_font, InkKind::Cjk, center_y);
         painter.text(
             egui::pos2(tian_box.left(), tian_y),
             egui::Align2::LEFT_TOP,
-            "天",
+            day_unit,
             value_font.clone(),
             ink.strong,
         );
@@ -679,7 +709,7 @@ fn draw_hero(
             &painter,
             time_box.bottom(),
             time_box.center().x,
-            time_text,
+            &time_text,
             &digit_font,
             ink.strong,
         );
@@ -738,7 +768,7 @@ fn draw_hero(
         },
     );
     icon_resp
-        .on_hover_text("来年春节")
+        .on_hover_text(t(Keys::CountdownSpringTooltip))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
 }
@@ -773,18 +803,21 @@ fn draw_target_row(
     let border = crate::theme::layout_f64("card_border");
     let trash_gap = crate::theme::layout_f32("card_trash_gap");
     // 先算右侧剩余时间块宽度，名称盒只能用到它的左缘（FIX013.31）
-    let (text, ended) = format_remaining(at, now);
+    let (days, time_text, ended) = remaining_parts(at, now);
+    let day_text = format!("{days:02}");
+    let day_unit = t(Keys::CommonDayUnit);
+    let ended_text = t(Keys::CountdownEnded);
     let gap = crate::theme::layout_f32("countdown_unit_gap");
     let day_template_w = digits::text_width(ui.painter(), "000", &time_font);
     let time_w = digits::text_width(ui.painter(), "00:00:00", &time_font);
     let tian_w = ui
         .painter()
-        .layout_no_wrap("天".to_string(), tian_font.clone(), ink.muted)
+        .layout_no_wrap(day_unit.to_string(), tian_font.clone(), ink.muted)
         .rect
         .width();
     let ended_w = if ended {
         ui.painter()
-            .layout_no_wrap(text.clone(), tian_font.clone(), ink.danger)
+            .layout_no_wrap(ended_text.to_string(), tian_font.clone(), ink.danger)
             .rect
             .width()
     } else {
@@ -891,20 +924,22 @@ fn draw_target_row(
             egui::pos2(value_right - ended_w, value_center - tian_h / 2.0),
             egui::vec2(ended_w, tian_h),
         );
-        let y = text_ink::top_for_center(ui, &text, &tian_font, InkKind::Cjk, ended_box.center().y);
+        let y = text_ink::top_for_center(
+            ui,
+            ended_text,
+            &tian_font,
+            InkKind::Cjk,
+            ended_box.center().y,
+        );
         ui.painter().text(
             egui::pos2(ended_box.left(), y),
             egui::Align2::LEFT_TOP,
-            &text,
+            ended_text,
             tian_font.clone(),
             ink.danger,
         );
     } else {
-        let (day_text, time_text) = text
-            .split_once('天')
-            .map(|(d, t)| (d, t.trim()))
-            .unwrap_or((text.as_str(), ""));
-        let day_actual_w = digits::text_width(ui.painter(), day_text, &time_font);
+        let day_actual_w = digits::text_width(ui.painter(), &day_text, &time_font);
         let time_box = egui::Rect::from_min_size(
             egui::pos2(value_right - time_w, value_center - time_h / 2.0),
             egui::vec2(time_w, time_h),
@@ -924,28 +959,28 @@ fn draw_target_row(
             ui.painter(),
             day_box.bottom(),
             day_box.right() - day_actual_w / 2.0,
-            day_text,
+            &day_text,
             &time_font,
             ink.muted,
         );
         if crate::layout_probe::layout_on() {
-            let y = text_ink::measure(ui, day_text, &time_font, InkKind::Digits)
+            let y = text_ink::measure(ui, &day_text, &time_font, InkKind::Digits)
                 .top_for_bottom(day_box.bottom());
             crate::layout_probe::ink(
                 ui,
                 "cd.row_day_ink",
-                day_text,
+                &day_text,
                 &time_font,
                 egui::pos2(day_box.right() - day_actual_w, y),
                 egui::Align2::LEFT_TOP,
             );
         }
         let tian_y =
-            text_ink::top_for_center(ui, "天", &tian_font, InkKind::Cjk, tian_box.center().y);
+            text_ink::top_for_center(ui, day_unit, &tian_font, InkKind::Cjk, tian_box.center().y);
         ui.painter().text(
             egui::pos2(tian_box.left(), tian_y),
             egui::Align2::LEFT_TOP,
-            "天",
+            day_unit,
             tian_font,
             ink.muted,
         );
@@ -963,17 +998,17 @@ fn draw_target_row(
             ui.painter(),
             time_box.bottom(),
             time_box.center().x,
-            time_text,
+            &time_text,
             &time_font,
             ink.muted,
         );
         if crate::layout_probe::layout_on() {
-            let y = text_ink::measure(ui, time_text, &time_font, InkKind::Digits)
+            let y = text_ink::measure(ui, &time_text, &time_font, InkKind::Digits)
                 .top_for_bottom(time_box.bottom());
             crate::layout_probe::ink(
                 ui,
                 "cd.row_time_ink",
-                time_text,
+                &time_text,
                 &time_font,
                 egui::pos2(time_box.left(), y),
                 egui::Align2::LEFT_TOP,
@@ -1022,9 +1057,9 @@ fn draw_target_row(
     }
     let del = del
         .on_hover_text(if armed {
-            "再次点击确认移除"
+            t(Keys::CountdownDeleteArmed)
         } else {
-            "删除目标"
+            t(Keys::CountdownDelete)
         })
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if crate::widgets::interaction::clicked_or_keyboard(ui, &del) {
@@ -1097,15 +1132,15 @@ fn draw_footer(
         ui.spacing_mut().item_spacing.x = 0.0;
         name_resp = Some(field::show_fixed(
             ui,
-            "目标名称",
-            "例如 项目发布",
+            t(Keys::CountdownFieldName),
+            t(Keys::CountdownFieldNamePh),
             &mut state.countdown_draft_name,
             name_w,
         ));
         ui.add_space(gap);
         at_resp = Some(field::show_fixed(
             ui,
-            "目标时刻",
+            t(Keys::CountdownFieldAt),
             "YYYY-MM-DD HH:MM",
             &mut state.countdown_draft_at,
             at_w,
@@ -1118,7 +1153,7 @@ fn draw_footer(
         state.countdown_pending_add = None;
     }
     // FIX017.01：校验放在输入框绘制之后——同帧 IME/粘贴提交必须使用当前草稿
-    let (err_msg, local_at) = evaluate_footer_draft(
+    let (draft_err, local_at) = evaluate_footer_draft(
         &state.countdown_draft_name,
         &state.countdown_draft_at,
         *now,
@@ -1128,7 +1163,7 @@ fn draw_footer(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space((avail - button_w).max(0.0));
-        let add = crate::widgets::primary_button::show(ui, "添加", button_w);
+        let add = crate::widgets::primary_button::show(ui, t(Keys::CountdownAdd), button_w);
         do_add = crate::widgets::interaction::clicked_or_keyboard(ui, &add);
     });
     // 回车：单行 TextEdit 会先 lost_focus，所以按 lost_focus + Enter 判断
@@ -1152,13 +1187,13 @@ fn draw_footer(
         state.focus_countdown_name = false;
     }
     if do_add {
-        *time_error = !err_msg.is_empty();
+        *time_error = draft_err.is_some();
     }
-    if do_add && !err_msg.is_empty() {
-        tracing::warn!("倒计时添加失败: {err_msg}");
+    if do_add && let Some(err) = draft_err {
+        tracing::warn!("倒计时添加失败: {err:?}");
     }
     if do_add
-        && err_msg.is_empty()
+        && draft_err.is_none()
         && state.countdown_pending_add.is_none()
         && let Some(local) = local_at
     {
@@ -1172,18 +1207,16 @@ fn draw_footer(
         state.list_pulse = Some((format!("countdown:{name}"), std::time::Instant::now()));
     }
     if *time_error {
-        let msg = if err_msg.is_empty() {
-            "输入错误！"
-        } else {
-            err_msg.as_str()
-        };
+        let msg = draft_err
+            .map(DraftError::text)
+            .unwrap_or(t(Keys::CountdownErrInput));
         let font = crate::theme::font_semibold(crate::theme::font_size("meta"));
         let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
         let label_h = crate::widgets::text_metrics::height(ui.ctx(), &font, InkKind::Cjk);
         // FIX016.03：只占用「目标时刻」标签右侧空间，长文案先 fit 再画
         let time_label_w = ui
             .painter()
-            .layout_no_wrap("目标时刻".to_string(), label_font, ink.muted)
+            .layout_no_wrap(t(Keys::CountdownFieldAt).to_string(), label_font, ink.muted)
             .rect
             .width();
         let err_max_w = (at_w - time_label_w - gap).max(0.0);
@@ -1218,13 +1251,13 @@ fn draw_footer(
 }
 
 /// 页脚草稿校验（FIX017.01）：调用方必须在输入框绘制之后求值，
-/// 保证同帧 IME/粘贴提交使用当前草稿；返回 (错误文案, 目标时刻)。
+/// 保证同帧 IME/粘贴提交使用当前草稿；返回 (错误类型, 目标时刻)。
 fn evaluate_footer_draft(
     name: &str,
     at_text: &str,
     now: NaiveDateTime,
     targets: &[(String, NaiveDateTime)],
-) -> (String, Option<chrono::DateTime<chrono::Local>>) {
+) -> (Option<DraftError>, Option<chrono::DateTime<chrono::Local>>) {
     let draft_at_empty = at_text.trim().is_empty();
     let draft_name_empty = name.trim().is_empty();
     match accel_core::countdown_input::parse_target_text(at_text, now) {
@@ -1232,21 +1265,21 @@ fn evaluate_footer_draft(
             let names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
             match validate_add(name, at, now, &names) {
                 Ok(()) => match local_from_naive(at) {
-                    Some(local) => (String::new(), Some(local)),
-                    None => ("本地时刻不存在".to_string(), None),
+                    Some(local) => (None, Some(local)),
+                    None => (Some(DraftError::LocalMissing), None),
                 },
-                Err(e) => (e.to_string(), None),
+                Err(e) => (Some(e.into()), None),
             }
         }
         None if draft_at_empty => (
-            if draft_name_empty {
-                "名称不能为空".to_string()
+            Some(if draft_name_empty {
+                DraftError::NameEmpty
             } else {
-                "请填写目标时刻".to_string()
-            },
+                DraftError::TimeEmpty
+            }),
             None,
         ),
-        None => ("时刻格式不支持".to_string(), None),
+        None => (Some(DraftError::BadFormat), None),
     }
 }
 
@@ -1307,7 +1340,7 @@ mod tests {
         let now = at(2026, 3, 1, 9);
         let (err_a, a) = evaluate_footer_draft("发布", "2027-05-01 10:00", now, &[]);
         let (err_b, b) = evaluate_footer_draft("发布", "2027-05-01 11:00", now, &[]);
-        assert!(err_a.is_empty() && err_b.is_empty());
+        assert!(err_a.is_none() && err_b.is_none());
         assert_ne!(a, b, "校验必须读取当前传入的时刻文本");
     }
 

@@ -4,6 +4,7 @@
 use accel_core::types::FrontendCommand;
 
 use crate::bus::{Bus, PageId, ProxyDraft, UiState};
+use crate::i18n::{Keys, t as tr};
 
 // 页面子模块（各页 impl Page 在本文件内通过 include 的子模块实体落地）
 pub mod alarm;
@@ -187,7 +188,7 @@ impl Pages {
                             egui::StrokeKind::Inside,
                         );
                         let (title, subtitle) = if self.drawer_settings {
-                            ("设置", None)
+                            (tr(Keys::PageSettings), None)
                         } else {
                             (page_title(self.drawer_page), None)
                         };
@@ -244,14 +245,14 @@ impl Pages {
     }
 }
 
-/// 抽屉页标题（结构即信息；PL017 页头）
+/// 抽屉页标题（结构即信息；PL017 页头；PL038 按语言）
 pub fn page_title(page: PageId) -> &'static str {
     match page {
-        PageId::Clock => "时钟",
-        PageId::Countdown => "倒计时",
-        PageId::World => "世界时钟",
-        PageId::Weather => "天气",
-        PageId::Alarm => "闹钟",
+        PageId::Clock => tr(Keys::PageClock),
+        PageId::Countdown => tr(Keys::PageCountdown),
+        PageId::World => tr(Keys::PageWorld),
+        PageId::Weather => tr(Keys::PageWeather),
+        PageId::Alarm => tr(Keys::PageAlarm),
     }
 }
 

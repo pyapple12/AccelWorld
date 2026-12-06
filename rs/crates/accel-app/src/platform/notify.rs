@@ -1,28 +1,27 @@
 //! 系统通知（tauri-winrt-notification 集成，PL015.02）
 //! 两调用点：闹钟触发 / 配置保存失败；失败仅日志不阻塞（行为无损纪律）
 
+use crate::i18n::{Keys, t};
+
 // AUMID（应用用户模型 ID：通知中心归组标识；NSIS 快捷方式安装后归组显示）
 #[cfg(windows)]
 const APP_ID: &str = "AccelWorld";
 
-/// 闹钟触发通知（title=闹钟；body=HH:MM · 标签，空标签回退默认文案）
+/// 闹钟触发通知（title=闹钟；body=HH:MM · 标签，空标签回退默认文案；PL038 按当前语言）
 pub fn notify_alarm(label: &str, time: &str) -> bool {
     let body = if label.trim().is_empty() {
-        "闹钟时间到".to_string()
+        t(Keys::AlarmNotifyTimeUp).to_string()
     } else {
         label.to_string()
     };
-    show("闹钟", &format!("{time} · {body}"))
+    show(t(Keys::AlarmNotifyTitle), &format!("{time} · {body}"))
 }
 
-/// 配置保存失败通知（日志目录读 base.logs_dir token）
+/// 配置保存失败通知（PL038：短句，不显示日志路径）
 pub fn notify_save_failed() -> bool {
-    let logs = accel_core::static_config::Static::get()
-        .base_str("logs_dir")
-        .trim_end_matches(['/', '\\']);
     show(
-        "配置保存失败",
-        &format!("设置未能写入磁盘，请查阅 {logs}/ 日志"),
+        t(Keys::NotifySaveFailedTitle),
+        t(Keys::NotifySaveFailedBody),
     )
 }
 

@@ -68,11 +68,21 @@
 
 ### 系统要求
 
-Windows 10 / 11（64 位）。Alpha 版 exe **未签名**，Windows SmartScreen 可能提示；选择「更多信息 → 仍要运行」即可。绿色版无需安装，也不写入系统目录。
+Windows 10 / 11（64 位）。exe **未签名**，Windows SmartScreen 可能提示；选择「更多信息 → 仍要运行」即可。绿色版无需安装，也不写入系统目录。
 
 ---
 
 ## 更新日志
+
+### v0.6.9（2026-12-06）
+
+- **中英双语**：新增 `zh-CN` / `en-US` 界面；设置页语言行三按钮「系统 / 中文 / 英文」（英文 `SYS / CN / EN`），系统模式每次启动跟随系统，中文/英文永久固定；
+- **金圈跨日**：日界 1 秒从尾色平滑过渡回首色，不再硬切；
+- **错误短文案**：保存失败 / 网络不可用 / 输入无效等短句，原始错误只进日志；
+- **本地化**：世界城市主副名、天气描述、日期周几按语言切换；公共节日使用短英文名；英文世界搜索隐藏 country/admin1；农历等无英文 API 的内容回退中文；
+- **闹钟细节**：时间支持 `12` / `930` / `0920` / `9：12` / `1234` / `12：34` 与全角半角；英文重复圆按钮 10px + Latin 盒；未命名默认标签显示 `New alarm`；
+- **其他**：中文「加速」显示为「天宫」；空态虚线内缩 1px；天气底部留白 20px；英文标签沿用中文文字盒，布局几何零变化；
+- **已知**：英文垂直观感可能略偏；功能与观感仍会迭代；exe 未签名；仅提供 Windows 10/11 64 位。
 
 ### v0.6.8 Alpha（2026-12-06）
 
@@ -84,7 +94,7 @@ Windows 10 / 11（64 位）。Alpha 版 exe **未签名**，Windows SmartScreen 
 
 ---
 
-天宫时计 V0.6.8 Alpha（代码版本 0.6.8.2）· 仅用于学习与交流
+天宫时计 V0.6.9（代码版本 0.6.9.2）· 仅用于学习与交流
 
 ---
 
@@ -158,11 +168,21 @@ Copy `config\`, `.logs\` and `world_cache.sqlite` next to the exe (settings + lo
 
 ### Requirements
 
-Windows 10 / 11 (64-bit). The Alpha exe is **unsigned**, so Windows SmartScreen may warn; choose "More info → Run anyway". The portable build needs no installer and writes nothing into system directories.
+Windows 10 / 11 (64-bit). The exe is **unsigned**, so Windows SmartScreen may warn; choose "More info → Run anyway". The portable build needs no installer and writes nothing into system directories.
 
 ---
 
 ## Changelog
+
+### v0.6.9 (2026-12-06)
+
+- **Bilingual UI**: `zh-CN` / `en-US`; the Settings language row has System / Chinese / English (`SYS` / `CN` / `EN` in the English UI), System follows the OS on every launch while Chinese/English stay fixed;
+- **Midnight ring**: the gold ring eases from the end colour back to the start colour over one second at midnight;
+- **Short error copy**: save failed / network unavailable / invalid input, with raw details kept in the log;
+- **Localisation**: world city names, weather descriptions and dates follow the UI language; public holidays use short English names; English world search hides country/admin1; lunar content without an English API falls back to Chinese;
+- **Alarm details**: time accepts `12` / `930` / `0920` / `9:12` / `1234` / `12:34` plus full-width/half-width input; English repeat circles use 10px + Latin boxes; an unnamed alarm shows `New alarm`;
+- **Also**: Chinese clock labels use 天宫; the empty-state dashed border is inset by 1px; weather leaves a 20px bottom gap; English labels keep the Chinese text boxes with unchanged geometry;
+- **Known**: English vertical placement may feel slightly off; features and visuals will keep evolving; the exe is unsigned; Windows 10/11 64-bit only.
 
 ### v0.6.8 Alpha (2026-12-06)
 
@@ -174,4 +194,4 @@ Windows 10 / 11 (64-bit). The Alpha exe is **unsigned**, so Windows SmartScreen 
 
 ---
 
-AccelWorld V0.6.8 Alpha (code version 0.6.8.2) · For learning and exchange only
+AccelWorld V0.6.9 (code version 0.6.9.2) · For learning and exchange only

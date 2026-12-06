@@ -7,7 +7,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 #[cfg(windows)]
 use tray_icon::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-// 菜单项 id（command_for 映射契约；倍率只读项无命令语义）
+use crate::i18n::{Keys, fill, t};
 pub const ID_SHOW: &str = "show";
 pub const ID_HIDE: &str = "hide";
 pub const ID_RATE: &str = "rate";
@@ -42,6 +42,9 @@ pub fn command_for(id: &str) -> Option<TrayCommand> {
 pub struct TrayHandles {
     _tray: TrayIcon,
     rate_item: MenuItem,
+    show_item: MenuItem,
+    hide_item: MenuItem,
+    quit_item: MenuItem,
     // 上次悬停文本（tray-icon 无 tooltip getter——本地镜像实现未变化跳过语义）
     last_tooltip: std::cell::RefCell<String>,
     // 上次倍率菜单文本（A008 #18：与 tooltip 同款镜像——倍率未变不再每秒 set_text）
@@ -54,22 +57,26 @@ impl TrayHandles {
     pub fn new() -> Result<Self, String> {
         let icon = tray_icon().map_err(|e| format!("托盘图标解码失败: {e}"))?;
         let menu = Menu::new();
-        let show = MenuItem::with_id(MenuId::new(ID_SHOW), "显示窗口", true, None);
-        let hide = MenuItem::with_id(MenuId::new(ID_HIDE), "隐藏到托盘", true, None);
+        let show = MenuItem::with_id(MenuId::new(ID_SHOW), t(Keys::TrayShow), true, None);
+        let hide = MenuItem::with_id(MenuId::new(ID_HIDE), t(Keys::TrayHide), true, None);
         let default_rate = accel_core::static_config::Static::get().base_f64("default_rate");
         let rate = MenuItem::with_id(
             MenuId::new(ID_RATE),
-            format!("当前倍率: {default_rate:.0}x"),
+            fill(
+                t(Keys::TrayRate),
+                &[("rate", &format!("{default_rate:.0}"))],
+            ),
             false,
             None,
         );
-        let quit = MenuItem::with_id(MenuId::new(ID_QUIT), "退出", true, None);
+        let quit = MenuItem::with_id(MenuId::new(ID_QUIT), t(Keys::TrayQuit), true, None);
         menu.append_items(&[&show, &hide, &PredefinedMenuItem::separator(), &rate, &quit])
             .map_err(|e| format!("托盘菜单构建失败: {e}"))?;
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip(format!(
-                "天宫时计 - {}",
+                "{} - {}",
+                crate::i18n::product_name(),
                 accel_core::static_config::Static::get().version()
             ))
             .with_icon(icon)
@@ -81,15 +88,27 @@ impl TrayHandles {
         Ok(Self {
             _tray: tray,
             rate_item: rate,
+            show_item: show,
+            hide_item: hide,
+            quit_item: quit,
             last_tooltip: std::cell::RefCell::new(String::new()),
             last_rate_text: std::cell::RefCell::new(String::new()),
         })
     }
 
+    /// 语言切换后重建菜单文本（PL038：菜单项 set_text + 清空镜像强制下帧刷新）
+    pub fn set_language(&self) {
+        self.show_item.set_text(t(Keys::TrayShow));
+        self.hide_item.set_text(t(Keys::TrayHide));
+        self.quit_item.set_text(t(Keys::TrayQuit));
+        self.last_rate_text.replace(String::new());
+        self.last_tooltip.replace(String::new());
+    }
+
     /// 倍率菜单文本 + 悬停文本更新（window 每秒节流推送；文本未变化时跳过防重绘）
     pub fn set_status(&self, rate: f64, tooltip: &str) {
         // A008 #18：倍率文本未变化跳过（镜像 tooltip 同款语义，不再每秒 set_text）
-        let rate_text = format!("当前倍率: {rate:.0}x");
+        let rate_text = fill(t(Keys::TrayRate), &[("rate", &format!("{rate:.0}"))]);
         if self.last_rate_text.borrow().as_str() != rate_text {
             self.last_rate_text.replace(rate_text.clone());
             self.rate_item.set_text(rate_text);

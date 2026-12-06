@@ -1,30 +1,93 @@
 //! 世界时钟页（PL028）：固定 hero（城市/时间/日期/时区偏移）+ 可滚动城市列表 +
 //! 固定底部搜索。滚动套件与倒计时共用 `widgets::list_scroll`。
 
-use accel_core::types::FrontendCommand;
+use accel_core::types::{FrontendCommand, Language};
 use accel_core::world_search::{self, WorldCityEntry};
 use chrono::{DateTime, Utc};
 
 use crate::bus::UiState;
+use crate::i18n::{Keys, error_text, fill, t};
 use crate::widgets::text_ink::{self, InkKind};
 use crate::widgets::{box_stack, digits, field, icons, list_scroll, motion, primary_button};
 
-/// 人口文案：300000 → 30 万（四舍五入到万；标签前不再带“人口”二字）
-fn population_label(population: i64) -> String {
+/// 人口文案：中文 300000 → 30 万；英文 → 300k（四舍五入到千；标签前不再带“人口”二字）
+fn population_label_in(language: Language, population: i64) -> String {
     if population <= 0 {
         return String::new();
     }
-    let wan = ((population as f64 / 10_000.0).round() as i64).max(1);
-    format!("{wan} 万")
+    match language {
+        Language::ZhCn => {
+            let wan = ((population as f64 / 10_000.0).round() as i64).max(1);
+            fill(t(Keys::WorldPopWan), &[("wan", &wan.to_string())])
+        }
+        Language::EnUs => {
+            let k = ((population as f64 / 1_000.0).round() as i64).max(1);
+            fill(t(Keys::WorldPopK), &[("k", &k.to_string())])
+        }
+    }
+}
+
+/// 人口文案（当前语言）
+fn population_label(population: i64) -> String {
+    population_label_in(accel_core::i18n::language(), population)
 }
 
 /// 相对日期文案（昨天/今天/明天）
 fn day_rel_label(rel: world_search::DayRel) -> &'static str {
     match rel {
-        world_search::DayRel::Yesterday => "昨天",
-        world_search::DayRel::Today => "今天",
-        world_search::DayRel::Tomorrow => "明天",
+        world_search::DayRel::Yesterday => t(Keys::CommonYesterday),
+        world_search::DayRel::Today => t(Keys::CommonToday),
+        world_search::DayRel::Tomorrow => t(Keys::CommonTomorrow),
     }
+}
+
+/// 副名去重：空或与主名相同 → 空串
+fn secondary_name<'a>(sub: &'a str, primary: &'a str) -> &'a str {
+    if sub.is_empty() || sub == primary {
+        ""
+    } else {
+        sub
+    }
+}
+
+/// 大洲英文名（PL038.18：搜索弹层第二行用；未识别回退中文）
+fn continent_en(label: &str) -> &str {
+    match label {
+        "亚洲" => "Asia",
+        "欧洲" => "Europe",
+        "非洲" => "Africa",
+        "北美洲" => "North America",
+        "南美洲" => "South America",
+        "美洲" => "Americas",
+        "大洋洲" => "Oceania",
+        "南极洲" => "Antarctica",
+        _ => label,
+    }
+}
+
+/// 城市主名/副名（指定语言，测试可注入）
+fn city_names_in(language: Language, entry: &WorldCityEntry) -> (&str, &str) {
+    match language {
+        Language::ZhCn => (
+            &entry.name,
+            secondary_name(entry.name_en.as_str(), entry.name.as_str()),
+        ),
+        Language::EnUs => {
+            if entry.name_en.trim().is_empty() {
+                (&entry.name, "")
+            } else {
+                (
+                    entry.name_en.as_str(),
+                    secondary_name(entry.name.as_str(), entry.name_en.as_str()),
+                )
+            }
+        }
+    }
+}
+
+/// 城市主名/副名（当前语言）
+fn city_names(entry: &WorldCityEntry) -> (&str, &str) {
+    city_names_in(accel_core::i18n::language(), entry)
 }
 
 /// 普通文字宽度（盒子宽度测量用；仅取 advance）
@@ -87,8 +150,8 @@ impl crate::pages::Page for crate::pages::WorldPage {
                         crate::widgets::empty::card_at(
                             ui,
                             list_rect,
-                            "还没有其他城市",
-                            "从下方搜索并添加城市，hero 不参与列表",
+                            t(Keys::WorldEmptyTitle),
+                            t(Keys::WorldEmptyBody),
                         );
                     }
                 });
@@ -218,8 +281,9 @@ fn draw_hero(
                 name_h,
             ),
         );
+        let (hero_name, _) = city_names(entry);
         let (name_text, name_truncated) =
-            crate::widgets::text_fit::fit(ui, &entry.name, &name_font, name_box.width());
+            crate::widgets::text_fit::fit(ui, hero_name, &name_font, name_box.width());
         let name_ink = text_ink::measure(ui, &name_text, &name_font, InkKind::Cjk);
         ui.painter().text(
             egui::pos2(name_box.left(), name_ink.top_for_bottom(name_box.bottom())),
@@ -234,7 +298,7 @@ fn draw_hero(
                 egui::Id::unique(("world_hero_name", &entry.name)),
                 egui::Sense::hover(),
             )
-            .on_hover_text(&entry.name);
+            .on_hover_text(hero_name);
         }
 
         let Some(ct) =
@@ -242,8 +306,8 @@ fn draw_hero(
         else {
             return;
         };
-        let date_text = format!("{} {}", ct.date, ct.weekday);
-        let tz_text = format!("{} 时区", ct.offset);
+        let date_text = crate::i18n::format_iso_date(&ct.date);
+        let tz_text = fill(t(Keys::WorldTz), &[("offset", &ct.offset)]);
         let meta_h = crate::widgets::text_metrics::height(ui.ctx(), &meta_font, InkKind::Cjk);
         let line2_bottom = line1_bottom + line_gap + meta_h;
         let tz_w = ui
@@ -400,9 +464,10 @@ fn draw_city_row(
     let row2_top = row1_bottom + m.line_gap;
     let row2_center = row2_top + m.row2_h / 2.0;
 
-    // 第一行：中文 + 英文同一行，整体水平居中；两文字盒盒底对齐
-    let name_w = galley_width(ui, name, &m.name_font);
-    let en_text = entry.name_en.as_str();
+    // 第一行：主名 + 副名同一行，整体水平居中；两文字盒盒底对齐
+    let (name_text, sub_text) = city_names(entry);
+    let name_w = galley_width(ui, name_text, &m.name_font);
+    let en_text = sub_text;
     let en_w = if en_text.is_empty() {
         0.0
     } else {
@@ -415,11 +480,11 @@ fn draw_city_row(
         egui::pos2(group_left, row1_bottom - m.name_h),
         egui::vec2(name_w, m.name_h),
     );
-    let name_ink = text_ink::measure(ui, name, &m.name_font, InkKind::Cjk);
+    let name_ink = text_ink::measure(ui, name_text, &m.name_font, InkKind::Cjk);
     ui.painter().text(
         egui::pos2(name_box.left(), name_ink.top_for_bottom(name_box.bottom())),
         egui::Align2::LEFT_TOP,
-        name,
+        name_text,
         m.name_font.clone(),
         ink.strong,
     );
@@ -460,7 +525,7 @@ fn draw_city_row(
     // 第二行左端：昨天/今天/明天，垂直居中第二行
     let day_text = world_search::city_time(&entry.tz, utc_now, chrono::Local::now().date_naive())
         .map(|c| day_rel_label(c.day_rel))
-        .unwrap_or("今天");
+        .unwrap_or(t(Keys::CommonToday));
     let day_w = galley_width(ui, day_text, &m.day_font);
     let day_box = egui::Rect::from_min_size(
         egui::pos2(rect.left() + m.pad_x, row2_center - m.day_h / 2.0),
@@ -550,7 +615,7 @@ fn draw_city_row(
         );
     }
     let pin = pin
-        .on_hover_text("固定到顶部 hero")
+        .on_hover_text(t(Keys::WorldPin))
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if crate::widgets::interaction::clicked_or_keyboard(ui, &pin) {
         bus.send(FrontendCommand::SetWorldHero(name.to_string()));
@@ -597,9 +662,9 @@ fn draw_city_row(
         }
         let del = del
             .on_hover_text(if armed {
-                "再次点击确认移除"
+                t(Keys::WorldRemoveArmed)
             } else {
-                "移除城市"
+                t(Keys::WorldRemove)
             })
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if crate::widgets::interaction::clicked_or_keyboard(ui, &del) {
@@ -664,8 +729,8 @@ fn draw_footer(
     let mut query = state.world_search_query.clone();
     let (field_resp, label_box) = field::show_fixed_with_label_limited(
         ui,
-        "添加城市",
-        "中文 / 英文 / 拼音",
+        t(Keys::WorldAddTitle),
+        t(Keys::WorldSearchPh),
         &mut query,
         rect.width(),
         accel_core::world_search::max_query_chars(),
@@ -683,7 +748,7 @@ fn draw_footer(
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space((rect.width() - button_w).max(0.0));
-            primary_button::show(ui, "搜索", button_w)
+            primary_button::show(ui, t(Keys::WorldSearch), button_w)
         })
         .inner;
     crate::layout_probe::rect(ui, "world.footer_button", button.rect);
@@ -782,18 +847,25 @@ fn draw_search_results(
                     ui.spacing_mut().item_spacing.y = 0.0;
                     if state.world_searching {
                         let font = crate::theme::font_regular(crate::theme::font_size("body"));
-                        let _ = popup_text_row(ui, status_row_h, "搜索中…", font, ink.muted);
+                        let _ = popup_text_row(
+                            ui,
+                            status_row_h,
+                            t(Keys::WorldSearching),
+                            font,
+                            ink.muted,
+                        );
                         return;
                     }
                     if let Some(err) = &state.world_search_error {
                         let font = crate::theme::font_regular(crate::theme::font_size("body"));
+                        let err_text = error_text(err);
                         let (resp, truncated) =
-                            popup_text_row(ui, status_row_h, err, font, ink.danger);
+                            popup_text_row(ui, status_row_h, err_text, font, ink.danger);
                         // FIX015.14：截断时 hover 完整错误；未截断仍提示点击关闭
                         let resp = if truncated {
-                            resp.on_hover_text(err)
+                            resp.on_hover_text(err_text)
                         } else {
-                            resp.on_hover_text("点击关闭")
+                            resp.on_hover_text(t(Keys::CommonClickToClose))
                         };
                         if resp.clicked() {
                             close = true;
@@ -820,15 +892,15 @@ fn draw_search_results(
                             egui::pos2(title_box.left(), title_box.bottom() + text_gap),
                             egui::vec2(title_box.width(), sub_h),
                         );
-                        let title_ink =
-                            text_ink::measure(ui, &entry.name, &title_font, InkKind::Cjk);
+                        let (item_name, item_sub) = city_names(entry);
+                        let title_ink = text_ink::measure(ui, item_name, &title_font, InkKind::Cjk);
                         ui.painter().text(
                             egui::pos2(
                                 title_box.left(),
                                 title_ink.top_for_bottom(title_box.bottom()),
                             ),
                             egui::Align2::LEFT_TOP,
-                            &entry.name,
+                            item_name,
                             title_font.clone(),
                             ink.strong,
                         );
@@ -852,7 +924,7 @@ fn draw_search_results(
                             chrono::Local::now().date_naive(),
                         )
                         .map(|c| day_rel_label(c.day_rel))
-                        .unwrap_or("今天");
+                        .unwrap_or(t(Keys::CommonToday));
                         let day_w = galley_width(ui, day_text, &sub_font);
                         let day_gap = crate::theme::layout_f32("search_popup_day_gap");
                         let day_box = egui::Rect::from_min_size(
@@ -878,11 +950,11 @@ fn draw_search_results(
                             &time_font,
                             ink.body,
                         );
-                        // 英文名跟在中文后，间距 10px；不得压到右侧日期/时间
-                        let show_en = !entry.name_en.is_empty() && entry.name_en != entry.pinyin;
+                        // 副名跟在主名后，间距 10px；不得压到右侧日期/时间
+                        let show_en = !item_sub.is_empty() && item_sub != entry.pinyin;
                         if show_en {
-                            let name_w = galley_width(ui, &entry.name, &title_font);
-                            let en_w = galley_width(ui, &entry.name_en, &sub_font);
+                            let name_w = galley_width(ui, item_name, &title_font);
+                            let en_w = galley_width(ui, item_sub, &sub_font);
                             let name_gap = crate::theme::layout_f32("search_popup_name_gap");
                             if title_box.left() + name_w + name_gap + en_w
                                 <= day_box.left() - name_gap
@@ -890,17 +962,14 @@ fn draw_search_results(
                                 let en_x = title_box.left() + name_w + name_gap;
                                 let en_ink = text_ink::measure(
                                     ui,
-                                    &entry.name_en,
+                                    item_sub,
                                     &sub_font,
-                                    crate::widgets::text_metrics::kind_for(
-                                        &sub_font,
-                                        &entry.name_en,
-                                    ),
+                                    crate::widgets::text_metrics::kind_for(&sub_font, item_sub),
                                 );
                                 ui.painter().text(
                                     egui::pos2(en_x, en_ink.top_for_bottom(title_box.bottom())),
                                     egui::Align2::LEFT_TOP,
-                                    &entry.name_en,
+                                    item_sub,
                                     sub_font.clone(),
                                     ink.meta,
                                 );
@@ -921,13 +990,19 @@ fn draw_search_results(
                             .unwrap_or_default();
                             let population = population_label(entry.population);
                             let mut parts: Vec<String> = Vec::new();
+                            let zh = accel_core::i18n::language() == Language::ZhCn;
                             if !continent.is_empty() {
-                                parts.push(continent.to_string());
+                                parts.push(if zh {
+                                    continent.to_string()
+                                } else {
+                                    continent_en(continent).to_string()
+                                });
                             }
-                            if !entry.country.is_empty() {
+                            // PL038.18：英文界面隐藏 country / admin1（数据表只有中文列）
+                            if zh && !entry.country.is_empty() {
                                 parts.push(entry.country.clone());
                             }
-                            if !entry.admin1.is_empty() {
+                            if zh && !entry.admin1.is_empty() {
                                 admin1_idx = Some(parts.len());
                                 parts.push(entry.admin1.clone());
                             }
@@ -1183,5 +1258,21 @@ mod tests {
         )
         .expect("洛杉矶时区可解析");
         assert_eq!(format!("{} 时区", la.offset), "-8 时区");
+    }
+
+    #[test]
+    fn city_names_swap_with_language_and_hide_duplicates() {
+        let _world = init_cities();
+        let mut entry = accel_core::world_search::builtin_entry("北京").expect("内置北京");
+        assert_eq!(city_names_in(Language::ZhCn, &entry), ("北京", "Beijing"));
+        assert_eq!(city_names_in(Language::EnUs, &entry), ("Beijing", "北京"));
+        // ASCII 自定义城市：主副同名时副名为空
+        entry.name = "Atlantis".into();
+        entry.name_en = "Atlantis".into();
+        assert_eq!(city_names_in(Language::EnUs, &entry), ("Atlantis", ""));
+        // 英文名为空回退中文主名
+        entry.name = "自定义城".into();
+        entry.name_en = String::new();
+        assert_eq!(city_names_in(Language::EnUs, &entry), ("自定义城", ""));
     }
 }

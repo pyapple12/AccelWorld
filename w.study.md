@@ -7,7 +7,7 @@
 
 ## 1. 项目概述
 
-cargo workspace 双 crate 桌面应用：基于加速倍率的时间膨胀时钟（egui 中文界面为主）。
+cargo workspace 双 crate 桌面应用：基于加速倍率的时间膨胀时钟（egui 中英双语界面，zh-CN / en-US）。
 
 ```
 [输入]   用户设定加速倍率（rate_min 1.0 - rate_max 365.0，来自 config/static/base.json）
@@ -169,6 +169,16 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 - hero 城市不进入列表；行常显 pin（删除左侧），hover 只变色，点击替换 hero；hero 不能直接删，先 pin 新城市。
 - 291 城 SQLite 主表（预置 db；12 中国 + 279 境外；中文/英文/拼音/首字母，不跑 geocoding）；国内表外城市走 Open-Meteo geocoding（英文名用拼音），境外只用本地表；多结果用户选择；结果/自定义城市落 `world_cache.sqlite`（rusqlite bundled），再次搜索命中缓存；候选第一行 `中文名 + 10px + 英文名 + 右对齐 [昨天/今天/明天 + 5px + 当地时间]`，第一/第二行盒间距 10px；第二行 `大陆 · 国家 · admin1 · 时区 · N 万`，大陆由 `continents.json`（ISO2）映射。geocoding 候选仅保留 `PPL*` 居民点且人口 ≥5 万，机场/县级乡级驻地/小地方不出现；内置 291 城为 curated 表，含极端时区小地区例外。
 - `SetBaseTimezone` / `base_timezone` / `last_timezone` / `default_timezone` 已退役； persisted `world_hero_city`（城市名）。
+
+### 3.10 多语言 — JSON 词条 + 编译期 Keys + 三态语言模式
+
+- 词条：`rs/config/static/i18n/zh-CN.json` / `en-US.json`，扁平点分 key；`include_str!` 编译期嵌入，`OnceLock` 惰性解析。
+- `accel-core/build.rs` 读取 `zh-CN.json` 生成 `Keys` 枚举；原始文本扫描重复 key，并校验中英 key 集合一致；缺失即 `cargo build` 失败。
+- `accel_core::i18n::t(Keys)` 按进程级当前语言查表；缺 key 回退 zh-CN，仍缺返回 key + warn；`fill` 处理 `{name}` 占位符。
+- 语言：`LanguageMode`（System / ZhCn / EnUs，存 `system` / `zh-CN` / `en-US`）+ 解析后的 `Language`；`UserConfig.language` 空/非法按 System。`platform/locale.rs` 读 Windows `GetUserDefaultUILanguage`（`zh-*` → zh-CN，其他 → en-US）；System 每次启动跟随系统，中文/英文永久固定。
+- 切换：设置页语言行三按钮（系统/中文/英文；英文 SYS/CN/EN）发 `FrontendCommand::SetLanguage(mode)`；后端落盘后回 `LanguageChanged { mode, language, saved }`；`window::sync_language` 更新全局语言、窗口标题与托盘菜单。
+- 公共节日：`holidays_en.json` 短英文名（New Year / Spring / Lantern / …）；节气、初几、月相、财神方向仍回退中文。
+- 错误：`BackendEvent` 只带 `ErrorCode`，UI 查短句；原始错误只写日志。英文标签沿用 CJK 文字盒，布局几何不变。
 
 ## 4. 代码风格观察
 

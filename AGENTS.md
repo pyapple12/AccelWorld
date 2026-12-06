@@ -1,6 +1,6 @@
 # AccelWorld 项目说明
 
-Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow 实心桌面 UI，中文界面为主）。2026-10-16 起由 Python（PyQt6 + Fluent Widgets）重构为 Rust，Python 版全量归档 `.archived/`（git 忽略，仅供 golden 夹具再生）。2026-10-23 UI 推倒重塑（UIR）：玻璃管线/Acrylic/透明窗口整体废弃；2026-10-24 UIR4 开创性重构：单环星盘主仪恒驻（今四针）+ 底部仪器坞 + 抽屉页（侧栏导航废除）；2026-10-28 PL017 结构重排：悬浮带标签坞 + 抽屉三段式 + 盘下读数 + 短倍率条 + 设置抽屉 + 三档字重（V0.6.3.1）；2026-10-28 PL018 边界补强：退出自愈 + 落点校准 + 首帧门控 + `egui_flex` 裁决（V0.6.3.2）。2026-09-10 起接入 DeepTransHub 工作流体系（文档四件套 + Commit 提交规范 + `.agents/skills/` 项目级技能）。
+Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow 实心桌面 UI，中英双语 zh-CN / en-US）。2026-10-16 起由 Python（PyQt6 + Fluent Widgets）重构为 Rust，Python 版全量归档 `.archived/`（git 忽略，仅供 golden 夹具再生）。2026-10-23 UI 推倒重塑（UIR）：玻璃管线/Acrylic/透明窗口整体废弃；2026-10-24 UIR4 开创性重构：单环星盘主仪恒驻（今四针）+ 底部仪器坞 + 抽屉页（侧栏导航废除）；2026-10-28 PL017 结构重排：悬浮带标签坞 + 抽屉三段式 + 盘下读数 + 短倍率条 + 设置抽屉 + 三档字重（V0.6.3.1）；2026-10-28 PL018 边界补强：退出自愈 + 落点校准 + 首帧门控 + `egui_flex` 裁决（V0.6.3.2）。2026-09-10 起接入 DeepTransHub 工作流体系（文档四件套 + Commit 提交规范 + `.agents/skills/` 项目级技能）。
 
 ## 运行与验证
 
@@ -8,7 +8,7 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 - **统一入口四关卡**：`pwsh rs/ci.ps1`（fmt --check → clippy `-D warnings` → `cargo test --workspace` → core 依赖树零 egui/eframe）；`.github/workflows/rs-ci.yml` 复用同一命令集
 - 全量测试：`cargo test --workspace`（core 单测 + app 单测）
 - GUI 冒烟（真窗出血，会弹窗）：`cargo run -p accel-app`；UI 截图探针（逐页 PNG 后自动退出）：`$env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app`
-- 探针环境变量（正常模式零影响）：`ACCELWORLD_FPS_PROBE=<秒>` 静置测帧；`ACCELWORLD_UI_SHOT_GEOMETRY=WxH` 固定测试几何；`ACCELWORLD_TEST_NO_SAVE=1` 退出不写窗口存档；`ACCELWORLD_TEST_POS="x,y"` + `ACCELWORLD_EXPECT_POS="x,y"` 落点对照；`ACCELWORLD_EARLY_SHOT_MS=<ms>` 早期帧；`ACCELWORLD_TEST_CLOSE_LOSS=n` 丢弃前 n 次 Close（验证退出自愈）；`ACCELWORLD_LAYOUT_PROBE=1` 布局盒/光晕/实体墨迹 `[BOX]/[RECT]/[GLOW]/[INK]`；`ACCELWORLD_TEXT_PROBE=1` 文字盒/基线/alpha 墨迹 `[TEXT]`；`ACCELWORLD_TEXT_MATRIX=1` 字体下探矩阵 `[GLYPH]/[GLYPHMAX]`（可用 `ACCELWORLD_TEXT_PROBE_TEXT` / `ACCELWORLD_TEXT_PROBE_SIZES` 覆盖样本与字号）
+- 探针环境变量（正常模式零影响）：`ACCELWORLD_FPS_PROBE=<秒>` 静置测帧；`ACCELWORLD_UI_SHOT_GEOMETRY=WxH` 固定测试几何；`ACCELWORLD_TEST_NO_SAVE=1` 退出不写窗口存档；`ACCELWORLD_TEST_POS="x,y"` + `ACCELWORLD_EXPECT_POS="x,y"` 落点对照；`ACCELWORLD_EARLY_SHOT_MS=<ms>` 早期帧；`ACCELWORLD_TEST_CLOSE_LOSS=n` 丢弃前 n 次 Close（验证退出自愈）；`ACCELWORLD_LAYOUT_PROBE=1` 布局盒/光晕/实体墨迹 `[BOX]/[RECT]/[GLOW]/[INK]`；`ACCELWORLD_TEXT_PROBE=1` 文字盒/基线/alpha 墨迹 `[TEXT]`；`ACCELWORLD_TEXT_MATRIX=1` 字体下探矩阵 `[GLYPH]/[GLYPHMAX]`（可用 `ACCELWORLD_TEXT_PROBE_TEXT` / `ACCELWORLD_TEXT_PROBE_SIZES` 覆盖样本与字号）；`ACCELWORLD_TEST_LANG_TOGGLE=1` 首帧后 1s 切到另一语言、应用后自动退出（`[LANG_PROBE]` 日志）
 - **版本单一来源**：`rs/config/static/base.json` 的 `version` 字段（以该字段为准，不在文档写死当前值）；app 侧 `build.rs` 编译期注入 `ACCELWORLD_VERSION`，窗口标题/关于页/托盘 tooltip 一律经运行期 `Static::get().version()` 读取，代码中不得出现版本字符串
 - **时间口径**：程序面向本地用户，所有用户可见时间与日志一律本地时区（`chrono::Local` / `ChronoLocal` / `LocalDailyWriter` 本地日期滚动）；世界时钟按 IANA 时区显示属跨时区功能，内部 UTC 仅作换算中间值。禁止使用 tracing-subscriber 默认 UTC 时间戳或 tracing-appender 的 UTC 日滚
 - **版本体系**：四段式纯数字 `X.Y.Z.P`（无 `ver ` 前缀）；`feat`/`fix`/`refactor`/`perf` 提交前 bump patch 位；bump 以 **HEAD 已提交版本**为基准，同一批未提交改动只加一次，不得在工作区已 bump 的值上再加一；历史存量 `ver 0.4x` 三段式仅存于历史文档与提交记录，不回溯改写
@@ -28,6 +28,7 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
   - `rs/crates/accel-app`：egui 前端（实心主题窗口装配 / 星盘主仪 + 悬浮仪器坞 + 抽屉页（PageHeader + 内容 + 可选滚动/页脚；正文统一裁到内容区）+ 设置抽屉 / 自绘控件（field/switch/primary_button 等）/ Tabler 图标字族 / 反馈动效 / 系统集成 / 首帧门控显示）
 - **分层与镜像**（Python → Rust，完整对应见 z.plan 镜像映射表）：`interface.rs` 七域契约 + `FrontendCommand`/`BackendEvent` 命令事件总线是 UI **写操作**后端的唯一入口（UI 不直改业务状态）；app 经 `bus.rs` 每帧 drain 事件、按需发命令，core 不感知 egui。**契约边界（A005 #12 明确）**：只读访问允许直取——`static_config::Static`（渲染 token）、`types` 与纯常量 DTO（`alarm::PresetSound`、`settings::CountdownTarget`）、`data::world_cities` 与 `config/static/continents.json` 只读检索、`settings::load`（只读装载）、`audio`（平台侧播放封装）；判定口径：**改变后端状态**才必须走总线，纯读取再经 interface 转一层属无价值间接
 - **代码零硬编码**：业务参数（倍率范围/默认值/周期/窗口几何/颜色/日志路径等）全部从 `rs/config/static/*.json` 读取（`static_config.rs` 单例经 `include_str!` 编译期嵌入）；运行期文件一律 exe 同目录相对（FIX007.15）：用户配置 `config/user_config.json`、日志 `.logs/`（每日独立文件）
+- **多语言**：词条在 `rs/config/static/i18n/zh-CN.json` / `en-US.json`，`accel-core/build.rs` 生成 `Keys`（重复 key / 中英集合不一致即构建失败）；语言行三按钮（系统 / 中文 / 英文；英文 SYS / CN / EN），System 每次启动跟随系统 UI 语言，中文/英文永久固定；公共节日用 `holidays_en.json` 短英文名，节气/农历术语回退中文；英文沿用中文 `InkKind::Cjk` 文字盒，布局几何不变；时钟页中文「加速」显示为「天宫」，英文仍 `Accel`
 - **注释房规**：`///` 中文文档注释（函数/方法，1-3 行，说明用途与核心逻辑）；模块头 `//!` 一行职责；每个 `.rs` 文件末尾保留 `// ===== 说明区 =====`（输入输出 / 逻辑步骤 / 设计理由 / 异常处理 / 关联配置）
 - **视觉走查门**：UI 观感改动经 `ACCELWORLD_UI_SHOT` 截图探针（真窗逐页 PNG）自检再进用户桌面走查——功能探针抓不住纯视觉缺陷（UIR 前的玻璃时代为 render_probe 离屏断言，管线已废）
 - **布局定位染色规则**：同一布局连续几轮调整仍对不上时，停止盲调；先临时给对应排版盒染色 + 描边（蓝=块、黄=文字盒、红=图标盒/关键盒），真窗或截图确认盒边界与中线，定位后再删除临时色，不得把染色留在正式构建
@@ -155,7 +156,7 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 - **版本与 tag**：代码版本 = `base.json` 四段 `X.Y.Z.P`；Git tag = 三段 `vX.Y.Z`（取前三段）；首个 Alpha 代码版本 `0.6.8.2` → tag `v0.6.8`。
 - **发布输入（必须入库）**：`release/README.md` + `release/notes/v<X.Y.Z>.title.txt`（单行 `天宫时计 V<X.Y.Z>( Alpha)? —— <摘要>`，无 `#`）+ `release/notes/v<X.Y.Z>.md`（中英双语，不得含 H1）。
 - **资产**：`AccelWorld_v<X.Y.Z>_win_x64.zip`，根目录只含 `AccelWorld.exe` + `README.md`；同发 `.sha256.txt`。`release/*.exe`、`release/*.zip`、`release/*.sha256.txt` 已 gitignore。
-- **Workflow**：`.github/workflows/release.yml`；push `v*` tag 或手动指定 tag；`contents: write`；checkout/cache 固定完整 SHA；tag 走 `RELEASE_TAG` 环境变量（不拼进 PowerShell 源码）；校验 tag ↔ `base.json` 前三段、title/notes/release README；`pwsh rs/ci.ps1`；`cargo build --release --locked -p accel-app`；校验 exe `VersionInfo.FileVersion`；复制改名 `AccelWorld.exe`；zip + SHA256 + 两条目断言；`gh release create --verify-tag --prerelease`。
+- **Workflow**：`.github/workflows/release.yml`；push `v*` tag 或手动指定 tag；`contents: write`；checkout/cache 固定完整 SHA；tag 走 `RELEASE_TAG` 环境变量（不拼进 PowerShell 源码）；校验 tag ↔ `base.json` 前三段、title/notes/release README；`pwsh rs/ci.ps1`；`cargo build --release --locked -p accel-app`；校验 exe `VersionInfo.FileVersion`；复制改名 `AccelWorld.exe`；zip + SHA256 + 两条目断言；`gh release create --verify-tag`（正式版不标记 prerelease；同 tag 旧 Release 先删除重建）。
 - **VERSIONINFO**：`build.rs` 从 `base.json` 生成 `OUT_DIR/version.rc`（FILEVERSION/PRODUCTVERSION 四段、FileVersion/ProductVersion 字符串、OriginalFilename `AccelWorld.exe`）；`app.rc` include；ASCII 字符串避免 rc.exe 代码页问题。
 - **本机边界**：本机只负责代码 / 文档 / commit / tag；构建、压缩、建 Release 全在云端。手工回退用同一份 notes。
 - **当前 Alpha 暂停全局热键**：`base.json` `shortcuts` 为空，`platform/hotkey.rs` 保留但不注册；托盘菜单仍可退出；快捷键方案确定后向 `base.json` 加回 `save`/`quit` token 即可，无需改注册代码。

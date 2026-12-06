@@ -7,8 +7,12 @@ use std::sync::Arc;
 use tokio::sync::mpsc::{Receiver, Sender};
 
 use accel_core::interface::AppInterface;
-use accel_core::types::{BackendEvent, FrontendCommand, TimeInfo, UiPreferences, WeatherData};
+use accel_core::types::{
+    BackendEvent, ErrorCode, FrontendCommand, TimeInfo, UiPreferences, WeatherData,
+};
 use accel_core::world_search::WorldCityEntry;
+
+use crate::i18n::{Keys, t};
 
 /// 页面标识（导航五页 + 设置抽屉独立；默认时钟页）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -64,7 +68,7 @@ pub struct UiState {
     pub rate_bounds: (f64, f64),
     /// 天气快照（city → 数据/失败原因）
     pub weather: HashMap<String, WeatherData>,
-    pub weather_errors: HashMap<String, String>,
+    pub weather_errors: HashMap<String, ErrorCode>,
     /// 在飞拉取集合（PL016.03：加载中指示——发 RefreshWeather 入集，收事件出集）
     pub weather_loading: std::collections::HashSet<String>,
     /// 应用内 toast 队列（PL016.07：保存失败/天气失败统一反馈层）
@@ -111,7 +115,7 @@ pub struct UiState {
     /// 世界城市搜索输入/结果（PL028）
     pub world_search_query: String,
     pub world_search_results: Vec<WorldCityEntry>,
-    pub world_search_error: Option<String>,
+    pub world_search_error: Option<ErrorCode>,
     pub world_searching: bool,
     /// 搜索轮次：每次发起搜索 +1，用于重置弹层滚动位置
     pub world_search_seq: u64,
@@ -119,7 +123,7 @@ pub struct UiState {
     pub alarm_draft_label: String,
     pub alarm_draft_time: String,
     /// 添加失败内联提示（FIX013.17：格式/上限/重复；None=无错误）
-    pub alarm_draft_error: Option<String>,
+    pub alarm_draft_error: Option<crate::pages::alarm::AlarmAddError>,
     /// 待后端确认的添加草稿（FIX014.13：同 time+label 出现在 AlarmsChanged 后才清）
     pub alarm_pending_add: Option<(String, String)>,
     /// SaveNow 专用回执 ID（FIX014.4：只有匹配退出请求 ID 才放行 Close）
@@ -186,6 +190,8 @@ impl Default for UiState {
                     .to_string(),
                 weather_use_proxy: base.base_i64("default_weather_use_proxy") != 0,
                 weather_proxy: base.base_str("default_weather_proxy").to_string(),
+                language: accel_core::types::Language::ZhCn,
+                language_mode: accel_core::types::LanguageMode::System,
             },
             proxy_draft: ProxyDraft {
                 enabled: base.base_i64("default_weather_use_proxy") != 0,
@@ -269,6 +275,10 @@ impl UiState {
             }
             BackendEvent::AlarmsChanged(list) => self.alarms = list,
             BackendEvent::ConfigSaved(_) => {}
+            BackendEvent::LanguageChanged { mode, language, .. } => {
+                self.prefs.language_mode = mode;
+                self.prefs.language = language;
+            }
             BackendEvent::SaveNowDone { request_id, ok } => {
                 // FIX015.16：只有成功回执才放行退出；失败走超时兜底并留 error
                 // 0 = 热键/调度保存，不参与退出等待；不能覆盖已到账的退出 ID
@@ -314,6 +324,25 @@ pub enum SideEffect {
     NotifySaveFailed,
     /// 铃声（sound_type, sound_value）
     PlaySound(String, String),
+}
+
+/// 天气 toast 的城市显示名（PL038.18）：内置/自定义城市按当前语言取 name_en/name
+fn weather_city_display(state: &UiState, city: &str) -> String {
+    let entry =
+        accel_core::world_search::by_name(city).or_else(|| state.world_custom_cities.get(city));
+    let Some(entry) = entry else {
+        return city.to_string();
+    };
+    match accel_core::i18n::language() {
+        accel_core::types::Language::ZhCn => entry.name.clone(),
+        accel_core::types::Language::EnUs => {
+            if entry.name_en.trim().is_empty() {
+                entry.name.clone()
+            } else {
+                entry.name_en.clone()
+            }
+        }
+    }
 }
 
 /// 应用内 toast（PL016.07，审核 #8）：出生时刻驱动出入场动画——
@@ -510,7 +539,7 @@ impl Bus {
                     // 系统通知 + 铃声经工作线程（失败皆降级不阻塞；触发事实已由
                     // AlarmsChanged/列表状态承载）；PL016.06 large 动效：表盘脉冲起点
                     self.side_effect(SideEffect::NotifyAlarm(
-                        alarm.label.clone(),
+                        crate::i18n::alarm_label(&alarm.label),
                         alarm.time.clone(),
                     ));
                     self.side_effect(SideEffect::PlaySound(
@@ -526,7 +555,7 @@ impl Bus {
                         accel_core::alarm::default_sound_value(),
                     ));
                     self.side_effect(SideEffect::NotifyAlarm(
-                        "一次性快速闹钟".to_string(),
+                        t(Keys::AlarmHeroLabel).to_string(),
                         target.format("%H:%M").to_string(),
                     ));
                 }
@@ -535,7 +564,7 @@ impl Bus {
                 BackendEvent::MissedAlarms(list) => {
                     for alarm in list {
                         self.side_effect(SideEffect::NotifyAlarm(
-                            alarm.label.clone(),
+                            crate::i18n::alarm_label(&alarm.label),
                             alarm.time.clone(),
                         ));
                         self.side_effect(SideEffect::PlaySound(
@@ -550,21 +579,41 @@ impl Bus {
                 // 失败触发；PL016.07 分层：应用内 toast 即时反馈 + 系统通知驻留兜底
                 BackendEvent::ConfigSaved(false) => {
                     state.toasts.push(Toast::error(
-                        "配置保存失败",
-                        "设置未能写入磁盘——检查文件权限或磁盘空间后重试",
+                        t(Keys::ToastSaveFailedTitle),
+                        t(Keys::ToastSaveFailedBody),
                     ));
                     self.side_effect(SideEffect::NotifySaveFailed);
+                }
+                // PL038：语言切换成功即刻生效（落在 prefs，也同步全局词条语言）
+                BackendEvent::LanguageChanged {
+                    language, saved, ..
+                } => {
+                    if *saved {
+                        crate::i18n::set_language(*language);
+                    } else {
+                        state.toasts.push(Toast::error(
+                            t(Keys::ToastSaveFailedTitle),
+                            t(Keys::ToastSaveFailedBody),
+                        ));
+                    }
                 }
                 // PL016.03/07（审核 #2/#8）：天气失败应用内 toast（页面另有角标与
                 // 旧值并存；不打系统通知防连刷骚扰）
                 BackendEvent::WeatherFailed { city, reason } => {
                     // FIX013.09：只对当前 hero 弹 toast；旧城重试链失败仅留日志
                     if state.is_current_weather_city(city) {
-                        state
-                            .toasts
-                            .push(Toast::error(&format!("{city} 天气拉取失败"), reason));
+                        let display_city = weather_city_display(state, city);
+                        state.toasts.push(Toast::error(
+                            &crate::i18n::fill(
+                                t(Keys::ToastWeatherFailed),
+                                &[("city", &display_city)],
+                            ),
+                            crate::i18n::error_text(reason),
+                        ));
                     } else {
-                        tracing::info!("非当前天气城市的失败事件，不弹 toast: {city}（{reason}）");
+                        tracing::info!(
+                            "非当前天气城市的失败事件，不弹 toast: {city}（{reason:?}）"
+                        );
                     }
                 }
                 // A005 #19：倍率被拒 → 回拉权威值（乐观更新回退）
@@ -719,7 +768,7 @@ mod tests {
         assert_eq!(state.rate, 5.5);
         state.apply(BackendEvent::WeatherFailed {
             city: "北京".into(),
-            reason: "网络".into(),
+            reason: ErrorCode::NetworkUnavailable,
         });
         assert!(state.weather_errors.contains_key("北京"));
         let wd = accel_core::types::WeatherData {
@@ -749,7 +798,7 @@ mod tests {
         // ——磁盘缓存回退语义，错误角标与数据并存（旧实现清数据致断网整页空白）
         state.apply(BackendEvent::WeatherFailed {
             city: "北京".into(),
-            reason: "刷新失败".into(),
+            reason: ErrorCode::Unknown,
         });
         assert!(
             state.weather.contains_key("北京"),
@@ -775,6 +824,23 @@ mod tests {
         assert_eq!(
             state.next_repaint_interval(),
             std::time::Duration::from_millis(1000)
+        );
+    }
+
+    #[test]
+    fn language_changed_updates_prefs() {
+        // PL038：回执只改快照；UI 侧生效由 window::sync_language 承担
+        let mut state = UiState::default();
+        state.prefs.language = accel_core::types::Language::EnUs;
+        state.apply(BackendEvent::LanguageChanged {
+            mode: accel_core::types::LanguageMode::ZhCn,
+            language: accel_core::types::Language::ZhCn,
+            saved: true,
+        });
+        assert_eq!(state.prefs.language, accel_core::types::Language::ZhCn);
+        assert_eq!(
+            state.prefs.language_mode,
+            accel_core::types::LanguageMode::ZhCn
         );
     }
 

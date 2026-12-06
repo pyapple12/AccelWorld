@@ -3,23 +3,27 @@
 
 use chrono::{NaiveDateTime, TimeDelta};
 
-/// 剩余时间拆解（Python format_remaining 对等）：
-/// 已到点/过期 → ("已到达", true)（PL016.11 文字冗余）；否则 ("X天 HH:MM:SS", false)
-pub fn format_remaining(target: NaiveDateTime, now: NaiveDateTime) -> (String, bool) {
+/// 剩余时间拆解（PL038）：已到点/过期 → (0, "00:00:00", true)；否则 (天, "HH:MM:SS", false)
+pub fn remaining_parts(target: NaiveDateTime, now: NaiveDateTime) -> (i64, String, bool) {
     let remaining = target - now;
     if remaining <= TimeDelta::zero() {
-        // PL016.11（审核 #14，状态不只靠颜色）：到点态由纯「红色 00:00」升级为
-        // 文字「已到达」——朱砂色之外的语义冗余
-        return ("已到达".to_string(), true);
+        return (0, "00:00:00".to_string(), true);
     }
     let days = remaining.num_days();
     let secs = remaining.num_seconds() % 86_400;
     let (hours, rest) = (secs / 3600, secs % 3600);
     let (minutes, seconds) = (rest / 60, rest % 60);
-    (
-        format!("{days:02}天 {hours:02}:{minutes:02}:{seconds:02}"),
-        false,
-    )
+    (days, format!("{hours:02}:{minutes:02}:{seconds:02}"), false)
+}
+
+/// 剩余时间拆解（Python format_remaining 对等）：
+/// 已到点/过期 → ("已到达", true)（PL016.11 文字冗余）；否则 ("X天 HH:MM:SS", false)
+pub fn format_remaining(target: NaiveDateTime, now: NaiveDateTime) -> (String, bool) {
+    let (days, time, ended) = remaining_parts(target, now);
+    if ended {
+        return ("已到达".to_string(), true);
+    }
+    (format!("{days:02}天 {time}"), false)
 }
 
 // ===== src/tools/countdown.rs 说明区 =====

@@ -10,6 +10,7 @@ use egui::{Align2, Rect, Sense, Stroke};
 use super::slider::{rate_to_ratio, ratio_to_rate};
 use super::text_ink::{self, InkKind};
 use super::text_metrics;
+use crate::i18n::{Keys, fill as fill_text, t};
 
 /// 倍率条总高：由字体组合表与实际字体盒型计算（MiSans 文本用 Cjk/Latin，
 /// 不再把 MiSans 的 ×/数字套到 Barlow Digits 盒型上）
@@ -88,11 +89,12 @@ pub fn show(
     ));
     let label_row_bottom = inner.top() + label_row_h;
     let label_font = crate::theme::font_medium(crate::theme::font_size("meta"));
-    let label_ink = text_ink::measure(ui, "倍率", &label_font, InkKind::Cjk);
+    let label = t(Keys::CommonRate);
+    let label_ink = text_ink::measure(ui, label, &label_font, InkKind::Cjk);
     crate::layout_probe::text(
         ui,
         "rate.label",
-        "倍率",
+        label,
         &label_font,
         InkKind::Cjk,
         egui::pos2(inner.left(), label_ink.top_for_bottom(label_row_bottom)),
@@ -101,7 +103,7 @@ pub fn show(
     crate::text_probe::boxed_line(
         ui,
         "rate.label",
-        "倍率",
+        label,
         &label_font,
         InkKind::Cjk,
         egui::pos2(inner.left(), label_ink.top_for_bottom(label_row_bottom)),
@@ -111,7 +113,7 @@ pub fn show(
     ui.painter().text(
         egui::pos2(inner.left(), label_ink.top_for_bottom(label_row_bottom)),
         Align2::LEFT_TOP,
-        "倍率",
+        label,
         label_font,
         ink.muted,
     );
@@ -320,14 +322,14 @@ pub fn show(
         ink.meta,
     );
     let quant_font = crate::theme::font_regular(crate::theme::font_size("meta"));
-    let quant_ink = text_ink::measure(ui, "现实", &quant_font, InkKind::Cjk);
+    let quant_ink = text_ink::measure(ui, t(Keys::CommonReal), &quant_font, InkKind::Cjk);
     let quant_row_h = text_metrics::height(ui.ctx(), &quant_font, InkKind::Cjk);
     let quant_row_bottom = tick_row_bottom + ticks_quant_gap + quant_row_h;
     let year_days = accel_core::static_config::Static::get().base_f64("days_per_year");
     let quant_text = if (*rate - year_days).abs() < 0.5 {
-        "现实 1 天 = 加速 1 年".to_string()
+        t(Keys::RateQuantYear).to_string()
     } else {
-        format!("现实 1 天 = 加速 {rate:.0} 天")
+        fill_text(t(Keys::RateQuant), &[("rate", &format!("{rate:.0}"))])
     };
     crate::layout_probe::text(
         ui,

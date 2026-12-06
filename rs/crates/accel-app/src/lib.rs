@@ -3,6 +3,7 @@
 
 pub mod bus;
 pub mod font_profile;
+pub mod i18n;
 pub mod layout_probe;
 pub mod logging;
 pub mod pages;

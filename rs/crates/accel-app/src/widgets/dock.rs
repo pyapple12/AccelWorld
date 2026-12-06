@@ -5,6 +5,7 @@ use egui::{Align2, Id, Rect, Sense, Stroke};
 
 use super::icons::{self, Icon};
 use crate::bus::{PageId, UiState};
+use crate::i18n::{Keys, t};
 
 /// 坞内一项（页面 + 图标 + 标签；由 window.rs 用既有页→图标映射构造）
 pub struct DockItem {
@@ -128,7 +129,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
         ui,
         gear_rect,
         Icon::Gear,
-        "设置",
+        t(Keys::NavSettings),
         state.settings_open,
         gear_resp.hovered() || gear_resp.has_focus(),
         compact,
@@ -148,7 +149,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, items: &[DockItem]) {
         show_icon_tooltip(
             ui,
             egui::Id::unique("dock_tip_settings"),
-            "设置",
+            t(Keys::NavSettingsTooltip),
             gear_icon_box.center().x,
             pill.top(),
         );

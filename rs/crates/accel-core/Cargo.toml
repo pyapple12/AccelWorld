@@ -23,6 +23,10 @@ pinyin = { workspace = true }
 [dev-dependencies]
 httpmock = { workspace = true }
 
+[build-dependencies]
+# PL038：build.rs 解析 i18n JSON 并生成 Keys 枚举（仅构建期）
+serde_json = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 # 天气系统代理探测（读 HKCU Internet Settings；非 Windows 平台走环境变量）
 windows-registry = { workspace = true }

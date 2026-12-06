@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ACCELWORLD Clock UI 标注指南 · V0.6.9.1</title>
+    <title>ACCELWORLD Clock UI 标注指南 · V0.6.9.2</title>
     <style>
       :root {
         --bg: #0b0f19;
@@ -1920,8 +1920,8 @@
         token。目标只有一个：你指着屏幕说“这里”，我们指的是同一个东西。
       </p>
       <div class="meta-row">
-        <span class="badge gold">基线 V0.6.9.1</span>
-        <span class="badge">V0.6.9.1</span>
+        <span class="badge gold">基线 V0.6.9.2</span>
+        <span class="badge">V0.6.9.2</span>
         <span class="badge">窗口 960×720 · min 560×420 · 无上限</span>
         <span>配套：<code>u.UI_GLOSSARY.md</code></span>
       </div>
@@ -2288,8 +2288,8 @@
                 <code>×N</code>；倍率值只在条右端出现一次，且只有 1–365 整数档。
               </li>
               <li>
-                倍率条下方一行「现实 1 天 = 加速 N 天」，与当前倍率一致；拖到
-                365 档显示「加速 1 年」。
+                倍率条下方一行「现实 1 天 = 天宫 N 天」，与当前倍率一致；拖到
+                365 档显示「天宫 1 年」。
               </li>
               <li>
                 页头左是日期（16/600 白色），右是农历/月相/财神；窗口高 ≥560
@@ -3416,7 +3416,8 @@
                 <td class="id">H15</td>
                 <td class="nm">重复圆按钮</td>
                 <td class="ds">
-                  次 + 周一至周日；8 个均分、间距 5；一次金/星期绿
+                  次 + 周一至周日；8 个均分、间距 5；中文 meta 12/CJK，英文
+                  10px/Latin；字墨对圆心；一次金/星期绿
                 </td>
               </tr>
               <tr>
@@ -3432,7 +3433,10 @@
               <tr>
                 <td class="id">H12</td>
                 <td class="nm">时间字段</td>
-                <td class="ds">HH:MM；非法不发送</td>
+                <td class="ds">
+                  HH:MM / H:MM / 1–4 位数字 /
+                  全角半角；添加时归一化（12→12:00、930→09:30、0920→09:20）
+                </td>
               </tr>
               <tr>
                 <td class="id">H13</td>
@@ -3505,6 +3509,14 @@
                         <span class="svalue">子夜星图（深色）</span>
                       </div>
 
+                      <div class="setting-row">
+                        <span class="tag" style="left: 8px; top: -8px"
+                          >I2a</span
+                        >
+                        <span class="slabel">语言</span>
+                        <span class="svalue">系统 / 中文 / 英文</span>
+                      </div>
+
                       <div class="setting-row settings-group">
                         <span class="tag" style="left: 8px; top: -8px">I3</span>
                         <span class="slabel">减少动效</span>
@@ -3537,7 +3549,7 @@
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I8</span
                         ><span class="slabel">版本</span
-                        ><span class="svalue">0.6.9.1</span>
+                        ><span class="svalue">0.6.9.2</span>
                       </div>
                       <div class="setting-row">
                         <span class="tag" style="left: 8px; top: -8px">I9</span
@@ -3610,6 +3622,14 @@
                 </td>
               </tr>
               <tr>
+                <td class="id">I2a</td>
+                <td class="nm">语言行</td>
+                <td class="ds">
+                  左“语言”，右三按钮「系统 / 中文 / 英文」（英文 SYS / CN /
+                  EN）； 选中项亮起；System 每次启动跟随系统，中文/英文永久固定
+                </td>
+              </tr>
+              <tr>
                 <td class="id">I3</td>
                 <td class="nm">减少动效行</td>
                 <td class="ds">左标签，右开关；整行不可点</td>
@@ -3637,7 +3657,7 @@
               <tr>
                 <td class="id">I8</td>
                 <td class="nm">版本行</td>
-                <td class="ds">只读；当前 0.6.9.1</td>
+                <td class="ds">只读；当前 0.6.9.2</td>
               </tr>
               <tr>
                 <td class="id">I9</td>
@@ -3755,7 +3775,7 @@
                 <div class="mini-clock">
                   <div class="mini-brand">天宫时计</div>
                   <div style="display: flex; align-items: baseline; gap: 10px">
-                    <span style="font-size: 8px; color: var(--gold)">加速</span
+                    <span style="font-size: 8px; color: var(--gold)">天宫</span
                     ><span
                       style="
                         font-family: var(--font-mono);
@@ -4537,7 +4557,7 @@
     </main>
 
     <footer class="wrap footer">
-      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.9.1</span>
+      <span>ACCELWORLD Clock UI 标注指南 · 基线 V0.6.9.2</span>
       <span
         >配套：<code>u.UI_GLOSSARY.md</code> · 窗口图按 820px
         宽绘制，仅示意结构，不替代真机截图</span
@@ -4558,7 +4578,7 @@
     </div>
     <div class="readout">
       <span class="tag" style="left:0;top:-8px">B11</span>
-      <div class="col"><div class="rwrap"><div class="rlabel gold">加速</div><div class="rrow"><div class="rday"><span class="gold">第</span> 002 <span class="gold">天</span></div><div class="rhero">11:30:48</div></div></div></div>
+      <div class="col"><div class="rwrap"><div class="rlabel gold">天宫</div><div class="rrow"><div class="rday"><span class="gold">第</span> 002 <span class="gold">天</span></div><div class="rhero">11:30:48</div></div></div></div>
       <div class="divider"></div>
       <div class="col"><div class="rlabel">现实</div><div class="rrow"><div class="rreal">04:55:52</div></div></div>
     </div>
@@ -4566,7 +4586,7 @@
       <span class="tag" style="left:0;top:-8px">B18</span>
       <div class="rate-head"><span>倍率</span><span class="gold">×365</span></div>
       <div class="track"><div class="fill"></div><div class="knob"></div></div>
-      <div style="text-align:center;font-size:7px;color:var(--muted);margin-top:3px">现实 1 天 = 加速 1 年</div>
+      <div style="text-align:center;font-size:7px;color:var(--muted);margin-top:3px">现实 1 天 = 天宫 1 年</div>
     </div>
   `;
 

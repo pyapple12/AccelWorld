@@ -124,6 +124,121 @@ pub struct UiPreferences {
     pub weather_use_proxy: bool,
     /// 天气代理服务器（PL027；空=跟随系统代理）
     pub weather_proxy: String,
+    /// UI 语言（PL038；当前生效值，System 模式下由系统语言解析）
+    pub language: Language,
+    /// UI 语言选择模式（PL038.14：系统 / 中文 / 英文，三按钮）
+    pub language_mode: LanguageMode,
+}
+
+/// UI 语言选择模式（PL038.14）：系统每次启动跟随系统；中文/英文永久固定
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LanguageMode {
+    #[default]
+    System,
+    ZhCn,
+    EnUs,
+}
+
+impl LanguageMode {
+    /// 存储串单源（system / zh-CN / en-US）
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LanguageMode::System => "system",
+            LanguageMode::ZhCn => "zh-CN",
+            LanguageMode::EnUs => "en-US",
+        }
+    }
+
+    /// 存储串解析（兼容旧档 zh-CN / en-US；空/非法 None）
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "system" => Some(LanguageMode::System),
+            "zh-CN" => Some(LanguageMode::ZhCn),
+            "en-US" => Some(LanguageMode::EnUs),
+            _ => None,
+        }
+    }
+
+    /// 解析为实际界面语言：System 取当前系统检测值，其余取固定值
+    pub fn resolve(self, system: Language) -> Language {
+        match self {
+            LanguageMode::System => system,
+            LanguageMode::ZhCn => Language::ZhCn,
+            LanguageMode::EnUs => Language::EnUs,
+        }
+    }
+}
+
+/// UI 语言（PL038）：首发 zh-CN / en-US；其他系统语言回退 en-US
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    ZhCn,
+    EnUs,
+}
+
+impl Language {
+    /// 存储串单源（user_config.json / i18n 目录名）
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Language::ZhCn => "zh-CN",
+            Language::EnUs => "en-US",
+        }
+    }
+
+    /// 存储串解析（as_str 逆映射；非法 None）
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "zh-CN" => Some(Language::ZhCn),
+            "en-US" => Some(Language::EnUs),
+            _ => None,
+        }
+    }
+
+    /// 系统 UI 语言标签 → 首发语言：zh-* → zh-CN，en-* → en-US，其他 → en-US
+    pub fn from_system_tag(tag: &str) -> Self {
+        let tag = tag.trim().replace('_', "-").to_ascii_lowercase();
+        if tag.starts_with("zh") {
+            Language::ZhCn
+        } else {
+            Language::EnUs
+        }
+    }
+
+    /// 原子存储下标（0=zh-CN / 1=en-US）
+    pub fn index(self) -> u8 {
+        match self {
+            Language::ZhCn => 0,
+            Language::EnUs => 1,
+        }
+    }
+
+    /// 下标还原（越界回退 en-US）
+    pub fn from_index(index: u8) -> Self {
+        match index {
+            0 => Language::ZhCn,
+            _ => Language::EnUs,
+        }
+    }
+}
+
+/// 用户可见错误码（PL038）：core 只给码 + 参数，短文案由 app 查词条；
+/// 原始错误只写日志，不进 UI。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ErrorCode {
+    /// 配置/几何保存失败
+    SaveFailed,
+    /// 网络不可用（请求失败/超时/代理不可达）
+    NetworkUnavailable,
+    /// 输入无效（超长搜索词等）
+    InvalidInput,
+    /// 城市不存在
+    CityNotFound,
+    /// 同时间同标签闹钟已存在
+    DuplicateAlarm,
+    /// 倒计时目标早于当前时刻
+    CountdownPast,
+    /// 未预期失败（短句兜底）
+    Unknown,
 }
 
 /// 主题偏好枚举（配置解析/偏好快照；SetTheme 命令已随 PATCH001 退役）
@@ -200,6 +315,8 @@ pub enum FrontendCommand {
         enabled: bool,
         server: String,
     },
+    /// UI 语言切换（PL038.14：系统/中文/英文三态；先落盘，成功才回推）
+    SetLanguage(LanguageMode),
     /// 窗口几何存档（UIR：退出前保存 "x,y,w,h"，启动恢复——UIR.7 几何记忆）
     SetWindowGeometry {
         geometry: String,
@@ -222,13 +339,14 @@ pub enum BackendEvent {
     },
     WeatherFailed {
         city: String,
-        reason: String,
+        /// PL038：只回推错误码 + 参数，原始错误只写日志
+        reason: ErrorCode,
     },
     /// 世界时钟搜索候选（PL028；本地/缓存/geocoding 结果）
     WorldCityCandidates {
         query: String,
         results: Vec<WorldCityEntry>,
-        error: Option<String>,
+        error: Option<ErrorCode>,
     },
     AlarmTriggered(Alarm),
     /// 一次性快速闹钟已启动（PL033：UI 据此显示倒计时）
@@ -246,6 +364,12 @@ pub enum BackendEvent {
     /// 列表变更后回推全量（UI 无状态重建）
     AlarmsChanged(Vec<Alarm>),
     ConfigSaved(bool),
+    /// 语言切换回执（PL038.14）：mode=选择模式，language=解析后的实际语言
+    LanguageChanged {
+        mode: LanguageMode,
+        language: Language,
+        saved: bool,
+    },
     /// SaveNow 专用回执（FIX014.4）：request_id 与命令一致，避免几何等 ConfigSaved 冒充
     SaveNowDone {
         request_id: u64,
@@ -282,6 +406,8 @@ pub enum BackendEvent {
 //   内置名由后端内置优先）与 SetTheme（仅深色定案后零生产调用）
 // 协议 v1.7（2026-12-04，FIX014.4）：SaveNow 带 request_id；BackendEvent 扩
 //   SaveNowDone（退出保存专用回执，避免几何 ConfigSaved 提前放行）
+// 协议 v1.8（2026-12-06，PL038）：FrontendCommand 扩 SetLanguage；BackendEvent 扩
+//   LanguageChanged；WeatherFailed.reason / WorldCityCandidates.error 改 ErrorCode
 // 关联依赖：serde/chrono/alarm（数据形状）/world_search（城市条目）；
 // 消费方：interface（分发）/ app bus
 #[cfg(test)]
@@ -311,5 +437,33 @@ mod tests {
             assert_eq!(ThemePref::parse(text), Some(pref));
         }
         assert_eq!(ThemePref::parse("night"), None, "非法串应拒绝");
+    }
+
+    #[test]
+    fn language_parse_and_system_mapping() {
+        use super::Language;
+        assert_eq!(Language::ZhCn.as_str(), "zh-CN");
+        assert_eq!(Language::EnUs.as_str(), "en-US");
+        assert_eq!(Language::parse("zh-CN"), Some(Language::ZhCn));
+        assert_eq!(Language::parse("en-US"), Some(Language::EnUs));
+        assert_eq!(Language::parse("ja-JP"), None);
+        assert_eq!(Language::parse(""), None);
+        for (tag, expected) in [
+            ("zh-CN", Language::ZhCn),
+            ("zh-TW", Language::ZhCn),
+            ("zh-HK", Language::ZhCn),
+            ("zh-Hans", Language::ZhCn),
+            ("en-US", Language::EnUs),
+            ("en-GB", Language::EnUs),
+            ("ja-JP", Language::EnUs),
+            ("fr-FR", Language::EnUs),
+            ("", Language::EnUs),
+        ] {
+            assert_eq!(Language::from_system_tag(tag), expected, "{tag}");
+        }
+        assert_eq!(Language::from_system_tag("zh_CN"), Language::ZhCn);
+        assert_eq!(Language::from_index(0), Language::ZhCn);
+        assert_eq!(Language::from_index(1), Language::EnUs);
+        assert_eq!(Language::from_index(9), Language::EnUs);
     }
 }

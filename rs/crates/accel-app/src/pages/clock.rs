@@ -3,9 +3,10 @@
 //! 金弧 = 黄针与时针的较短弧。纯函数 hour_fraction/minute_fraction/second_fraction/
 //! accelerated_hand_fraction/is_pm/dial_diameter/readout_fit_size 可测。
 
+use crate::i18n::{Keys, fill, t};
 use crate::widgets::digits;
 use crate::widgets::text_ink::{self, InkKind};
-use accel_core::types::FrontendCommand;
+use accel_core::types::{FrontendCommand, Language};
 use chrono::Datelike;
 
 /// 从标准日期时间串截取时刻段（"YYYY-MM-DD HH:MM:SS" → "HH:MM:SS"；纯函数可测）
@@ -120,7 +121,7 @@ pub fn readout_fit_size(base: f32, avail: f32, min: f32, width_at: impl Fn(f32) 
 impl crate::pages::Page for crate::pages::ClockPage {
     fn ui(&mut self, ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bus::Bus) {
         let Some(info) = state.time.clone() else {
-            let text = "正在读取时间…";
+            let text = t(Keys::ClockReading);
             let font = crate::theme::font_regular(crate::theme::font_size("body"));
             let center = ui.max_rect().center();
             ui.painter().text(
@@ -305,16 +306,27 @@ fn header_mode(
     }
 }
 
+/// 页头日期：zh 直接用后端中文串；en 用 ISO 日期 + 英文周几（本地静态表）
+fn display_date(info: &accel_core::types::TimeInfo) -> String {
+    match accel_core::i18n::language() {
+        Language::ZhCn => info.chinese_date.clone(),
+        Language::EnUs => {
+            crate::i18n::format_iso_date(info.standard_datetime.get(..10).unwrap_or(""))
+        }
+    }
+}
+
 /// 量页头两个子盒（B1 日期 / B2 农历）的盒高与宽度跌落档位
 fn header_layout(ui: &egui::Ui, info: &accel_core::types::TimeInfo, page_w: f32) -> HeaderLayout {
     let label_size = crate::theme::font_size("body");
     let label_font = crate::theme::font_semibold(label_size);
     let meta_font = crate::theme::font_regular(crate::theme::font_size("meta"));
-    let b1 = text_ink::measure(ui, &info.chinese_date, &label_font, InkKind::Cjk);
+    let date_text = display_date(info);
+    let b1 = text_ink::measure(ui, &date_text, &label_font, InkKind::Cjk);
     let b1_w = ui
         .painter()
         .layout_no_wrap(
-            info.chinese_date.clone(),
+            date_text.clone(),
             label_font.clone(),
             crate::theme::ink().strong,
         )
@@ -338,8 +350,11 @@ fn header_layout(ui: &egui::Ui, info: &accel_core::types::TimeInfo, page_w: f32)
             .rect
             .width()
     };
-    let line1_full = format!("农历 {lunar_short} · 月相 {phase} · 财神 {god_short}");
-    let line1_short = format!("农历 {lunar_short}");
+    let line1_full = fill(
+        t(Keys::ClockLunarFull),
+        &[("lunar", lunar_short), ("phase", phase), ("god", god_short)],
+    );
+    let line1_short = fill(t(Keys::ClockLunarShort), &[("lunar", lunar_short)]);
     let full_w = measure_w(&line1_full);
     // 极端长闰月等仍可能让短农历超出日期盒右侧可用宽；再退一档为“农历…”防叠字
     let short_avail = (page_w
@@ -349,20 +364,22 @@ fn header_layout(ui: &egui::Ui, info: &accel_core::types::TimeInfo, page_w: f32)
         - crate::theme::layout_f32("clock_header_right_pad"))
     .max(0.0);
     let line1_short = if measure_w(&line1_short) > short_avail {
-        "农历…".to_string()
+        t(Keys::ClockLunarEllipsis).to_string()
     } else {
         line1_short
     };
     let short_w = measure_w(&line1_short);
     let yi_text = short_list(&info.lunar_yi);
     let ji_text = short_list(&info.lunar_ji);
+    let yi_prefix = format!("{} ", t(Keys::CommonDo));
+    let ji_prefix = format!("{} ", t(Keys::CommonAvoid));
     let line2_w = if yi_text.is_empty() && ji_text.is_empty() {
         0.0
     } else {
-        measure_w("宜 ")
+        measure_w(&yi_prefix)
             + measure_w(&yi_text)
             + crate::theme::layout_f32("clock_header_yi_ji_gap")
-            + measure_w("忌 ")
+            + measure_w(&ji_prefix)
             + measure_w(&ji_text)
     };
     let mode = header_mode(page_w, viewport_h, b1_w, full_w, short_w, line2_w);
@@ -421,11 +438,12 @@ fn draw_stage_header(
     );
     // 左日期盒 15.5：盒中线 = 农历块中线；字底贴盒底，不越过盒底
     let date_font = crate::theme::font_semibold(layout.label_size);
+    let date_text = display_date(info);
     let date_pos = egui::pos2(rect.left() + left_pad, layout.b1.top_for_bottom(b1_bottom));
     crate::layout_probe::text(
         ui,
         "clock.date",
-        &info.chinese_date,
+        &date_text,
         &date_font,
         InkKind::Cjk,
         date_pos,
@@ -434,7 +452,7 @@ fn draw_stage_header(
     crate::text_probe::line(
         ui,
         "clock.date.ink",
-        &info.chinese_date,
+        &date_text,
         &date_font,
         InkKind::Cjk,
         date_pos,
@@ -447,7 +465,7 @@ fn draw_stage_header(
     ui.painter().text(
         date_pos,
         egui::Align2::LEFT_TOP,
-        &info.chinese_date,
+        &date_text,
         date_font,
         ink.strong,
     );
@@ -612,10 +630,10 @@ fn draw_date_tooltip(
     let week = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
         .map(|d| d.iso_week().week())
         .unwrap_or(0);
-    let mut text = format!("第 {week} 周");
+    let mut text = fill(t(Keys::ClockWeek), &[("week", &week.to_string())]);
     if !info.lunar_festival.is_empty() {
         text.push_str(" · ");
-        text.push_str(&info.lunar_festival);
+        text.push_str(&crate::i18n::holiday_name(&info.lunar_festival));
     }
     if !info.lunar_jieqi.is_empty() {
         text.push_str(" · ");
@@ -648,8 +666,10 @@ fn draw_lunar_tooltip(
             .rect
             .width()
     };
-    let w_yi_label = measure("宜 ", success);
-    let w_ji_label = measure("忌 ", danger);
+    let yi_prefix = format!("{} ", t(Keys::CommonDo));
+    let ji_prefix = format!("{} ", t(Keys::CommonAvoid));
+    let w_yi_label = measure(&yi_prefix, success);
+    let w_ji_label = measure(&ji_prefix, danger);
     // 每 5 条一行；高度按行数自适应
     let yi_lines: Vec<String> = info.lunar_yi.chunks(5).map(|c| c.join(" · ")).collect();
     let ji_lines: Vec<String> = info.lunar_ji.chunks(5).map(|c| c.join(" · ")).collect();
@@ -686,7 +706,7 @@ fn draw_lunar_tooltip(
                     p.text(
                         egui::pos2(rect.left() + pad_x, row_ink.top_for_bottom(row_bottom)),
                         egui::Align2::LEFT_TOP,
-                        "宜 ",
+                        &yi_prefix,
                         font.clone(),
                         success,
                     );
@@ -706,7 +726,7 @@ fn draw_lunar_tooltip(
                     p.text(
                         egui::pos2(rect.left() + pad_x, row_ink.top_for_bottom(row_bottom)),
                         egui::Align2::LEFT_TOP,
-                        "忌 ",
+                        &ji_prefix,
                         font.clone(),
                         danger,
                     );
@@ -732,7 +752,7 @@ fn short_list(items: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(" · ");
     if items.len() > 3 {
-        format!("{take} 等")
+        fill(t(Keys::ClockListMore), &[("items", &take)])
     } else {
         take
     }
@@ -760,16 +780,18 @@ fn draw_yi_ji(
     };
     let success = ink.success;
     let danger = ink.danger;
-    let w_yi = measure("宜 ", success);
+    let yi_prefix = format!("{} ", t(Keys::CommonDo));
+    let ji_prefix = format!("{} ", t(Keys::CommonAvoid));
+    let w_yi = measure(&yi_prefix, success);
     let w_yi_text = measure(&yi_text, ink.muted);
-    let w_ji = measure("忌 ", danger);
+    let w_ji = measure(&ji_prefix, danger);
     let w_ji_text = measure(&ji_text, ink.muted);
     let gap = crate::theme::layout_f32("clock_header_yi_ji_gap");
     let total = w_yi + w_yi_text + gap + w_ji + w_ji_text;
     let mut x = right_bottom.x - total;
-    let yi_ink = text_ink::measure(ui, "宜", font, InkKind::Cjk);
+    let yi_ink = text_ink::measure(ui, &yi_prefix, font, InkKind::Cjk);
     let y = yi_ink.top_for_bottom(right_bottom.y);
-    let line2_text = format!("宜 {yi_text}  忌 {ji_text}");
+    let line2_text = format!("{yi_prefix}{yi_text}  {ji_prefix}{ji_text}");
     crate::text_probe::line(
         ui,
         "clock.lunar2.ink",
@@ -795,7 +817,7 @@ fn draw_yi_ji(
         ui.painter().text(
             egui::pos2(x, y),
             egui::Align2::LEFT_TOP,
-            "宜 ",
+            &yi_prefix,
             font.clone(),
             success,
         );
@@ -814,7 +836,7 @@ fn draw_yi_ji(
         ui.painter().text(
             egui::pos2(x, y),
             egui::Align2::LEFT_TOP,
-            "忌 ",
+            &ji_prefix,
             font.clone(),
             danger,
         );
@@ -940,11 +962,27 @@ fn draw_dial(
         ring_target,
         crate::theme::layout_f64("clock_dial_ring_fade_ms"),
     );
+    let now = ui.ctx().input(|i| i.time);
+    let anchors = crate::theme::ring_spectrum();
+    let fade_secs = (crate::theme::layout_f64("clock_dial_ring_fade_ms") / 1000.0).max(0.001);
+    let state_id = egui::Id::unique(RING_COLOR_STATE_ID);
+    let mut color_state = ui
+        .ctx()
+        .data(|d| d.get_temp::<RingColorState>(state_id))
+        .unwrap_or_default();
+    let ring_color = color_state.step(
+        progress,
+        now,
+        fade_secs,
+        crate::theme::reduce_motion(ui.ctx()),
+        &anchors,
+    );
+    ui.ctx().data_mut(|d| d.insert_temp(state_id, color_state));
     draw_ring(
         ui,
         center,
         outer_r,
-        progress,
+        ring_color,
         ring_thickness,
         crate::theme::layout_f32("clock_dial_ring_bloom") * scale,
     );
@@ -1047,16 +1085,15 @@ fn draw_dial(
     draw_half_pills(ui, center, outer_r, ring, pm);
 }
 
-/// 金圈（PL020/PL024）：加速日进度 → 实环；厚度由调用方平滑后传入
+/// 金圈（PL020/PL024）：加速日进度 → 实环；厚度与颜色由调用方平滑后传入
 fn draw_ring(
     ui: &egui::Ui,
     center: egui::Pos2,
     rim_r: f32,
-    progress: f32,
+    color: egui::Color32,
     thickness: f32,
     bloom: f32,
 ) {
-    let t = progress.clamp(0.0, 1.0);
     let r = rim_r + thickness / 2.0;
     let ring_outer = r + thickness / 2.0;
     crate::layout_probe::rect(
@@ -1072,7 +1109,6 @@ fn draw_ring(
             egui::vec2((ring_outer + bloom) * 2.0, (ring_outer + bloom) * 2.0),
         ),
     );
-    let color = spectrum_color(&crate::theme::ring_spectrum(), t);
     ui.painter()
         .circle_stroke(center, r, egui::Stroke::new(thickness, color));
     crate::widgets::ring_glow::paint(ui, center, r, thickness, color, bloom);
@@ -1087,6 +1123,64 @@ fn spectrum_color(anchors: &[egui::Color32; 5], t: f32) -> egui::Color32 {
         return anchors[4];
     }
     mix_color(anchors[seg], anchors[seg + 1], pos - seg as f32)
+}
+
+/// 金圈颜色状态在 `ui.data` 的稳定键（PL038：ClockPage 保持 unit struct）
+const RING_COLOR_STATE_ID: &str = "clock.ring_color_state";
+
+/// 金圈跨日颜色状态（PL038 / y.problems #17）：
+/// 记录上一帧进度与颜色；检测到日界回绕且帧间隔 ≤1s 时，从上一帧颜色直接插值到当前色。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RingColorState {
+    last_progress: Option<f32>,
+    last_time: f64,
+    last_color: egui::Color32,
+    fade_from: Option<egui::Color32>,
+    fade_start: f64,
+}
+
+impl RingColorState {
+    /// 单帧颜色推进（时间/锚点注入，纯逻辑可测）：
+    /// 正常帧取当前色谱；日界回绕且 dt≤1s 时从上一帧颜色 1s 插值，不反向扫过色谱；
+    /// 减少动效、隐藏恢复、跳帧 >1s、跨多天均直接落色。
+    pub fn step(
+        &mut self,
+        progress: f32,
+        now: f64,
+        fade_secs: f32,
+        reduce_motion: bool,
+        anchors: &[egui::Color32; 5],
+    ) -> egui::Color32 {
+        let p = progress.clamp(0.0, 1.0);
+        let target = spectrum_color(anchors, p);
+        let had_last = self.last_progress.is_some();
+        let dt = now - self.last_time;
+        let wrapped = had_last
+            && self
+                .last_progress
+                .is_some_and(|prev| p < prev - 0.5 && (0.0..=1.0).contains(&dt));
+        if reduce_motion {
+            self.fade_from = None;
+        } else if wrapped && self.fade_from.is_none() {
+            self.fade_from = Some(self.last_color);
+            self.fade_start = now;
+        }
+        let color = if let Some(from) = self.fade_from {
+            let t = ((now - self.fade_start).max(0.0) as f32) / fade_secs.max(0.001);
+            if t >= 1.0 {
+                self.fade_from = None;
+                target
+            } else {
+                crate::widgets::motion::lerp_color(from, target, t)
+            }
+        } else {
+            target
+        };
+        self.last_progress = Some(p);
+        self.last_time = now;
+        self.last_color = color;
+        color
+    }
 }
 
 /// 半日胶囊（PL023）：盘左右两侧与 3/9 点中线对齐，内缘距盘盒 20（距可见盘 30）；AM 橙红 / PM 淡蓝
@@ -1236,11 +1330,11 @@ fn draw_readout(
             .rect
             .width()
     };
-    let w_di = measure("第", &day_font);
+    let w_di = measure(t(Keys::ClockDayPrefix), &day_font);
     // 固定三位：个位补零，宽度恒为 3 槽（数字变化不改「第 NNN 天」整体宽）
     let day_num_text = format!("{day:03}");
     let w_num = digits::text_width(ui.painter(), "000", &day_num_font);
-    let w_tian = measure("天", &day_font);
+    let w_tian = measure(t(Keys::ClockDaySuffix), &day_font);
     let day_gap = crate::theme::layout_f32("readout_day_gap");
     let center_gap = crate::theme::layout_f32("readout_center_gap");
     let date_time_gap = crate::theme::layout_f32("readout_date_time_gap");
@@ -1248,8 +1342,10 @@ fn draw_readout(
     let day_w = w_di + day_gap + w_num + day_gap + w_tian;
 
     // 数值行盒底 = 时间盒底
-    let label_ink = text_ink::measure(ui, "加速", &label_font, InkKind::Cjk);
-    let cn_ink = text_ink::measure(ui, "天", &day_font, InkKind::Cjk);
+    let accel_label = t(Keys::ClockAccel);
+    let real_label = t(Keys::ClockReal);
+    let label_ink = text_ink::measure(ui, accel_label, &label_font, InkKind::Cjk);
+    let cn_ink = text_ink::measure(ui, t(Keys::ClockDaySuffix), &day_font, InkKind::Cjk);
 
     // 左区右对齐到 center-20；右区左对齐到 center+20
     let readout_min = crate::theme::layout_f32("readout_size_min");
@@ -1269,7 +1365,7 @@ fn draw_readout(
     crate::layout_probe::text(
         ui,
         "clock.ro_label_accel",
-        "加速",
+        accel_label,
         &label_font,
         InkKind::Cjk,
         egui::pos2(day_left, label_y),
@@ -1278,7 +1374,7 @@ fn draw_readout(
     crate::text_probe::boxed_line(
         ui,
         "clock.ro_label_accel",
-        "加速",
+        accel_label,
         &label_font,
         InkKind::Cjk,
         egui::pos2(day_left, label_y),
@@ -1288,7 +1384,7 @@ fn draw_readout(
     crate::layout_probe::text(
         ui,
         "clock.ro_label_real",
-        "现实",
+        real_label,
         &label_font,
         InkKind::Cjk,
         egui::pos2(center_x + center_gap, label_y),
@@ -1297,7 +1393,7 @@ fn draw_readout(
     crate::text_probe::boxed_line(
         ui,
         "clock.ro_label_real",
-        "现实",
+        real_label,
         &label_font,
         InkKind::Cjk,
         egui::pos2(center_x + center_gap, label_y),
@@ -1307,14 +1403,14 @@ fn draw_readout(
     ui.painter().text(
         egui::pos2(day_left, label_y),
         egui::Align2::LEFT_TOP,
-        "加速",
+        accel_label,
         label_font.clone(),
         accent,
     );
     ui.painter().text(
         egui::pos2(center_x + center_gap, label_y),
         egui::Align2::LEFT_TOP,
-        "现实",
+        real_label,
         label_font,
         ink.muted,
     );
@@ -1350,7 +1446,7 @@ fn draw_readout(
     ui.painter().text(
         egui::pos2(x, cn_y),
         egui::Align2::LEFT_TOP,
-        "第",
+        t(Keys::ClockDayPrefix),
         day_font.clone(),
         accent,
     );
@@ -1373,7 +1469,7 @@ fn draw_readout(
     ui.painter().text(
         egui::pos2(x, cn_y),
         egui::Align2::LEFT_TOP,
-        "天",
+        t(Keys::ClockDaySuffix),
         day_font,
         accent,
     );
@@ -1468,6 +1564,9 @@ fn draw_rate(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::bu
 //   四针固定 60/90/110/100，胶囊固定；读数三盒盒底对齐；倍率四固定盒；
 //   星点位置/相位进静态 VBO，闪烁与径向衰减在 shader，CPU 只更新 uniform；
 //   50ms 重绘只用于低对比呼吸
+// PL038：金圈颜色状态 RingColorState 固定放 ui.data（稳定 Id），跨日 1s 从上一帧颜色
+//   插值到当前色；减少动效/首帧/隐藏恢复/跳帧 >1s/跨多天直接落色；文字标签走 i18n，
+//   日期 en-US 用 ISO + 英文周几，农历数据整串保留中文
 // 异常处理：time 为 None 显示读取中；各 hand/parse 异常回 0；读数横向按表跌落；
 //   star_glow shader 编译失败只日志，页面照常
 // 关联依赖：widgets(digits/motion/rate_strip/star_glow)/theme 针色与半日色；
@@ -1572,6 +1671,98 @@ mod tests {
         assert_eq!(spectrum_color(&c, 0.5), c[2]);
         assert_eq!(spectrum_color(&c, 1.0), c[4]);
         assert_eq!(spectrum_color(&c, 0.25).r(), 20);
+    }
+
+    fn ring_test_anchors() -> [egui::Color32; 5] {
+        [
+            egui::Color32::from_rgb(0, 0, 255),
+            egui::Color32::from_rgb(0, 255, 0),
+            egui::Color32::from_rgb(255, 255, 0),
+            egui::Color32::from_rgb(255, 128, 0),
+            egui::Color32::from_rgb(255, 0, 0),
+        ]
+    }
+
+    #[test]
+    fn ring_color_wraps_smoothly() {
+        // PL038 #17：日界 1s 从上一帧颜色（正常即尾色）直接插值到首色，无硬切
+        let c = ring_test_anchors();
+        let mut st = RingColorState::default();
+        let prev = st.step(0.999, 10.0, 1.0, false, &c);
+        assert_eq!(prev, spectrum_color(&c, 0.999));
+        // 回绕当帧 t=0：颜色仍是上一帧颜色，不是首色硬切
+        assert_eq!(st.step(0.0001, 10.1, 1.0, false, &c), prev);
+        // 半程：上一帧颜色 → 当前色（≈首色）的线性中点
+        let mid = st.step(0.0001, 10.6, 1.0, false, &c);
+        let expect = crate::widgets::motion::lerp_color(prev, spectrum_color(&c, 0.0001), 0.5);
+        assert_eq!(mid, expect);
+        // 1s 后结束过渡，回到常规色谱
+        assert_eq!(
+            st.step(0.0001, 11.1, 1.0, false, &c),
+            spectrum_color(&c, 0.0001)
+        );
+    }
+
+    #[test]
+    fn ring_color_no_reverse_sweep() {
+        // 过渡路径不得反向扫过 18/12/6 点色：半程色必须等于两点直线插值
+        let c = ring_test_anchors();
+        let mut st = RingColorState::default();
+        st.step(0.99, 19.0, 1.0, false, &c);
+        assert_eq!(
+            st.step(0.01, 20.0, 1.0, false, &c),
+            spectrum_color(&c, 0.99)
+        );
+        let mid = st.step(0.01, 20.5, 1.0, false, &c);
+        assert_ne!(mid, c[2], "跨日不得扫到日间色谱中点");
+        assert_ne!(mid, c[1]);
+        assert_ne!(mid, c[3]);
+        let expect = crate::widgets::motion::lerp_color(
+            spectrum_color(&c, 0.99),
+            spectrum_color(&c, 0.01),
+            0.5,
+        );
+        assert_eq!(mid, expect);
+    }
+
+    #[test]
+    fn ring_color_stable_midday() {
+        let c = ring_test_anchors();
+        let mut st = RingColorState::default();
+        assert_eq!(st.step(0.25, 30.0, 1.0, false, &c), c[1]);
+        assert_eq!(st.step(0.5, 30.016, 1.0, false, &c), c[2]);
+        assert_eq!(st.step(0.75, 30.032, 1.0, false, &c), c[3]);
+    }
+
+    #[test]
+    fn ring_color_reduce_motion_snaps() {
+        let c = ring_test_anchors();
+        let mut st = RingColorState::default();
+        st.step(0.999, 40.0, 1.0, false, &c);
+        assert_eq!(
+            st.step(0.0, 40.016, 1.0, true, &c),
+            c[0],
+            "减少动效时跨日直接落首色"
+        );
+        // 减少动效中途关闭过渡状态
+        assert!(st.fade_from.is_none());
+    }
+
+    #[test]
+    fn ring_color_snaps_after_long_gap_or_first_frame() {
+        let c = ring_test_anchors();
+        // 首帧不启动过渡
+        let mut st = RingColorState::default();
+        assert_eq!(st.step(0.0, 50.0, 1.0, false, &c), c[0]);
+        assert!(st.fade_from.is_none());
+        // 隐藏/恢复或跳帧 >1s：即使跨日也直接落色
+        let mut st = RingColorState::default();
+        st.step(0.999, 60.0, 1.0, false, &c);
+        assert_eq!(
+            st.step(0.01, 62.0, 1.0, false, &c),
+            spectrum_color(&c, 0.01)
+        );
+        assert!(st.fade_from.is_none());
     }
 
     #[test]

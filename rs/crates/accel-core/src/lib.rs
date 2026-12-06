@@ -8,6 +8,7 @@ pub mod chinese_calendar;
 pub mod countdown_input;
 pub mod data;
 pub mod day_cache;
+pub mod i18n;
 pub mod interface;
 pub mod settings;
 pub mod static_config;
@@ -17,10 +18,13 @@ pub mod util;
 pub mod weather;
 pub mod world_search;
 
+pub use i18n::Keys;
+
 // ===== src/lib.rs 说明区 =====
 // 模块清单（镜像映射表对位）：
 //   types.rs           ← interface/types.py（跨层 DTO 转出）
 //   interface.rs       ← interface/app_interface.py（七域契约 + 命令/事件总线）
+//   i18n.rs            ← 词条表（PL038；build.rs 生成 Keys，扁平 JSON 编译期嵌入）
 //   time_dilation.rs   ← modules/time_dilation.py（PL011.10）
 //   chinese_calendar.rs ← modules/chinese_calendar.py（PL012 落地）
 //   weather.rs         ← modules/weather_service.py（PL011.11/.12）

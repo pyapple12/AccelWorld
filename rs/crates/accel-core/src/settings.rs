@@ -71,6 +71,8 @@ pub struct UserConfig {
     pub weather_proxy: String,
     /// 上次运行时刻（PL034：启动补提醒窗口起点；本地 ISO，空=首次运行）
     pub last_run_at: String,
+    /// UI 语言（PL038）：空=未选择（首次启动检测系统语言后立即写入）
+    pub language: String,
 }
 
 impl Default for UserConfig {
@@ -92,6 +94,7 @@ impl Default for UserConfig {
             weather_use_proxy: base.base_i64("default_weather_use_proxy") != 0,
             weather_proxy: base.base_str("default_weather_proxy").to_string(),
             last_run_at: String::new(),
+            language: String::new(),
         }
     }
 }
@@ -122,6 +125,8 @@ struct UserConfigRaw {
     weather_proxy: Option<Value>,
     #[serde(default)]
     last_run_at: Option<Value>,
+    #[serde(default)]
+    language: Option<Value>,
 }
 
 impl UserConfig {
@@ -165,6 +170,7 @@ impl UserConfig {
                 .unwrap_or(d.weather_use_proxy),
             weather_proxy: str_field(raw.weather_proxy, d.weather_proxy),
             last_run_at: str_field(raw.last_run_at, d.last_run_at),
+            language: str_field(raw.language, d.language),
             // 倒计时目标（PL014.06）：仅列表形态；旧 countdown_target 键按未知键忽略
             countdown_targets: match raw.countdown_targets {
                 Some(Value::Array(arr)) => {
@@ -297,7 +303,9 @@ pub fn save(path: &Path, config: &UserConfig) -> bool {
     match file_io::write_json(path, &config.to_json_value()) {
         Ok(()) => true,
         Err(e) => {
-            tracing::error!("保存配置失败: {e}");
+            // PL038：可恢复失败 warn 一条；完整原因只进 DEBUG，避免路径/IO 刷屏
+            tracing::warn!("保存配置失败");
+            tracing::debug!("保存配置失败详情: {e}");
             false
         }
     }
@@ -402,6 +410,7 @@ mod tests {
             ("alarms", json!("nope")),
             ("weather_use_proxy", json!("yes")),
             ("weather_proxy", json!(42)),
+            ("language", json!(42)),
         ] {
             let v = serde_json::json!({ field: bad });
             let cfg = UserConfig::from_json_value(&v);
@@ -412,6 +421,7 @@ mod tests {
                 "alarms" => assert!(cfg.alarms.is_empty()),
                 "weather_use_proxy" => assert_eq!(cfg.weather_use_proxy, d.weather_use_proxy),
                 "weather_proxy" => assert_eq!(cfg.weather_proxy, ""),
+                "language" => assert_eq!(cfg.language, ""),
                 _ => unreachable!(),
             }
         }
@@ -510,6 +520,7 @@ mod tests {
             weather_use_proxy: true,
             weather_proxy: String::new(),
             last_run_at: String::new(),
+            language: "zh-CN".into(),
         };
         assert!(save(&path, &cfg));
         assert_eq!(load(&path), cfg);

@@ -4,6 +4,8 @@
 
 #[cfg(windows)]
 pub mod hotkey;
+/// 系统语言检测（PL038）：Windows 读 UI 语言，非 Windows 回退 en-US
+pub mod locale;
 #[cfg(windows)]
 pub mod notify;
 #[cfg(windows)]
@@ -34,6 +36,9 @@ pub mod tray {
         }
 
         pub fn set_status(&self, _rate: f64, _tooltip: &str) {}
+
+        /// 与 Windows 同接口：非 Windows 无托盘，空转
+        pub fn set_language(&self) {}
 
         pub fn poll(&self) -> Vec<TrayCommand> {
             Vec::new()

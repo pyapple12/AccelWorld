@@ -2,18 +2,33 @@
 //! 固定 Footer；快捷添加只启动内存倒计时，不生成闹钟卡。纯函数可测。
 //! Hero 激活行 = “还剩” + digits 等宽数字串，行盒高按原三行几何固定。
 
+use crate::i18n::{Keys, fill, t};
 use crate::widgets::{digits, field, icons, switch};
 use accel_core::alarm::{default_sound_type, default_sound_value};
-use accel_core::types::FrontendCommand;
+use accel_core::types::{FrontendCommand, Language};
 use chrono::Local;
 
-/// 快捷按钮文案（纯函数可测）：分钟数 → 15分钟 / 30分钟 / 1小时 / 2小时
-pub fn quick_label(minutes: i64) -> String {
+/// 快捷按钮文案（纯函数可测；语言可注入）：分钟数 → 15分钟 / 30分钟 / 1小时 / 2小时
+pub fn quick_label_in(language: Language, minutes: i64) -> String {
     match minutes {
-        60 => "1小时".to_string(),
-        120 => "2小时".to_string(),
-        _ => format!("{minutes}分钟"),
+        60 => fill(
+            accel_core::i18n::tr(language, Keys::AlarmQuickHour),
+            &[("hours", "1")],
+        ),
+        120 => fill(
+            accel_core::i18n::tr(language, Keys::AlarmQuickHour),
+            &[("hours", "2")],
+        ),
+        _ => fill(
+            accel_core::i18n::tr(language, Keys::AlarmQuickMinutes),
+            &[("minutes", &minutes.to_string())],
+        ),
     }
+}
+
+/// 快捷按钮文案（当前语言）
+pub fn quick_label(minutes: i64) -> String {
+    quick_label_in(accel_core::i18n::language(), minutes)
 }
 
 /// 剩余秒数（纯函数可测）：向上取整，点击瞬间即显示完整时长；已过期 = 0
@@ -61,6 +76,44 @@ pub fn hero_columns(
 /// 图标盒在列内水平垂直居中（纯函数可测）
 pub fn reset_box(column: egui::Rect, size: f32) -> egui::Rect {
     egui::Rect::from_center_size(column.center(), egui::vec2(size, size))
+}
+
+/// 时间输入归一化（PL038.16）：全角数字/冒号转半角；1–2 位补 `:00`，3 位按 H:MM，
+/// 4 位按 HH:MM，冒号格式补零；其余原样交给 `valid_hhmm` 拒绝。
+pub fn normalize_alarm_time_input(text: &str) -> String {
+    let mut half = String::new();
+    for ch in text.trim().chars() {
+        let mapped = match ch {
+            '０'..='９' => char::from_u32('0' as u32 + (ch as u32 - '０' as u32)).unwrap_or(ch),
+            '：' => ':',
+            '　' => ' ',
+            _ => ch,
+        };
+        half.push(mapped);
+    }
+    let compact: String = half.chars().filter(|c| *c != ' ').collect();
+    if let Some((h, m)) = compact.split_once(':') {
+        if !h.is_empty()
+            && !m.is_empty()
+            && h.len() <= 2
+            && m.len() <= 2
+            && h.chars().all(|c| c.is_ascii_digit())
+            && m.chars().all(|c| c.is_ascii_digit())
+            && let (Ok(hv), Ok(mv)) = (h.parse::<u32>(), m.parse::<u32>())
+        {
+            return format!("{hv:02}:{mv:02}");
+        }
+        return compact;
+    }
+    if !compact.is_empty() && compact.chars().all(|c| c.is_ascii_digit()) {
+        return match compact.len() {
+            1 | 2 => format!("{:02}:00", compact.parse::<u32>().unwrap_or(0)),
+            3 => format!("0{}:{}", &compact[..1], &compact[1..]),
+            4 => format!("{}:{}", &compact[..2], &compact[2..]),
+            _ => compact,
+        };
+    }
+    compact
 }
 
 /// HH:MM 合法性（纯函数可测，A008 #13）：两位小时(00-23)+冒号+两位分钟(00-59)
@@ -118,7 +171,12 @@ impl crate::pages::Page for crate::pages::AlarmPage {
 
         if state.alarms.is_empty() {
             if list_rect.height() >= crate::widgets::empty::min_height(ui) {
-                crate::widgets::empty::card_at(ui, list_rect, "还没有闹钟", "用下方表单新建闹钟");
+                crate::widgets::empty::card_at(
+                    ui,
+                    list_rect,
+                    t(Keys::AlarmEmptyTitle),
+                    t(Keys::AlarmEmptyBody),
+                );
             }
         } else {
             // PL034：照倒计时跌落——视口不足一行时整块不画，避免卡片穿到 Footer
@@ -236,7 +294,7 @@ fn draw_hero(
         ),
         egui::StrokeKind::Inside,
     );
-    let label = "一次性快速闹钟";
+    let label = t(Keys::AlarmHeroLabel);
     let label_ink = crate::widgets::text_ink::measure(
         ui,
         label,
@@ -258,7 +316,7 @@ fn draw_hero(
         Some(target) => {
             // PL033：抄倒计时 hero 的等宽公式——前缀“还剩”走中文族，
             // 数字走 digits 固定槽宽（不随 0/1 变化），行盒高仍按 line2 固定
-            let prefix = "还剩";
+            let prefix = t(Keys::AlarmRemaining);
             let prefix_font = crate::theme::font_regular(crate::theme::font_size("title"));
             let digit_font = digits::digit_font(crate::theme::font_size("title"));
             let countdown = format_countdown(remaining_secs(target, Local::now()));
@@ -293,7 +351,7 @@ fn draw_hero(
             );
         }
         None => {
-            let empty = "没有快捷闹钟";
+            let empty = t(Keys::AlarmNoQuick);
             let empty_ink = crate::widgets::text_ink::measure(
                 ui,
                 empty,
@@ -311,8 +369,11 @@ fn draw_hero(
     }
     let line3_bottom = line2_bottom + line_gap + line3;
     let date = match target {
-        Some(target) => format!("响铃时间：{}", target.format("%Y-%m-%d %H:%M:%S")),
-        None => "响铃时间：—".to_string(),
+        Some(target) => fill(
+            t(Keys::AlarmRingAt),
+            &[("time", &target.format("%Y-%m-%d %H:%M:%S").to_string())],
+        ),
+        None => t(Keys::AlarmRingAtNone).to_string(),
     };
     let date_ink = crate::widgets::text_ink::measure(
         ui,
@@ -397,7 +458,7 @@ fn draw_quick_row(
     ink: &crate::theme::Ink,
 ) {
     let font = crate::theme::font_medium(crate::theme::font_size("meta"));
-    let label = "快捷添加";
+    let label = t(Keys::AlarmQuickAdd);
     let label_w = ui
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), ink.muted)
@@ -429,11 +490,24 @@ fn draw_quick_row(
                 .width()
         })
         .fold(0.0_f32, f32::max);
-    let pad_x = crate::theme::spacing_f32("sm");
-    let btn_w = max_text_w + 2.0 * pad_x;
-    let gap = crate::theme::spacing_f32("sm");
+    let mut pad_x = crate::theme::spacing_f32("sm");
+    let mut gap = crate::theme::spacing_f32("sm");
     let label_gap = crate::theme::layout_f32("chip_label_gap");
-    let mut x = rect.left() + label_w + label_gap;
+    let start_x = rect.left() + label_w + label_gap;
+    // PL038.15：保留原文案与胶囊观感；仅在放不下时依次压缩间距 → padding → 等宽兜底
+    let available = (rect.right() - start_x).max(1.0);
+    let mut btn_w = max_text_w + 2.0 * pad_x;
+    if 4.0 * btn_w + 3.0 * gap > available {
+        gap = crate::theme::spacing_f32("xs");
+    }
+    if 4.0 * btn_w + 3.0 * gap > available {
+        pad_x = crate::theme::spacing_f32("xs");
+        btn_w = max_text_w + 2.0 * pad_x;
+    }
+    if 4.0 * btn_w + 3.0 * gap > available {
+        btn_w = ((available - 3.0 * gap) / 4.0).max(1.0);
+    }
+    let mut x = start_x;
     for (i, (&minutes, text)) in items.iter().zip(labels.iter()).enumerate() {
         let cell =
             egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(btn_w, rect.height()));
@@ -526,6 +600,7 @@ struct AlarmRowMetrics {
     label_h: f32,
     label_w: f32,
     label_text: String,
+    label_full: String,
     label_truncated: bool,
 }
 
@@ -548,8 +623,9 @@ fn alarm_row_metrics(
         crate::widgets::text_ink::InkKind::Cjk,
     );
     let time_w = digits::text_width(ui.painter(), &alarm.time, &time_font);
+    let label_full = crate::i18n::alarm_label(&alarm.label);
     let (label_text, label_truncated) =
-        crate::widgets::text_fit::fit(ui, &alarm.label, &label_font, max_label_w);
+        crate::widgets::text_fit::fit(ui, &label_full, &label_font, max_label_w);
     let label_w = ui
         .painter()
         .layout_no_wrap(label_text.clone(), label_font.clone(), egui::Color32::WHITE)
@@ -564,6 +640,7 @@ fn alarm_row_metrics(
         label_h,
         label_w,
         label_text,
+        label_full,
         label_truncated,
     }
 }
@@ -725,7 +802,7 @@ fn draw_alarm_row(
         if alarm.enabled { ink.strong } else { ink.meta },
     );
     if m.label_truncated {
-        row.on_hover_text(&alarm.label);
+        row.on_hover_text(&m.label_full);
     }
 
     // 删除（Trash + 两步确认）
@@ -767,9 +844,9 @@ fn draw_alarm_row(
     }
     let del = del
         .on_hover_text(if armed {
-            "再次点击确认删除"
+            t(Keys::AlarmDeleteArmed)
         } else {
-            "删除闹钟"
+            t(Keys::AlarmDelete)
         })
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if crate::widgets::interaction::clicked_or_keyboard(ui, &del) {
@@ -782,8 +859,27 @@ fn draw_alarm_row(
     }
 
     // 重复圆按钮：次（金）/ 周一至周日（语义绿）；点击切换 repeat_days
-    let repeat_font = crate::theme::font_medium(crate::theme::font_size("meta"));
-    let repeat_labels = ["次", "一", "二", "三", "四", "五", "六", "日"];
+    // PL038.16：英文按钮特化 10px + Latin 盒；中文仍 meta 12 + CJK
+    let (repeat_font, repeat_kind) = match accel_core::i18n::language() {
+        Language::ZhCn => (
+            crate::theme::font_medium(crate::theme::font_size("meta")),
+            crate::widgets::text_ink::InkKind::Cjk,
+        ),
+        Language::EnUs => (
+            crate::theme::font_medium(crate::theme::layout_f32("alarm_repeat_font_size_en")),
+            crate::widgets::text_ink::InkKind::Latin,
+        ),
+    };
+    let repeat_labels = [
+        t(Keys::AlarmRepeatOnce),
+        t(Keys::AlarmRepeatMon),
+        t(Keys::AlarmRepeatTue),
+        t(Keys::AlarmRepeatWed),
+        t(Keys::AlarmRepeatThu),
+        t(Keys::AlarmRepeatFri),
+        t(Keys::AlarmRepeatSat),
+        t(Keys::AlarmRepeatSun),
+    ];
     for (i, btn) in boxes.repeats.iter().enumerate() {
         let active = if i == 0 {
             alarm.repeat_days.is_empty()
@@ -826,15 +922,15 @@ fn draw_alarm_row(
         ui.painter().circle_filled(btn.center(), radius, fill);
         ui.painter()
             .circle_stroke(btn.center(), radius, egui::Stroke::new(1.0, border));
-        let text_ink = crate::widgets::text_ink::measure(
+        let text_y = crate::widgets::text_ink::top_for_center(
             ui,
             repeat_labels[i],
             &repeat_font,
-            crate::widgets::text_ink::InkKind::Cjk,
+            repeat_kind,
+            btn.center().y,
         );
-        let text_bottom = btn.center().y + text_ink.h / 2.0;
         ui.painter().text(
-            egui::pos2(btn.center().x, text_ink.top_for_bottom(text_bottom)),
+            egui::pos2(btn.center().x, text_y),
             egui::Align2::CENTER_TOP,
             repeat_labels[i],
             repeat_font.clone(),
@@ -872,18 +968,37 @@ fn draw_alarm_row(
     }
 }
 
+/// 添加校验错误（PL038：只存类型，文案按当前语言查词条）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlarmAddError {
+    BadTime,
+    Limit(usize),
+    Duplicate,
+}
+
+impl AlarmAddError {
+    /// 内联短句（中文最长 15 字，英文 ≤4 词）
+    pub fn text(self) -> String {
+        match self {
+            AlarmAddError::BadTime => t(Keys::AlarmErrTime).to_string(),
+            AlarmAddError::Limit(max) => fill(t(Keys::AlarmErrLimit), &[("max", &max.to_string())]),
+            AlarmAddError::Duplicate => t(Keys::AlarmErrDup).to_string(),
+        }
+    }
+}
+
 /// 添加校验（FIX013.17）：格式 → 上限 → 同时间同标签重复；None=可发送
 pub fn alarm_add_error(
     label: &str,
     time: &str,
     alarms: &[accel_core::alarm::Alarm],
     max: usize,
-) -> Option<String> {
+) -> Option<AlarmAddError> {
     if !valid_hhmm(time) {
-        return Some("时间格式应为 HH:MM（00:00–23:59）".to_string());
+        return Some(AlarmAddError::BadTime);
     }
     if alarms.len() >= max {
-        return Some(format!("最多 {max} 个闹钟，请先删除"));
+        return Some(AlarmAddError::Limit(max));
     }
     // FIX017.07/FIX018.05：标签 trim/空回退“新闹钟”，时间按 HH:MM 归一后判重
     let label = accel_core::alarm::normalize_alarm_label(label);
@@ -895,7 +1010,7 @@ pub fn alarm_add_error(
         };
         same_time && a.label.trim() == label.as_str()
     }) {
-        return Some("已存在相同时间和标签的闹钟".to_string());
+        return Some(AlarmAddError::Duplicate);
     }
     None
 }
@@ -925,15 +1040,15 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
         ui.spacing_mut().item_spacing.x = 0.0;
         label_resp = Some(field::show_fixed(
             ui,
-            "标签",
-            "例如 起床",
+            t(Keys::AlarmFieldLabel),
+            t(Keys::AlarmFieldLabelPh),
             &mut state.alarm_draft_label,
             label_w,
         ));
         ui.add_space(gap);
         time_resp = Some(field::show_fixed(
             ui,
-            "时间",
+            t(Keys::AlarmFieldTime),
             "HH:MM",
             &mut state.alarm_draft_time,
             time_w,
@@ -963,7 +1078,7 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space((avail - button_w).max(0.0));
-        let add = crate::widgets::primary_button::show(ui, "添加", button_w);
+        let add = crate::widgets::primary_button::show(ui, t(Keys::AlarmAdd), button_w);
         do_add |= crate::widgets::interaction::clicked_or_keyboard(ui, &add);
     });
     if do_add {
@@ -971,25 +1086,22 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
             .base_i64("max_alarms")
             .max(1) as usize;
         let effective_label = accel_core::alarm::normalize_alarm_label(&state.alarm_draft_label);
-        match alarm_add_error(
-            &effective_label,
-            &state.alarm_draft_time,
-            &state.alarms,
-            max,
-        ) {
+        let normalized_time = normalize_alarm_time_input(&state.alarm_draft_time);
+        match alarm_add_error(&effective_label, &normalized_time, &state.alarms, max) {
             Some(err) => {
-                tracing::warn!("闹钟添加失败: {err}");
+                tracing::warn!("闹钟添加失败: {err:?}");
                 state.alarm_draft_error = Some(err);
             }
             None => {
                 state.alarm_draft_error = None;
+                state.alarm_draft_time = normalized_time.clone();
                 // FIX017.07/FIX018.05：发送与 pending 使用同一 fallback 标签
                 let label = effective_label;
                 // FIX014.13：草稿等 AlarmsChanged 出现同 time+label 后再清
-                state.alarm_pending_add = Some((label.clone(), state.alarm_draft_time.clone()));
+                state.alarm_pending_add = Some((label.clone(), normalized_time.clone()));
                 bus.send(FrontendCommand::AddAlarm(accel_core::alarm::AlarmDraft {
                     label,
-                    time: state.alarm_draft_time.clone(),
+                    time: normalized_time,
                     sound_type: default_sound_type(),
                     sound_value: default_sound_value(),
                     repeat_days: Vec::new(),
@@ -1008,15 +1120,22 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
             crate::widgets::text_ink::InkKind::Cjk,
         );
         let rect = ui.max_rect();
-        let err = state.alarm_draft_error.as_deref().unwrap_or("输入错误！");
+        let err = state
+            .alarm_draft_error
+            .map(AlarmAddError::text)
+            .unwrap_or_else(|| t(Keys::AlarmErrInput).to_string());
         // FIX017.08：只占「时间」标签右侧空间，避免长错误压标签；截断挂 hover
         let time_label_w = ui
             .painter()
-            .layout_no_wrap("时间".to_string(), label_font, crate::theme::ink().muted)
+            .layout_no_wrap(
+                t(Keys::AlarmFieldTime).to_string(),
+                label_font,
+                crate::theme::ink().muted,
+            )
             .rect
             .width();
         let err_max_w = (time_w - time_label_w - gap).max(0.0);
-        let (err_text, truncated) = crate::widgets::text_fit::fit(ui, err, &font, err_max_w);
+        let (err_text, truncated) = crate::widgets::text_fit::fit(ui, &err, &font, err_max_w);
         let err_w = ui
             .painter()
             .layout_no_wrap(err_text.clone(), font.clone(), crate::theme::ink().danger)
@@ -1068,15 +1187,22 @@ fn draw_footer(ui: &mut egui::Ui, state: &mut crate::bus::UiState, bus: &crate::
 mod tests {
     use super::{
         AlarmRowMetrics, alarm_add_error, alarm_row_boxes, format_countdown, hero_columns,
-        quick_label, remaining_secs, reset_box, row_height_parts, valid_hhmm,
+        quick_label_in, remaining_secs, reset_box, row_height_parts, valid_hhmm,
     };
 
     #[test]
     fn quick_label_format() {
-        assert_eq!(quick_label(15), "15分钟");
-        assert_eq!(quick_label(30), "30分钟");
-        assert_eq!(quick_label(60), "1小时");
-        assert_eq!(quick_label(120), "2小时");
+        let zh = accel_core::types::Language::ZhCn;
+        let en = accel_core::types::Language::EnUs;
+        assert_eq!(quick_label_in(zh, 15), "15分钟");
+        assert_eq!(quick_label_in(zh, 30), "30分钟");
+        assert_eq!(quick_label_in(zh, 60), "1小时");
+        assert_eq!(quick_label_in(zh, 120), "2小时");
+        // PL038：英文短文案固定缩写
+        assert_eq!(quick_label_in(en, 15), "15 min");
+        assert_eq!(quick_label_in(en, 30), "30 min");
+        assert_eq!(quick_label_in(en, 60), "1 h");
+        assert_eq!(quick_label_in(en, 120), "2 h");
     }
 
     #[test]
@@ -1141,6 +1267,7 @@ mod tests {
             label_h: 19.5,
             label_w: 40.0,
             label_text: "起床".to_string(),
+            label_full: "起床".to_string(),
             label_truncated: false,
         };
         let boxes = alarm_row_boxes(rect, &m);

@@ -5,6 +5,7 @@
 use egui::{Align2, Sense, Stroke};
 
 use super::icons::{self, Icon};
+use crate::i18n::{Keys, t};
 
 /// 绘制页头；标题/副标题按固定底线排版。返回 close 是否被激活。
 pub fn show(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>) -> bool {
@@ -91,7 +92,7 @@ pub fn show(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>) -> bool {
         if hover { ink.strong } else { ink.muted },
     );
     let resp = resp
-        .on_hover_text("关闭")
+        .on_hover_text(t(Keys::CommonClose))
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let clicked = crate::widgets::interaction::clicked_or_keyboard(ui, &resp);
 

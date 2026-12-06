@@ -19,19 +19,28 @@ const UNKNOWN_WEATHER: WeatherCodeInfo = WeatherCodeInfo {
     icon: "🌡️",
     description: "未知天气",
 };
+/// 英文兜底（PL038）
+const UNKNOWN_WEATHER_EN: WeatherCodeInfo = WeatherCodeInfo {
+    name: "Unknown",
+    icon: "🌡️",
+    description: "Unknown weather",
+};
 
 const WEATHER_CODES_JSON: &str = include_str!("../../../../data/weather_codes.json");
+const WEATHER_CODES_EN_JSON: &str = include_str!("../../../../data/weather_codes_en.json");
 
 // 码表行（平铺字段；不用 serde(flatten)——其与借用 &str 的不变性冲突）
 #[derive(Debug, Deserialize)]
 pub struct CodeRow {
     code: i64,
     name: &'static str,
+    #[serde(default)]
     icon: &'static str,
     description: &'static str,
 }
 
 static CODES: OnceLock<Vec<CodeRow>> = OnceLock::new();
+static CODES_EN: OnceLock<Vec<CodeRow>> = OnceLock::new();
 
 /// 全表（码升序）
 pub fn all() -> &'static [CodeRow] {
@@ -41,9 +50,35 @@ pub fn all() -> &'static [CodeRow] {
     })
 }
 
+/// 英文全表（PL038；码升序）
+pub fn all_en() -> &'static [CodeRow] {
+    CODES_EN.get_or_init(|| {
+        serde_json::from_str(WEATHER_CODES_EN_JSON)
+            .expect("weather_codes_en.json 解析失败（嵌入产物损坏）")
+    })
+}
+
 /// WMO 码 → 信息（Python WEATHER_CODE_INFO.get(code, UNKNOWN_WEATHER) 对等）
 pub fn lookup(code: i64) -> WeatherCodeInfo {
-    all()
+    lookup_in(all(), code)
+}
+
+/// WMO 码 → 英文信息（PL038；未知码回退英文兜底）
+pub fn lookup_en(code: i64) -> WeatherCodeInfo {
+    all_en()
+        .iter()
+        .find(|r| r.code == code)
+        .map(|r| WeatherCodeInfo {
+            name: r.name,
+            icon: r.icon,
+            description: r.description,
+        })
+        .unwrap_or(UNKNOWN_WEATHER_EN)
+}
+
+/// 码表查找（中文/英文共用）
+fn lookup_in(table: &'static [CodeRow], code: i64) -> WeatherCodeInfo {
+    table
         .iter()
         .find(|r| r.code == code)
         .map(|r| WeatherCodeInfo {
@@ -80,7 +115,7 @@ pub fn kind(code: i64) -> WeatherKind {
 
 #[cfg(test)]
 mod tests {
-    use super::{WeatherKind, all, kind, lookup};
+    use super::{WeatherKind, all, all_en, kind, lookup, lookup_en};
 
     #[test]
     fn entry_count_and_anchor() {
@@ -88,6 +123,17 @@ mod tests {
         assert_eq!(all().len(), 28);
         assert_eq!(all()[0].code, 0);
         assert_eq!(all()[27].code, 99);
+    }
+
+    #[test]
+    fn english_table_matches_codes() {
+        // PL038：英文表码序与中文表一致；缺失码会由 UI 回退 Unknown
+        let zh: Vec<i64> = all().iter().map(|r| r.code).collect();
+        let en: Vec<i64> = all_en().iter().map(|r| r.code).collect();
+        assert_eq!(zh, en);
+        assert_eq!(lookup_en(0).name, "Clear");
+        assert_eq!(lookup_en(95).description, "Thunderstorm");
+        assert_eq!(lookup_en(999).name, "Unknown");
     }
 
     #[test]
@@ -116,12 +162,12 @@ mod tests {
 }
 
 // ===== src/data/weather_codes.rs 说明区 =====
-// 输入：rs/data/weather_codes.json（编译期嵌入，28 码升序与 Python WEATHER_CODE_INFO 一致）
-// 输出：lookup(code)（未知码回退 UNKNOWN_WEATHER 兜底）/all()/kind(code)
+// 输入：rs/data/weather_codes.json（中文，28 码升序）+ weather_codes_en.json（PL038 英文同码序）
+// 输出：lookup(code) / lookup_en(code)（未知码各自回退）/all() / all_en() / kind(code)
 //   （FIX007.10：UNKNOWN_WEATHER 常量仅 lookup 兜底与单测消费；app 经 kind() 消费）
 // 逻辑步骤：OnceLock 惰性解析 → 码查找（CodeRow 平铺字段——serde flatten 与借用
 //   &str 不变性冲突的实证规避）→ WeatherCodeInfo 复制出
-// 设计理由：WMO 码 → 中文短名/emoji/描述单表（Python S2 合并决策延续）；
-//   未知码回退语义与 Python get(code, UNKNOWN_WEATHER) 对等
+// 设计理由：WMO 码 → 短名/emoji/描述单表（Python S2 合并决策延续）；PL038 英文
+//   单独建表，避免改动既有中文数据；未知码回退语义与 Python get(code, UNKNOWN_WEATHER) 对等
 // 异常处理：JSON 解析失败 expect 快速失败（嵌入产物损坏级）
-// 关联配置：rs/data/weather_codes.json；消费方：weather 解析层（scalar_code_key 查表）
+// 关联配置：rs/data/weather_codes.json / weather_codes_en.json；消费方：weather 解析层与 app 天气页

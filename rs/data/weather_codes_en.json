@@ -1,0 +1,42 @@
+[
+  { "code": 0, "name": "Clear", "description": "Clear sky" },
+  { "code": 1, "name": "Clear", "description": "Mostly clear" },
+  { "code": 2, "name": "Cloudy", "description": "Partly cloudy" },
+  { "code": 3, "name": "Overcast", "description": "Overcast" },
+  { "code": 45, "name": "Fog", "description": "Fog" },
+  { "code": 48, "name": "Fog", "description": "Rime fog" },
+  { "code": 51, "name": "Drizzle", "description": "Light drizzle" },
+  { "code": 53, "name": "Drizzle", "description": "Drizzle" },
+  { "code": 55, "name": "Drizzle", "description": "Dense drizzle" },
+  {
+    "code": 56,
+    "name": "Freezing drizzle",
+    "description": "Light freezing drizzle"
+  },
+  { "code": 57, "name": "Freezing drizzle", "description": "Freezing drizzle" },
+  { "code": 61, "name": "Light rain", "description": "Light rain" },
+  { "code": 63, "name": "Rain", "description": "Rain" },
+  { "code": 65, "name": "Heavy rain", "description": "Heavy rain" },
+  { "code": 66, "name": "Freezing rain", "description": "Light freezing rain" },
+  { "code": 67, "name": "Freezing rain", "description": "Freezing rain" },
+  { "code": 71, "name": "Light snow", "description": "Light snow" },
+  { "code": 73, "name": "Snow", "description": "Snow" },
+  { "code": 75, "name": "Heavy snow", "description": "Heavy snow" },
+  { "code": 77, "name": "Snow grains", "description": "Snow grains" },
+  { "code": 80, "name": "Showers", "description": "Light showers" },
+  { "code": 81, "name": "Showers", "description": "Showers" },
+  { "code": 82, "name": "Heavy showers", "description": "Heavy showers" },
+  { "code": 85, "name": "Snow showers", "description": "Light snow showers" },
+  { "code": 86, "name": "Snow showers", "description": "Snow showers" },
+  { "code": 95, "name": "Thunderstorm", "description": "Thunderstorm" },
+  {
+    "code": 96,
+    "name": "Thunderstorm",
+    "description": "Thunderstorm with hail"
+  },
+  {
+    "code": 99,
+    "name": "Thunderstorm",
+    "description": "Thunderstorm with heavy hail"
+  }
+]

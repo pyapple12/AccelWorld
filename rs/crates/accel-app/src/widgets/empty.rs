@@ -32,14 +32,15 @@ pub fn min_height(ui: &egui::Ui) -> f32 {
 /// 在指定矩形内画空态框；两行盒子作为整体对准虚线框中心
 pub fn card_at(ui: &egui::Ui, rect: egui::Rect, title: &str, body: &str) {
     let ink = crate::theme::ink();
-    // 虚线框：四条边用 dashed_line（egui 自带 dash 采样）
+    // PL038.15：虚线描边内缩 1px，避免中心压在父级 clip 边界上被裁掉半像素
+    let border_rect = rect.shrink(1.0);
     let stroke = Stroke::new(1.0, crate::theme::border_color());
     let corners = [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
+        border_rect.left_top(),
+        border_rect.right_top(),
+        border_rect.right_bottom(),
+        border_rect.left_bottom(),
+        border_rect.left_top(),
     ];
     for pair in corners.windows(2) {
         ui.painter().extend(egui::Shape::dashed_line(

@@ -3,6 +3,7 @@
 //! 一切写操作走命令——UI 不直接拿锁（z.plan 修订二·D 所有权模型）
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,7 +14,10 @@ use crate::alarm::{Alarm, AlarmManager, Clock, RealClock};
 use crate::settings;
 use crate::static_config::Static;
 use crate::time_dilation::TimeDilation;
-use crate::types::{BackendEvent, FrontendCommand, TimeInfo, UiPreferences, WeatherData};
+use crate::types::{
+    BackendEvent, ErrorCode, FrontendCommand, Language, LanguageMode, TimeInfo, UiPreferences,
+    WeatherData,
+};
 use crate::weather::{FetchErr, WeatherClient};
 use crate::world_search::{self, WorldCityEntry, WorldSearch};
 
@@ -39,6 +43,8 @@ pub struct AppInterface {
     search_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// 一次性快速闹钟目标（PL033：仅内存不落盘；None = 未启动）
     quick_alarm_target: Arc<Mutex<Option<chrono::DateTime<Local>>>>,
+    /// 系统检测语言（PL038.14；System 模式解析用；255=未检测）
+    system_language: AtomicU8,
 }
 
 impl Default for AppInterface {
@@ -113,6 +119,7 @@ impl AppInterface {
             world_search,
             search_task: Mutex::new(None),
             quick_alarm_target: Arc::new(Mutex::new(None)),
+            system_language: AtomicU8::new(255),
         }
     }
 
@@ -214,7 +221,17 @@ impl AppInterface {
 
     // ===== 配置偏好域 =====
 
-    /// 组装 UI 会话偏好快照；主题归一化三态，非法值回退默认
+    /// 系统检测语言读值（未检测时回退 en-US）
+    fn system_language_value(&self) -> Language {
+        let raw = self.system_language.load(Ordering::Relaxed);
+        if raw == 255 {
+            Language::EnUs
+        } else {
+            Language::from_index(raw)
+        }
+    }
+
+    /// 组装 UI 会话偏好快照；主题归一化三态，语言按 System / 中文 / 英文解析
     pub fn get_ui_preferences(&self) -> UiPreferences {
         let base = Static::get();
         let config = settings::load(&self.config_path);
@@ -223,13 +240,46 @@ impl AppInterface {
             Some(p) => p.as_str().to_string(),
             None => base.base_str("default_theme").to_string(),
         };
+        let language_mode = LanguageMode::parse(&config.language).unwrap_or_default();
         UiPreferences {
             theme,
             last_city: config.last_city,
             world_hero_city: config.world_hero_city,
             weather_use_proxy: config.weather_use_proxy,
             weather_proxy: config.weather_proxy,
+            language: language_mode.resolve(self.system_language_value()),
+            language_mode,
         }
+    }
+
+    /// 启动语言解析（PL038.14）：记录系统检测值；配置无有效模式时写入 `system`。
+    /// System 模式每次启动取 detected；中文/英文取固定值。
+    pub fn ensure_language(&self, detected: Language) -> Language {
+        self.system_language
+            .store(detected.index(), Ordering::Relaxed);
+        let mut config = settings::load(&self.config_path);
+        let Some(mode) = LanguageMode::parse(&config.language) else {
+            config.language = LanguageMode::System.as_str().to_string();
+            if !settings::save(&self.config_path, &config) {
+                tracing::warn!(
+                    "语言模式写入失败，本次运行按系统语言: {}",
+                    detected.as_str()
+                );
+            }
+            return detected;
+        };
+        mode.resolve(detected)
+    }
+
+    /// 切换语言模式（PL038.14）：先落盘；失败保持旧配置并返回 false
+    pub fn set_language(&self, mode: LanguageMode) -> bool {
+        let mut config = settings::load(&self.config_path);
+        config.language = mode.as_str().to_string();
+        if !settings::save(&self.config_path, &config) {
+            tracing::warn!("语言模式保存失败: {}", mode.as_str());
+            return false;
+        }
+        true
     }
 
     /// 天气代理设置（PL027）：先落盘，成功后才更新客户端策略；失败保持旧策略
@@ -472,7 +522,8 @@ impl AppInterface {
     }
 
     /// 世界时钟搜索：本地 291 城 → SQLite 缓存 → Open-Meteo geocoding
-    pub async fn search_world_cities(&self, query: &str) -> Result<Vec<WorldCityEntry>, String> {
+    /// PL038：错误只回错误码；geocode 语言跟随 UI 语言
+    pub async fn search_world_cities(&self, query: &str) -> Result<Vec<WorldCityEntry>, ErrorCode> {
         let query = query.trim();
         if query.is_empty() {
             return Ok(Vec::new());
@@ -484,7 +535,7 @@ impl AppInterface {
         // FIX015.13/FIX016.15：超长搜索词不发网络、不写缓存键
         let max_chars = world_search::max_query_chars();
         if query.chars().count() > max_chars {
-            return Err(format!("搜索词过长（最多 {} 字符）", max_chars));
+            return Err(ErrorCode::InvalidInput);
         }
         let min_population =
             crate::static_config::Static::get().base_i64("world_search_min_population");
@@ -512,8 +563,13 @@ impl AppInterface {
             }
         }
         // 国内城市才走 Open-Meteo；境外城市只用本地 291 城表（12 中国 + 279 境外）
-        let zh_url = world_search::geocode_url(query, "zh");
-        let value = match self.weather.fetch_json_url(&zh_url).await {
+        let language = if self.get_ui_preferences().language == Language::ZhCn {
+            "zh"
+        } else {
+            "en"
+        };
+        let geocode_url = world_search::geocode_url(query, language);
+        let value = match self.weather.fetch_json_url(&geocode_url).await {
             Ok(v) => v,
             Err(e) => {
                 // 网络失败时回退旧缓存（fresh 优先，过期 stale 兜底；仍按同规则过滤）
@@ -529,17 +585,18 @@ impl AppInterface {
                         return Ok(list);
                     }
                 }
-                return Err(e.to_string());
+                tracing::debug!("城市搜索网络失败: {e}");
+                return Err(ErrorCode::NetworkUnavailable);
             }
         };
         let mut results = world_search::parse_geocode(&value);
         results.retain(|e| matches!(e.country_code.as_str(), "CN" | "HK" | "TW" | "MO"));
         if results.is_empty() {
-            return Err("未找到匹配城市（境外城市仅支持本地城市表）".to_string());
+            return Err(ErrorCode::CityNotFound);
         }
         results.retain(|e| world_search::passes_city_filter(e, min_population));
         if results.is_empty() {
-            return Err(format!("没有符合人口条件的城市（{min_population} 以上）"));
+            return Err(ErrorCode::CityNotFound);
         }
         self.world_search.store_candidates(query, &results);
         Ok(results)
@@ -791,7 +848,7 @@ impl AppInterface {
                                         let _ = evt_tx
                                             .send(BackendEvent::WeatherFailed {
                                                 city,
-                                                reason: "未知城市".to_string(),
+                                                reason: ErrorCode::CityNotFound,
                                             })
                                             .await;
                                         continue;
@@ -852,6 +909,15 @@ impl AppInterface {
                                             _ => false,
                                         };
                                         let succeeded = result.is_ok();
+                                        if let Err(e) = &result {
+                                            // PL038：原始链只进 DEBUG；UI 只收错误码
+                                            tracing::debug!("天气原始错误: {city_task}（{e}）");
+                                        }
+                                        let error_code = result
+                                            .as_ref()
+                                            .err()
+                                            .map(error_code_for)
+                                            .unwrap_or(ErrorCode::Unknown);
                                         // PL016.03（审核 #2）：StaleServed = 失败但磁盘缓存
                                         // 有历史——先发 Updated（旧值上屏）再发 Failed（角标），
                                         // bus 侧不再清旧数据
@@ -862,8 +928,8 @@ impl AppInterface {
                                             },
                                             Err(FetchErr::StaleServed {
                                                 data,
-                                                age_secs,
-                                                source,
+                                                age_secs: _,
+                                                source: _,
                                             }) => {
                                                 let _ = evt_tx
                                                     .send(BackendEvent::WeatherUpdated {
@@ -873,16 +939,12 @@ impl AppInterface {
                                                     .await;
                                                 BackendEvent::WeatherFailed {
                                                     city: city_task.clone(),
-                                                    reason: stale_failure_reason(&source, age_secs, retryable),
+                                                    reason: error_code,
                                                 }
                                             }
-                                            Err(e) => BackendEvent::WeatherFailed {
+                                            Err(_) => BackendEvent::WeatherFailed {
                                                 city: city_task.clone(),
-                                                reason: if retryable {
-                                                    retryable_failure_reason(&e)
-                                                } else {
-                                                    e.to_string()
-                                                },
+                                                reason: error_code,
                                             },
                                         };
                                         match &evt {
@@ -890,7 +952,7 @@ impl AppInterface {
                                                 tracing::info!("天气更新完成: {city}");
                                             }
                                             BackendEvent::WeatherFailed { city, reason } => {
-                                                tracing::warn!("天气获取失败: {city}（{reason}）");
+                                                tracing::warn!("天气获取失败: {city}（{reason:?}）");
                                             }
                                             _ => {}
                                         }
@@ -1164,6 +1226,23 @@ impl AppInterface {
                                 let ok = self.set_weather_proxy(enabled, &server);
                                 let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
                             }
+                            Some(FrontendCommand::SetLanguage(mode)) => {
+                                // PL038.14：先落盘；失败回推 saved=false，UI 保留旧模式
+                                let saved = self.set_language(mode);
+                                let effective_mode = if saved {
+                                    mode
+                                } else {
+                                    LanguageMode::parse(&settings::load(&self.config_path).language)
+                                        .unwrap_or_default()
+                                };
+                                let _ = evt_tx
+                                    .send(BackendEvent::LanguageChanged {
+                                        mode: effective_mode,
+                                        language: effective_mode.resolve(self.system_language_value()),
+                                        saved,
+                                    })
+                                    .await;
+                            }
                             Some(FrontendCommand::SaveNow { request_id }) => {
                                 let ok = self.save_config_now();
                                 let _ = evt_tx.send(BackendEvent::ConfigSaved(ok)).await;
@@ -1266,47 +1345,14 @@ impl WeatherRetryChain {
     }
 }
 
-/// 可重试失败文案：动作前置，避免天气页单行截断吞掉“自动重试”
-fn retryable_failure_reason(err: &FetchErr) -> String {
-    strip_urls(&format!("稍后自动重试；{err}"))
-}
-
-/// 有缓存回退的失败文案：动作前置 + 缓存年龄 + 底层原因；
-/// FIX016.13：只有可重试源才承诺“稍后自动重试”
-fn stale_failure_reason(source: &FetchErr, age_secs: u64, retryable: bool) -> String {
-    let age = crate::weather::humanize_age(age_secs);
-    let text = if retryable {
-        format!("稍后自动重试；显示{age}缓存；{source}")
-    } else {
-        format!("显示{age}缓存；{source}")
-    };
-    strip_urls(&text)
-}
-
-/// 用户可见文案剥离 URL（FIX014.2）：日志保留完整 error_chain，UI 不展示 URL
-fn strip_urls(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < text.len() {
-        let rest = &text[i..];
-        if rest.starts_with("http://") || rest.starts_with("https://") {
-            let mut j = i;
-            while j < text.len() {
-                let ch = text[j..].chars().next().unwrap_or('\0');
-                if ch.is_whitespace() || matches!(ch, ')' | ']' | '}' | '>' | '"' | '\'') {
-                    break;
-                }
-                j += ch.len_utf8();
-            }
-            out.push('…');
-            i = j;
-        } else {
-            let ch = text[i..].chars().next().unwrap_or('\0');
-            out.push(ch);
-            i += ch.len_utf8();
-        }
+/// 天气失败 → 用户可见错误码（PL038）：英文短句由 app 查词条，原始错误只写日志
+fn error_code_for(err: &FetchErr) -> ErrorCode {
+    match err {
+        FetchErr::CoordsOutOfRange { .. } => ErrorCode::InvalidInput,
+        FetchErr::Network(_) => ErrorCode::NetworkUnavailable,
+        FetchErr::Parse(_) => ErrorCode::Unknown,
+        FetchErr::StaleServed { source, .. } => error_code_for(source),
     }
-    out
 }
 
 /// 天气去抖判定（FIX006.9 纯逻辑）：同城在飞且非强制刷新 → 跳过重复触发
@@ -1564,6 +1610,57 @@ mod tests {
     }
 
     #[test]
+    fn language_mode_system_follows_detection_and_manual_mode_persists() {
+        // PL038.14：空配置默认 System；系统检测值每次启动解析；手动中文/英文固定
+        let sandbox = SandboxDir::new("language");
+        let path = sandbox.path();
+        let itf = iface(&path);
+        assert_eq!(
+            itf.get_ui_preferences().language_mode,
+            crate::types::LanguageMode::System,
+            "空配置默认 System"
+        );
+        assert_eq!(
+            itf.ensure_language(crate::types::Language::ZhCn),
+            crate::types::Language::ZhCn
+        );
+        assert_eq!(
+            settings::load(&path).language,
+            "system",
+            "首次启动写入 system 模式"
+        );
+        // System 模式：检测值变则解析值跟着变
+        assert_eq!(
+            itf.ensure_language(crate::types::Language::EnUs),
+            crate::types::Language::EnUs
+        );
+        // 手动固定英文：之后检测值为中文也不跟随
+        assert!(itf.set_language(crate::types::LanguageMode::EnUs));
+        assert_eq!(
+            itf.get_ui_preferences().language,
+            crate::types::Language::EnUs
+        );
+        assert_eq!(
+            itf.get_ui_preferences().language_mode,
+            crate::types::LanguageMode::EnUs
+        );
+        assert_eq!(
+            itf.ensure_language(crate::types::Language::ZhCn),
+            crate::types::Language::EnUs
+        );
+        assert_eq!(settings::load(&path).language, "en-US");
+        // 旧档空值回到 System
+        let mut cfg = settings::load(&path);
+        cfg.language = String::new();
+        assert!(settings::save(&path, &cfg));
+        assert_eq!(
+            itf.ensure_language(crate::types::Language::EnUs),
+            crate::types::Language::EnUs
+        );
+        assert_eq!(settings::load(&path).language, "system");
+    }
+
+    #[test]
     fn persisted_dirty_rate_falls_back() {
         // 持久化倍率脏值回退默认（FIX004.2 对等：clamp 域外不崩溃）
         let sandbox = SandboxDir::new("dirty");
@@ -1575,6 +1672,58 @@ mod tests {
         settings::save(&path, &config);
         let itf = iface(&path);
         assert_eq!(itf.get_rate(), 2.0, "域外持久化倍率应回退 default_rate");
+    }
+
+    #[tokio::test]
+    async fn bus_language_switch_persists_and_emits() {
+        // PL038：SetLanguage → 落盘 → LanguageChanged；之后偏好快照立即读到新语言
+        let sandbox = SandboxDir::new("buslang");
+        let path = sandbox.path();
+        let itf = Arc::new(iface(&path));
+        let (cmd_tx, mut evt_rx) = AppInterface::spawn(Arc::clone(&itf));
+        cmd_tx
+            .send(FrontendCommand::SetLanguage(
+                crate::types::LanguageMode::ZhCn,
+            ))
+            .await
+            .expect("命令发送失败");
+        let mut switched = None;
+        for _ in 0..64 {
+            let Some(evt) = evt_rx.recv().await else {
+                break;
+            };
+            if let BackendEvent::LanguageChanged {
+                mode,
+                language,
+                saved,
+            } = evt
+            {
+                switched = Some((mode, language, saved));
+                break;
+            }
+        }
+        assert_eq!(
+            switched,
+            Some((
+                crate::types::LanguageMode::ZhCn,
+                crate::types::Language::ZhCn,
+                true
+            )),
+            "应回推成功语言切换"
+        );
+        assert_eq!(settings::load(&path).language, "zh-CN");
+        assert_eq!(
+            itf.get_ui_preferences().language,
+            crate::types::Language::ZhCn
+        );
+        assert_eq!(
+            itf.get_ui_preferences().language_mode,
+            crate::types::LanguageMode::ZhCn
+        );
+        cmd_tx
+            .send(FrontendCommand::Quit)
+            .await
+            .expect("退出命令失败");
     }
 
     #[tokio::test]
@@ -2469,33 +2618,34 @@ mod tests {
     }
 
     #[test]
-    fn retryable_failure_reason_frontloads_action() {
-        // PL030：动作前置，天气页单行截断也先显示“稍后自动重试”
-        let err = FetchErr::Network("直连与系统代理均失败".into());
-        let reason = retryable_failure_reason(&err);
-        assert!(reason.starts_with("稍后自动重试；"), "{reason}");
-        assert!(!reason.contains("点刷新"), "{reason}");
-        let stale = stale_failure_reason(&err, 7 * 24 * 3600, true);
-        assert!(stale.starts_with("稍后自动重试；"), "{stale}");
-        assert!(stale.contains("7 天前"), "{stale}");
-        assert!(!stale.contains("点刷新"), "{stale}");
-        // FIX016.13：不可重试源不得承诺自动重试
+    fn weather_failures_map_to_error_codes() {
+        // PL038：UI 只收错误码；网络/参数/解析各归其位，缓存回退沿用底层原因
+        let net = FetchErr::Network("直连与系统代理均失败".into());
+        assert_eq!(error_code_for(&net), ErrorCode::NetworkUnavailable);
+        let coords = FetchErr::CoordsOutOfRange {
+            lat: 91.0,
+            lon: 0.0,
+        };
+        assert_eq!(error_code_for(&coords), ErrorCode::InvalidInput);
         let parse = FetchErr::Parse("响应格式错误".into());
-        let stale_parse = stale_failure_reason(&parse, 60, false);
-        assert!(!stale_parse.starts_with("稍后自动重试；"), "{stale_parse}");
-        assert!(stale_parse.contains("1 分钟前"), "{stale_parse}");
-    }
-
-    #[test]
-    fn user_reason_strips_urls() {
-        // FIX014.2：日志可有完整 URL，UI 文案不得出现
-        let err = FetchErr::Network(
-            "error sending request for url (https://api.open-meteo.com/v1/forecast?x=1)".into(),
-        );
-        let reason = retryable_failure_reason(&err);
-        assert!(!reason.contains("http://"), "{reason}");
-        assert!(!reason.contains("https://"), "{reason}");
-        assert!(reason.contains('…'), "{reason}");
+        assert_eq!(error_code_for(&parse), ErrorCode::Unknown);
+        let stale = FetchErr::StaleServed {
+            data: Box::new(WeatherData {
+                temperature: 0.0,
+                humidity: 0.0,
+                wind_speed: 0.0,
+                apparent_temperature: 0.0,
+                weather_code: 0,
+                weather: String::new(),
+                description: String::new(),
+                icon: String::new(),
+                hourly: Vec::new(),
+                daily: Vec::new(),
+            }),
+            age_secs: 60,
+            source: Box::new(net),
+        };
+        assert_eq!(error_code_for(&stale), ErrorCode::NetworkUnavailable);
     }
 
     #[tokio::test]
@@ -2877,7 +3027,7 @@ mod tests {
         let itf = iface(&sandbox.path());
         let long = "a".repeat(world_search::max_query_chars() + 1);
         let err = itf.search_world_cities(&long).await.unwrap_err();
-        assert!(err.contains("过长"), "应返回短错误: {err}");
+        assert_eq!(err, ErrorCode::InvalidInput, "应返回输入无效错误码");
     }
 
     #[tokio::test]
