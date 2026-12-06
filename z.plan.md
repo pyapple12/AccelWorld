@@ -1,131 +1,20 @@
 # AccelWorld 重构方案与进度（z.plan.md）
 
 > 依据：2026-08-08 项目审计（对照 AGENTS.md 规范，参考 DeepTransHub 分层结构）
-> 状态：**Rust 重构进行中**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已定版留档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，**PATCH002 已实施（时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落 + toast 形式收口）**，**PL035 已实施（应用图标管线 + 托盘/文件图标收口）**，**PL036 已实施（120 随机星点 + 每轮 5 六角星芒）**，**PL037 已实施（tag 触发自动发版 + VERSIONINFO + 绿色 zip + Alpha Release）**，当前版本 **V0.6.8.2**；A017 第 17 轮审计已归档，FIX017 已收口（14 修复 + 9 条件豁免）；A018 第 18 轮审计已归档，FIX018 已收口（20 修复 + 2 条件 + 1 永久）
+> 状态：**Rust 版 0.6.8.2 Alpha 已发布；当前 0.6.9.1 为 PL038 立项版**——Python 时代 S1-S10（ver 0.46）与 UI 2.0/3.0（0.5.x–0.6.0.0）已归档；Rust 重构 PL011–PL017 已完成（core 全量 parity + egui 外壳 + 五页 + 系统集成 + UI 精修 + UI 结构重排），PL018 已实施（退出自愈/落点校准/首帧门控/N9 裁决），PL019 已收口（图标/自适应/反馈动效），PL020–PL023 已实施，**PL024 已实施（表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**，**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**，**PL026 已实施（数字族 Barlow Medium 内嵌平替）**，**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**，**PL028 已实施（世界时钟 hero/共享滚动/291 城 SQLite/搜索弹层）**，**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**，**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**，**PL031 已实施（天气页高度跌落）**，**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役）**，**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**，**PL034 已实施（闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒）**，**FIX013.01–38 审计修复收口**，**PATCH001 已实施（前后端职责收口）**，**PATCH002 已实施（时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落 + toast 形式收口）**，**PL035 已实施（应用图标管线 + 托盘/文件图标收口）**，**PL036 已实施（120 随机星点 + 每轮 5 六角星芒）**，**PL037 已实施并发布 v0.6.8 Alpha（tag 触发自动发版 + VERSIONINFO + 绿色 zip）**，**PL038 已立项（#17 金圈跨日 + 多语言界面）**，当前版本 **V0.6.9.1**；A017 第 17 轮审计已归档，FIX017 已收口（14 修复 + 9 条件豁免）；A018 第 18 轮审计已归档，FIX018 已收口（20 修复 + 2 条件 + 1 永久）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
-> 更新（2026-09-10）：接入 DeepTransHub 工作流体系；本文件新增「审计观察项豁免定案清单」与「附录（审计报告归档区）」，旧内容原样保留
+> 更新（2026-09-10）：接入 DeepTransHub 工作流体系；本文件新增「审计观察项豁免定案清单」与「附录（审计报告归档区）」。Python 时代内容已于 2026-12-06 精简为摘要，明细见 git 历史
 > 更新（2026-10-16）：新增「Rust 重构总纲：AccelWorld RS」节（见下文），Python 版全量归档 `.archived/`
-> 进度明细见 `x.progress.md`，本文件保留执行要点与历史方案记录
+> 进度明细见 `x.progress.md`，本文件保留现役执行要点、审计归档与当前方案；Python 时代明细见 git 历史
 
 ---
 
-## 已完成 ✅（Python 时代 S1-S10，原样留档）
+## Python 时代（S1–S10，已归档）
 
-| 阶段               | 完成内容                                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| S1 结构骨架        | 建立 `utils/ → config/ → modules/ → ui/ → data/` 五层包结构；`main.py` 收编入口与 VERSION 单一来源                                                                                                      |
-| S2 数据规范化      | 引入 `TimeInfo`/`LunarInfo`/`WeatherData`/`UserConfig` 四个 dataclass；天气表合并为 `WEATHER_CODE_INFO` 单表；配置走 file_utils 缓存单例 + base64 窗口几何                                              |
-| S3 Bug 修复        | B1（启动参数生效）、B2（托盘退出保存设置）、B3（裸 except）；D1/D2/D9 及死代码清理                                                                                                                      |
-| S4 GUI 面板化      | 6 个面板（ui/panels/）+ `SystemTray` 独立类 + `AlarmEditDialog` 完善；signal/slot 解耦（rate_changed/theme_toggled/alarm_saved/alarm_triggered）                                                        |
-| S5 后台化          | 天气查询移入 QThreadPool + 30 分钟缓存 + 网络重试；闹钟预设铃声异步播放（`play_alarm_sound_async`）                                                                                                     |
-| S6 规范补齐        | 全文件函数 `#` 注释 + 末尾 `# =====` 说明区；类型注解补齐；行宽 ≤100；函数内 import 清零                                                                                                                |
-| S8 审计修正        | 跨天闹钟去重键、配置反序列化容错、天气首次加载、一次性闹钟语义、低优先级 7 项、规范性 4 项、全量回归                                                                                                    |
-| S9 代码质量优化    | 异常上抛与窄捕获、死代码清理、效率优化（秒级缓存/轮询降频）、抽象合并、应用静态配置层（零硬编码）、pytest 41 用例测试引入                                                                               |
-| 收尾               | workingboard M08 勾选、README/AGENTS.md 更新、版本升级 ver 0.45                                                                                                                                         |
-| S10 第三轮审计修复 | P0 严重 Bug（A1 倍率边界/A2 闹钟容错）、P1 配置恢复、P2 分层修正（日志解耦/音频迁 ui 层）、P3 遗漏小错 E1-E15、P4 死代码与细节、P5 注释规范（docstring 全量清理）、版本号迁 base.json、类型检查策略收紧 |
-
----
-
-## 历史方案记录（已实施，供查阅）
-
-以下为各轮审计/设计方案的摘要，均已实施完成；详细方案与过程见 git 提交历史：
-
-### 第一轮审计修正方案（S8）
-
-- 正确性问题 11 项全部修复：跨天闹钟去重键、配置反序列化容错、天气首次加载、一次性闹钟语义、rate 上限校验、倒计时恢复、年份边界降级、副本隔离、去重键清理等
-- 规范性问题 6 项全部修复：import 顺序、# 注释补齐、陈旧注释清理、类型注解等
-- 已排除项 4 项验证无问题：时间膨胀计算、列表刷新、base64 回退、缓存单例
-
-### S7 测试引入（对应 M08c）——已实施（并入 S9.7）
-
-- pytest 41 用例覆盖 time_dilation/chinese_calendar/settings/alarm_service/weather_service 五核心模块，全部通过
-- 测试依赖 `tests/requirements-dev.txt`（与运行时依赖分离）
-
-### 收尾事项
-
-- workingboard M08 勾选、README 启动说明核对、版本升级 ver 0.45
-
-### 第二轮代码质量审计方案（S9）
-
-- 抽象合并 5 项（dataclass 序列化通用化/\_trigger_key/TimeInfo 属性/gui_args 推导式/PresetSound 辅助）
-- 效率优化 4 项（秒级缓存/CLI 轮询降频/世界时钟缓存/闹钟空转短路）
-- 异常上抛 5 项（窄捕获+上抛/回调防护/CLI 兜底/播放日志化/单通道日志）
-- 死代码 13 项清理、硬编码 8 类常量化
-- 全部实施并验证（S9.1-S9.6）
-
-### S9.5 应用静态配置层方案
-
-- 定案要点：代码零硬编码、config/static 命名（static 前缀区分用户配置）、用户配置移入项目内、日志集中 logs/ 每日独立文件
-- 设计构成：static_config.py 加载器（StaticConfig + get_static_config 单例）+ base.json 参数 + ui.json 字体颜色 + file_utils.get_project_root + 日志每日文件与过期清理
-- 已实施并回归验证
-
----
-
-## 第三轮审计发现与修复（S10，2026-08-08，已全部实施）
-
-> 全量审计（33 源码文件 + 测试 + 静态配置）发现 P0-P5 六组问题，已全部修复并通过验证；详细清单见 git 提交历史
-
-### S10 修复摘要
-
-- P0 严重 Bug（A1/A2）：倍率 rate_min 边界崩溃（改读静态配置）、闹钟 null 字段容错（补捕获 TypeError），补边界回归测试
-- P1 功能缺失（B1）：last_city/last_timezone 只存不读恢复，weather_panel 去硬编码
-- P2 分层修正（D1/D2）：utils/logger 解除 config 反向依赖（参数传入）、音频播放迁 ui/audio_player.py（防 GC 中断）
-- P3 遗漏小错（E1-E15）：注释/枚举自动生成/模块常量/类型注解/单次写盘/夏令时标注/通知时长参数化/字体与双配置同步
-- P4 死代码与细节（C1-C4/F 组）：to_display/standard_second/run_cli 清理、托盘去重、滑杆粒度对齐、epilog 去重、占位中性化
-- P5 注释规范：全量清理 127 处 docstring（函数/类/模块统一 # 注释体系），测试替身函数补注释
-- 附加：版本号迁入 base.json 单一来源、函数内延迟 import 全部顶层化、pyproject.toml 新增 [tool.pyright] 段（4 项关键检查收紧 warning + 行级 ignore）
-
----
-
-## workingboard 未完成项分析（2026-08-08，归档前快照）
-
-> 来源：workingboard/（已归档至 archived/workingboard）
-> 结论：记录的问题 bug 已全部修复；以下为尚未实施的功能计划
-
-### 一、尚未完成的功能项
-
-#### 短期（F01）
-
-| 计划项        | 内容                                                                                     | 关联 |
-| ------------- | ---------------------------------------------------------------------------------------- | ---- |
-| F01b02        | 进度条动画效果（QPropertyAnimation 平滑过渡，当前仅 setValue 跳变）                      | 无   |
-| F01c03 / M09b | 托盘图标实时更新（setToolTip 显示时间/倍率；菜单倍率项已实时，toolTip 仍静态——部分完成） | P05b |
-
-#### 中期（F02 / M09）
-
-| 计划项        | 内容                                                | 关联 |
-| ------------- | --------------------------------------------------- | ---- |
-| M09c / F02a01 | 快捷键支持（Ctrl+S 保存、Ctrl+Q 退出、Ctrl+T 主题） | P05c |
-| M09d / F02a02 | 多语言界面（中/英/日）                              | P05e |
-| M09e / F02a04 | 加速倍率预设方案（工作/睡眠/专注模式）              | P05f |
-
-#### 长期（F03）
-
-| 计划项       | 内容                                                            |
-| ------------ | --------------------------------------------------------------- |
-| F03a01/02/03 | 打包可执行文件（PyInstaller）、安装程序（NSIS/Inno）、发布 PyPI |
-| F03b01/02    | 文档站点（MkDocs/Sphinx）、CONTRIBUTING 贡献指南                |
-| F03c01       | 自定义城市（GUI 手动添加非预设城市，当前仅启动参数支持列表外）  |
-| F03c02/03/04 | 数据统计可视化、主题商店、云端配置同步                          |
-
-#### 可选功能（M99）
-
-位置服务、主题市场、插件系统、统计、云同步、移动端适配、语音播报、农历黄历——全部未完成（长期愿景）
-
-### 二、已实现但文档过时（归档前状态未同步）
-
-| 项                    | 实际状态                          | 原文档状态             |
-| --------------------- | --------------------------------- | ---------------------- |
-| M08c（单元测试）      | ✅ 已完成（S9.7，pytest 41 用例） | 标"待 S7"              |
-| M09a（天气缓存）      | ✅ 已完成（S5，30 分钟缓存+重试） | 标"⏳ 待开发"          |
-| P05d / F02a03（闹铃） | ✅ 已完成（M04b，ver 0.41）       | 状态字段过时           |
-| P02-P05 全部问题      | ✅ 均已修复                       | 状态字段仍写"[待修复]" |
-
-### 三、建议后续动作
-
-1. 可立即实施的小项：M09c 快捷键（简单）、F01b02 进度条动画（简单）、M09e 倍率预设（简单）、F01c03 托盘 toolTip 实时化（简单）
-2. 中大型规划（建议 OpenSpec 提案流程）：M09d 多语言（中）、F03a 打包发布（中）、F03c 自定义城市/统计（中）
-3. 长期愿景（M99/F03b/F03c 其余）：暂缓，等待版本 1.0 规划
+- 2026-08 至 2026-10：Python（PyQt6 + Fluent Widgets）版完成 S1–S10 重构与三轮审计，版本推进至 `ver 0.46`；随后 UI 2.0/3.0 演进至 `0.6.0.0` 定版。
+- 关键成果：五层包结构、`TimeInfo` / `LunarInfo` / `WeatherData` / `UserConfig` 数据模型、面板化 GUI 与独立托盘、后台天气 / 闹钟、静态配置层（`base.json` / `ui.json`）、pytest 单测与三轮审计收口。
+- Python 版全量归档 `.archived/`（git 忽略，仅供 golden 夹具再生）；详细方案与逐项修复见 git 提交历史，本文不再留档。
+- 当前现役为 Rust（egui + eframe/glow）重构版；Python 时代仅作背景说明。
 
 ---
 
@@ -339,7 +228,7 @@
 ## 附录（审计报告归档区）
 
 > 格式：`## 附录 A{NNN}：全量代码审计报告（第N轮，YYYY-MM-DD）`，编号 `A001` 起递增（取号：搜索本文档 `## 附录 A\d{3}` 最大值 +1）。
-> 审计执行见 `.agents/skills/audit-project`，归档流程见 `.agents/skills/audit-report`，修复任务组 `FIX{NNN}` 写入 `x.progress.md` 未完成区。
+> 审计执行见 `.agents/skills/audit-project`，归档流程见 `.agents/skills/audit-report`，修复任务组 `FIX{NNN}` 写入 `x.progress.md` 的审计修复收口归档区。
 
 ## 附录 A001：全量代码审计报告（第 1 轮，2026-09-10；2026-09-11 归档）
 
@@ -2137,7 +2026,7 @@ better-layout「结构撑到破为止」窄窗断点：倒计时卡 2→1 列（
 ## 附录 PL019：UI 表现力迭代——图标系统、读数成组与反馈动效（2026-10-28 立项/实施，V0.6.4.0，已收口）
 
 > 依据：UI 审核报告 §六（2026-10-28 表现力复审：taste-skill `app-screens`/`motion`、game-ui-ux、game-feel 实测口径）。
-> 用户定案（2026-10-28）：推荐项全采纳——**Tabler 字体子集**、**A 克制仪表**、**限定范围**（主仪读数 + 抽屉一致性 + 图标 + 反馈动效，不重排五页结构）、版本 **V0.6.4.0**；**先落文档，暂不开工**。
+> 用户定案（2026-10-28）：推荐项全采纳——**Tabler 字体子集**、**A 克制仪表**、**限定范围**（主仪读数 + 抽屉一致性 + 图标 + 反馈动效，不重排五页结构）、版本 **V0.6.4.0**；本组已收口。
 > 非目标：不做 N8（屏幕阅读器/200%/多显示器）；不改 core 与命令/事件总线；不做玻璃、渐变、发光、粒子、星空流动；不做页面/内容入场编排（应用界面只做反馈动效）；不新增运行时依赖。
 
 ### 一、诊断（摘要；证据与坐标见 §六）
@@ -2464,7 +2353,7 @@ better-layout「结构撑到破为止」窄窗断点：倒计时卡 2→1 列（
 
 ## 附录 PL022：倒计时列表独立滚动（2026-11-14 起，V0.6.5.4 收口）
 
-> 范围：本轮只改倒计时页；世界/闹钟同构改造留待后续，天气/设置不动。
+> 范围：本轮只改倒计时页；世界/闹钟同构改造随后续专项（PATCH002 / PL034）收口，天气/设置不动。
 > 执行纪律：先落方案再改代码；不跑全量回归与截图探针，由用户真机目测。
 
 ### 一、目标
@@ -5083,4 +4972,178 @@ release/
 
 ### 状态
 
-- 2026-12-06：已完成；方案、发布资产三件套、README 改造、CI 修复、VERSIONINFO、release workflow、快捷键暂停均已落地；已提交 / 推送 / 打 tag `v0.6.8`，Release 由 Actions 产出并跟踪。
+- 2026-12-06：已完成；方案、发布资产三件套、README 改造、CI 修复、VERSIONINFO、release workflow、快捷键暂停均已落地；已提交 / 推送 / 打 tag `v0.6.8`；Actions 发布 prerelease：https://github.com/pyapple12/AccelWorld/releases/tag/v0.6.8（`rs-ci` #47568926859 / `Release` #47568940703 均 success）。
+
+## 附录 PL038：金圈跨日颜色过渡与多语言界面（2026-12-06 立项）
+
+### 目标
+
+- **先做 #17**：金圈跨日颜色从 `ring_end` 平滑过渡回 `ring_start`，不再硬切。
+- **再做多语言**：UI 支持语言切换，首发简体中文 + English。
+- 本附录顺序即实施顺序：**#17 收口后再进入多语言**，不把两个改动混在同一提交。
+- 多语言子任务开工前按房规补 OpenSpec 提案；#17 可先独立做。
+
+### 一、#17 金圈跨日颜色过渡（先做）
+
+#### 现状
+
+- `pages/clock.rs::day_progress` 在 24:00→00:00 从 1 回 0。
+- `draw_ring` 直接 `spectrum_color(anchors, progress)`，跨日瞬间从尾色 `ring_end` 切回首色 `ring_start`。
+- 厚度已有 `clock_dial_ring_fade_ms`（1000ms）平滑，颜色没有。
+
+#### 定案：方案 A
+
+- 日界 1 秒内，颜色从**上一帧颜色**（正常帧即尾色）直接插值到 `ring_start`。
+- 使用**真实时间 1s**，复用 `clock_dial_ring_fade_ms`，与厚度动画同长；365× 下也可见。
+- **不反向扫过全部色谱**：不要把进度从 1 动画到 0（那会快速经过 18/12/6 点颜色）。
+- 复用 `widgets/motion.rs::lerp_color`（sRGB 线性插值），不另写颜色插值。
+- 状态：`RingColorState` 存上一帧颜色 + 时间；`ClockPage` 仍是 unit struct，状态固定放 `ui.data`（稳定 `egui::Id` 键），不改页面结构。
+- 边界：`reduce_motion` 时直接跳到 `ring_start`；窗口隐藏/恢复或跳帧超过 1s 时直接落到当前色，不做长动画；一次跨多天同样直接落色。
+- 参数：颜色与厚度暂共用 `clock_dial_ring_fade_ms`（1000ms）；若后续需独立调参，再增 `clock_dial_ring_color_fade_ms`，本版不新增 token。
+- 实现落点：`pages/clock.rs` 的 `draw_ring` / `RingColorState`；颜色插值复用 `motion::lerp_color`，状态与时间可注入测试。
+
+#### 验收
+
+- 中午/普通时段颜色不变。
+- 跨日 1s 内从尾色平滑到首色，无硬切、无反向扫色。
+- 365× 高倍率、窗口隐藏后恢复、跨日瞬间不闪烁。
+- 减少动效时无 1s 动画；隐藏/恢复与跳帧直接落色；页面切换/抽屉开合后状态不丢。
+- 单测：`ring_color_wraps_smoothly`、`ring_color_no_reverse_sweep`、`ring_color_stable_midday`、`ring_color_reduce_motion_snaps`。
+
+### 二、多语言界面
+
+#### 范围与默认
+
+- **语言**：`zh-CN` + `en-US`；不提供日语（字体与翻译均不纳入）。
+- **首次启动**：检测系统 UI 语言并**立即写入** `UserConfig.language`；`zh-*`（含 `zh-TW` / `zh-HK`）→ `zh-CN`，`en-*` → `en-US`，其他 → `en-US`。
+- **检测实现**：app `platform/locale.rs` 用现有 `windows` crate 的 `Win32_Globalization`（`GetUserDefaultUILanguage` + locale 映射）；纯函数 `map_locale_tag(&str) -> Language` 可测；不新增 `sys-locale` 依赖。
+- **启动顺序**：`AppHandle` 先读配置；无有效 `language` 时检测系统语言并写回配置；再构造 `UiState` / `get_ui_preferences()`，首帧直接使用最终语言，不闪错语言。
+- **之后**：只读配置，不再跟随系统；用户手动切换后永久保存；旧档无 `language` 按首次启动处理；非法值回退 `en-US`；保存失败保持旧语言并提示。
+- **不翻译**：用户输入（闹钟标签、倒计时名称、自定义城市名）。
+- **盒型与布局**：英文标签沿用当前中文 `InkKind::Cjk` 文字盒/基线，不切 Latin；不改盒高、行高、坞宽、圆钮、页头高。布局几何零变化；英文垂直观感可能不适，暂接受，后续再议。
+- **农历/节气/节日/初几**：`lunar_rust` 无英文 API；英文界面回退中文原文，不做翻译。
+
+#### 词条架构
+
+- 词条文件：`rs/config/static/i18n/zh-CN.json`、`en-US.json`。
+- 加载器：`accel-core/src/i18n.rs`，`include_str!` 编译期嵌入 + `serde_json` 解析为扁平 key→string。
+- **格式定案：JSON，不用 TS**：项目是 Rust/egui，无 TS 运行时；词条是数据，`serde_json` 已是依赖，与 `base.json` / `ui.json` / `holidays.json` 一致；`include_str!` 编译期嵌入。类型安全由 `t!` 宏 + `Keys` 常量/枚举 + 覆盖率测试保证，不引入 Node/TS 构建链。
+- key 规范：点分小写，一文案一 key（`clock.title` / `dock.clock` / `settings.language` / `error.countdown.past`）。
+- key 安全：`t!` 宏 + `Keys` 枚举；`Keys` 由 `accel-core/build.rs` 从 `zh-CN.json` 生成，禁止裸字符串 key；`accel-core` 增 `build-dependencies serde_json`（仅构建期）。
+- JSON 校验：build.rs 生成 `Keys` 时用原始文本扫描重复 key；两份文件语法 / 覆盖率测试；解析失败 panic（构建/启动快速失败）。
+- 回退：选中语言缺 key → `zh-CN`；两边都缺 → 返回 key + `warn`（测试期可 panic）。
+- 占位符：`{city}` / `{count}` / `{days}` 统一 helper；禁止拼接翻译片段；英文复数固定走 `_one` / `_other`（如 `day_one` / `day_other`），中文不建复数。
+- 覆盖率：扫描词条调用与两份 JSON，断言 key 集合一致；新增文案必须同时补中英。
+- 语言偏好：`UserConfig.language`（`Option`/首启标记）+ `UiPreferences.language`；`FrontendCommand::SetLanguage` → `BackendEvent::LanguageChanged { language, saved }`；保存失败回滚旧值；词条编译期嵌入不读盘。
+
+#### 英文文案规范与长度预算
+
+- **总原则**：英文优先缩短；**不新增行、不加宽 dock/pill/圆钮/设置行、不改列数**；主标签不得靠 `text_fit` 截断。
+- **盒型**：英文标签沿用 `InkKind::Cjk`（中文盒高/基线），数字仍 `Digits`；不引入 Latin 盒型迁移，布局几何零变化。
+- **测量口径**：以 `text_ink` / `text_fit` 实测宽度为准，不按字符数拍脑袋；英文可能比中文宽 1.2–2×。
+- **词条分类**：每个 key 标 `label / data / digit / tooltip / placeholder / error / empty`；预算表覆盖全部类别。
+- **长句**：空态 ≤3 个词，错误 ≤4 个词；说明性长句只进 tooltip，不进主布局。
+- **放不下时**：先改英文，不改布局；副文本/数据/城市长名可省略，主标签/按钮/页标题不可截断。
+
+| 区域       | 建议英文                                                            | 上限 / 约束                                    |
+| ---------- | ------------------------------------------------------------------- | ---------------------------------------------- |
+| Dock 五页  | Clock / Timer / World / Weather / Alarm                             | 每项 ≤8 字符，单词优先；`Countdown` 用 `Timer` |
+| Dock 齿轮  | Setup（tooltip Settings）                                           | 齿轮区宽 52，125% 下优先用短词                 |
+| 抽屉页标题 | World / Countdown / Weather / Alarms / Settings                     | ≤12 字符；页头不得截断                         |
+| 闹钟重复   | `1x / Mo / Tu / We / Th / Fr / Sa / Su`                             | 圆钮 ≤2 字符                                   |
+| 天气指标   | Feels / Humidity / Wind                                             | 三列，每列 ≤8 字符                             |
+| 设置行标签 | Theme / Motion / Proxy / Language / About / Version / Source / Font | 单行 ≤16 字符，不换行                          |
+| 设置主题值 | `Midnight (Dark)`                                                   | 右值不得与左标签重叠                           |
+| 倒计时单位 | `d / h / m`                                                         | hero 固定缩写；完整词只用于标签/tooltip        |
+| 输入占位符 | Search city / Proxy / Label                                         | ≤16 字符，单行                                 |
+| 时钟读数   | Day 001 / Accel / Real                                              | ≤8 字符                                        |
+| 倒计时标签 | Left / Next festival                                                | ≤12 字符                                       |
+| 快捷闹钟   | 15 min / 30 min / 1 h / 2 h                                         | ≤6 字符                                        |
+| 天气周标题 | 7-day forecast                                                      | ≤14 字符                                       |
+| 区块标题   | About / Weather                                                     | ≤8 字符                                        |
+| tooltip    | Close / Settings                                                    | 可长，但单行                                   |
+| 托盘/通知  | Show / Quit / Save failed                                           | 单行短句                                       |
+| 关于尾签   | `AccelWorld`                                                        | ≤18 字符                                       |
+| 按钮       | Add / Save / Delete / Cancel                                        | ≤7 字符                                        |
+| 空态       | No data / No alarms / No targets                                    | ≤3 个词                                        |
+| 错误       | Save failed / Network unavailable                                   | ≤4 个词                                        |
+| 托盘       | Show / Hide / Quit                                                  | 单词优先                                       |
+| 城市主名   | `name_en`，长名省略                                                 | 省略号；tooltip 全名                           |
+| 城市副名   | `name`                                                              | 空间不足时隐藏                                 |
+
+#### 文案迁移
+
+- 时钟页：页头标签、周数/日期格式、盘下读数标签、倍率条端标、tooltip 迁词条；节日/节气/月相/财神/初几名称作为中文数据直接显示，不进英文词条。
+- 数据字段：`TimeInfo.chinese_date` / `lunar_info` / `lunar_shichen` / `lunar_yi` / `lunar_ji` / `lunar_jieqi` / `lunar_festival` 整串保留中文；只翻译“农历/节气/宜/忌/财神/第 N 天”等标签。
+- 倒计时：页头、hero、目标卡、表单标签/占位符/错误、删除确认、空态。
+- 世界：页头、hero、列表、pin/删除 tooltip、搜索占位符/空态/错误、时区偏移。
+- 天气：页头、指标标签、24h/周块、空态、代理提示。
+- 闹钟：页头、快捷按钮、行卡、重复星期、表单、通知文案、补提醒。
+- 设置/平台：页头、主题/动效/代理/语言/关于、托盘菜单 / tooltip、窗口标题、保存失败通知。
+- 导航壳层：dock 五页标签、设置齿轮/tooltip、抽屉页标题、页头关闭 tooltip、品牌尾签；`window.rs::sidebar_label` / `pages/mod.rs::page_title` 合并为 `PageId → { dock_key, title_key }` 单源（允许 dock 用短词 `Timer`、页标题用 `Countdown`）。
+- 产品名：`zh-CN` 用“天宫时计”，`en-US` 用“AccelWorld”；窗口标题、托盘、关于页、通知统一。
+- 切换语言后重建托盘菜单、更新窗口标题、重绘全部页面；用户输入数据不翻译。
+
+#### 错误文案与日志
+
+- core 用户可见错误改为错误码 + 参数，由 app 查词条；不把原始错误内容塞进 UI。
+- UI 只显示简短信息（`保存失败，请重试` / `网络不可用` / `输入无效`），不显示 path、URL、IO、`serde` / `reqwest` 原文。
+- 日志：可恢复失败 `warn` 一条（操作 + 错误码）；完整 source chain 仅 `debug`；未预期/不可恢复才 `error`，不逐条刷屏。
+- 协议面：`BackendEvent::WeatherFailed.reason`、`WorldCitySearchFailed.error` 等字段改为 `ErrorCode` + 参数；原始错误只写日志，不进事件；同步协议版本。
+- 首发错误码清单：保存失败、网络不可用、输入无效、城市不存在、闹钟重复、倒计时过去时间；每个码对应中英短句。
+- 日志级别：`base.json` 默认 `log_level=INFO`，完整 source chain 仅 `debug` 会被过滤；默认至少保留 `warn` 级短摘要，诊断时再开 DEBUG。
+- 先盘点现有 `tracing::error!` 调用，只保留不可恢复/未预期；可恢复失败降为 `warn` / `debug`。
+
+#### 数据本地化
+
+- 世界城市：`zh-CN` 主名 `name`、副名 `name_en`；`en-US` 主名 `name_en`（空则回退 `name`）、副名 `name`；搜索仍支持中/英/拼音；geocode 在 `en-US` 传 `language=en`。
+- 天气：`WeatherData.weather_code` 与 `DailyPoint.weather_code` 作为本地化键，`weather_codes` 增英文标签；`weather` / `description` 中文保留作回退/日志；24h 图无天气文字，七日行只用图标。
+- 日期/星期/月份：用本地静态中英表（不引 `chrono` locale/新依赖）；中文数据保持原串，英文只替换标签与格式；农历/节气/节日/初几无英文 API，回退中文原文，不做翻译。
+- 货币/数字/时区偏移：保持现有等宽数字槽宽，不因语言改变对齐。
+
+#### 布局与字体
+
+- **布局零变化**：英文沿用中文 `InkKind::Cjk` 盒型，不调盒高/行高/坞宽/圆钮/页头高；只检查宽度/溢出。
+- 英文文案宽度变化：沿用文字盒 + `text_fit`；重点回归 560×420、960×720、1200×720。
+- 设置页新增“语言”行后重算块高与高度跌落顺序。
+- 抽屉页头、dock 标签、闹钟重复圆按钮、天气指标标签需英文宽度实测。
+- 英文垂直观感可能因 CJK 盒高/基线显不适；本版接受，后续单独立项再议。
+- 中/英均走 MiSans，不引额外字体。
+
+#### 流程
+
+- 多语言属功能开发，#17 完成后、多语言任务开工前按房规补 OpenSpec 提案；PL038 本附录作为方案基线。
+- #17 为 P3 视觉修复，可先独立提交；多语言随后分阶段提交。
+
+### 实施顺序
+
+1. #17 金圈跨日颜色过渡 + 单测 + live 走查。
+2. 多语言前置：OpenSpec 提案 + 词条盘点 / 术语表 + 英文文案长度预算。
+3. i18n JSON 词条表 / build.rs `Keys` / 加载器 + 覆盖率 / 重复 key / 复数测试。
+4. 错误码 / 短文案 / 日志分级（含 `BackendEvent` 协议面）。
+5. 系统语言检测（`windows` `Win32_Globalization`）+ 首次启动持久化 + `Language` 枚举 + `UserConfig` / `UiPreferences` / `SetLanguage` / `LanguageChanged` + 设置入口。
+6. 时钟页文案迁移（仅标签；农历等数据保留中文）。
+7. 四抽屉页文案迁移。
+8. 世界/天气数据本地化（geocode language、`name_en`、`WeatherData` / `DailyPoint` 天气码）。
+9. 导航壳层 + 设置/托盘/窗口/通知文案 + 产品名 + 切换后重建。
+10. 英文文案审校（按预算表 + CJK 盒型，先于布局）。
+11. 布局/字体适配（几何零变化，只查宽度/溢出；不调盒高/行高/坞宽/圆钮）。
+12. 测试 / 截图回归（含英文在 CJK 盒型下的溢出/截断）。
+13. 文档 / 版本（登记英文垂直观感暂接受）。
+
+### 已定案（2026-12-06 对齐）
+
+- #17：`RingColorState` 固定放 `ui.data`；复用 `motion::lerp_color`；`reduce_motion` / 隐藏恢复 / 跳帧 >1s / 跨多天直接落色。
+- 语言：`zh-CN` + `en-US`；首次启动检测并立即持久化；之后只读配置；手动切换永久保存；旧档无字段按首次启动；非法值回退 `en-US`；保存失败保持旧值并提示。
+- 非中/英系统回退 `en-US`；`zh-TW` / `zh-HK` 按 `zh-CN` 显示；检测用 `windows` `Win32_Globalization`，不新增 `sys-locale`。
+- 用户输入不翻译；农历/节气/节日/初几无英文 API，回退中文。
+- 错误：`BackendEvent` 只出 `ErrorCode` + 参数，原始错误只进日志；UI 短句。
+- 词条：JSON + build.rs 生成 `Keys`；英文复数 `_one` / `_other`；不用 TS。
+- 英文文案：优先缩短，不新增行/不加宽；主标签不截断；空态 ≤3 词、错误 ≤4 词；导航壳层单源。
+- 盒型：英文沿用中文 `InkKind::Cjk` 文字盒/基线，布局几何零变化；垂直观感暂接受，后续再议。
+- 产品名：`zh-CN` 天宫时计，`en-US` AccelWorld。
+- 前置：#17 完成后先补 OpenSpec，再开多语言任务。
+
+### 状态
+
+- 2026-12-06：立项（版本 V0.6.9.1）；#17 方案 A 已定；多语言按中/英、首次启动检测并持久化、`windows` 系统检测、JSON + build.rs `Keys`、错误码/短文案分离、英文长度预算与导航壳层、英文沿用 CJK 盒型/布局零变化、产品名分语言定案；多语言前置 OpenSpec 待补；未开工。

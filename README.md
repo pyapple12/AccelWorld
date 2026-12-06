@@ -3,7 +3,7 @@
 **简体中文** | [English](#english)
 
 [![CI](https://github.com/pyapple12/AccelWorld/actions/workflows/rs-ci.yml/badge.svg)](../../actions/workflows/rs-ci.yml)
-[![Version](https://img.shields.io/badge/Version-0.6.8.2-blue.svg)](../../releases)
+[![Version](https://img.shields.io/badge/Version-0.6.9.1-blue.svg)](../../releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6.svg)](#下载)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rs/rust-toolchain.toml)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -136,7 +136,9 @@ AccelWorld/
 
 - ✅ 0.6.0–0.6.7 —— Rust 重构、五页与系统集成、UI 盒体系、世界时钟 / 天气 / 闹钟、应用图标
 - ✅ 0.6.8.2 —— 飞天背景 + 120 随机星点 + 每轮 5 颗六角星芒；本版暂停全局热键（代码版本）
-- ⏳ v0.6.8 Alpha —— 首个 GitHub Release：tag 触发自动发版、VERSIONINFO、绿色 zip + SHA256
+- ✅ 0.6.9.1 —— PL038 立项：金圈跨日 + 多语言方案（13 任务，英文沿用 CJK 盒型）
+- ✅ v0.6.8 Alpha —— 首个 GitHub Release 已发布（[Release](../../releases/tag/v0.6.8)）：tag 触发自动发版、VERSIONINFO、绿色 zip + SHA256
+- ⏳ PL038 —— 金圈跨日颜色过渡 + 多语言界面（中/英首发）
 - ⏳ 后续 —— 按 `m.milestone.md` 推进
 
 ### 📄 许可
@@ -270,7 +272,9 @@ AccelWorld/
 
 - ✅ 0.6.0–0.6.7 — Rust rewrite, five pages and system integration, box-based UI, world clock / weather / alarms, app icon
 - ✅ 0.6.8.2 — flying-apsara background + 120 random stars with 5 hexagonal sparkles per round; global hotkeys paused (code version)
-- ⏳ v0.6.8 Alpha — first GitHub Release: tag-triggered automation, VERSIONINFO, portable zip + SHA256
+- ✅ 0.6.9.1 — PL038 scoped: gold-ring midnight transition + localisation plan (13 tasks; English keeps CJK text boxes)
+- ✅ v0.6.8 Alpha — first GitHub Release is live ([Release](../../releases/tag/v0.6.8)): tag-triggered automation, VERSIONINFO, portable zip + SHA256
+- ⏳ PL038 — gold-ring midnight colour transition + UI localisation (zh-CN/en-US first)
 - ⏳ Next — follow `m.milestone.md`
 
 ### 📄 License

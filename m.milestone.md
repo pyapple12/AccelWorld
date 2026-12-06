@@ -7,6 +7,13 @@
 
 ---
 
+## 版本 0.6.9.1 的 MileStone（PL038 立项：金圈跨日 + 多语言方案，2026-12-06 立项）
+
+1. PL038 立项：先 #17 金圈跨日颜色过渡（方案 A，1s 直接插值；英文沿用 CJK 盒型/布局零变化），再执行多语言（zh-CN + en-US；首次启动跟随系统并立即持久化；JSON + build.rs `Keys`；错误码/短文案；导航壳层；13 任务）⏳
+2. 文案：英文长度预算与分类（Dock/页标题/闹钟圆钮/天气三列/设置行/占位符/读数/倒计时/快捷闹钟/周标题/空态/错误/tooltip）；英文沿用 CJK 文字盒，布局零变化 ✅
+3. 文档：README 路线图、m.milestone、x.progress、z.plan、y.problems #16/#17 同步 ✅
+4. 代码未改；实施从 PL038.01 起 ⏳
+
 ## 版本 0.6.8.2 的 MileStone（自动发版、VERSIONINFO 与 Alpha 发布准备，2026-12-06 发布）
 
 1. 自动发版：`.github/workflows/release.yml` tag 触发 / 手动指定 tag；校验 tag ↔ base.json 前三段、title/notes/release README；ci.ps1 + release build + FileVersion + zip/SHA256 + `gh release create --prerelease` ✅
@@ -14,7 +21,7 @@
 3. 快捷键暂停：`base.json` `shortcuts` 置空，启动不注册任何全局热键；托盘菜单仍可退出 ✅
 4. CI：`star_glow` 注释空行 + Cargo workspace 版本同步 0.6.8，四关卡 ALL_GREEN（319 通过：app 138 + bin 1 + core 180）✅
 5. 文档：README 中英双语 CP 风格；`release/README.md` + notes；AGENTS 发布节；u 文档基线 0.6.8.2 ✅
-6. 发布资产：`AccelWorld_v0.6.8_win_x64.zip`（`AccelWorld.exe` + `README.md`）+ SHA256；提交 / 推送 / 打 tag 已执行，Release 由 Actions 产出 ✅
+6. 发布资产：`AccelWorld_v0.6.8_win_x64.zip`（`AccelWorld.exe` + `README.md`）+ SHA256；v0.6.8 已发布为 prerelease（[Release](https://github.com/pyapple12/AccelWorld/releases/tag/v0.6.8)）✅
 
 ## 版本 0.6.8.1 的 MileStone（时钟页飞天背景与六角星芒星点，2026-12-06 发布）
 
@@ -738,7 +745,7 @@
 1. 已知问题排查：y.problems#9（退出自愈，PL018.04 已加兜底）、#10（落点，PL018.05 实测 125% 零偏差、夹取覆盖）、#11（首帧门控，PL018.06）——均按“缓解/未复现”口径登记，不再单列
 2. 无障碍与高 DPI（N8）：屏幕阅读器（AccessKit）、200% 缩放、多显示器、真实 hover——2026-10-28 用户定案暂不做，需要时另立专项
 3. UI 雕刻延续（UIR 基础上按需迭代）：观感细节打磨（用户真机走查反馈驱动）；浅色主题已随 0.6.1.1 仅深色定案作废，如需恢复另立产品决策
-4. 中大型项候选（需 OpenSpec 提案流程）：多语言界面、发布打包评估
+4. 下一批（PL038，2026-12-06 立项）：先做金圈跨日颜色过渡（y.problems #17，方案 A），再做多语言界面（zh-CN + en-US；首次启动检测并立即持久化，之后只读配置；不做日语；农历等无英文 API 回退中文；JSON + build.rs `Keys`；错误码/短文案分离；英文长度预算/导航壳层；英文沿用 CJK 盒型、布局几何零变化；产品名分语言）；#17 后、多语言开工前按房规补 OpenSpec 提案
 5. 长期愿景：数据统计可视化、云端配置同步等随大版本规划评估
 6. UI 表现力迭代已于 0.6.4.0 完成（不再列入后续版本）
 7. 日常业务与界面微调（PL021，2026-11-14 起）：按用户当日需求逐条落地，条目只记改了什么（详见 `z.plan.md` 附录 PL021 / `x.progress.md` PL021）

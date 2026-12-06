@@ -1,9 +1,9 @@
 # 重构进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（AccelWorld 审计与重构方案报告 + Rust 重构总纲）
-> 当前版本：0.6.8.2（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；FIX016.01–37 审计修复与观察项收口；FIX017.01–23 审计观察项收口；FIX018.01–24 审计观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口；PL035 应用图标管线与托盘/文件图标收口；PL036 星点背景（120 随机 + 每轮 5 六角星芒）；PL037 自动发版（tag 触发 + VERSIONINFO + 绿色 zip + Alpha Release）+ 全局热键暂停）
+> 当前版本：0.6.9.1（PL024 表盘等比 + 窗口尺寸 + 光晕探针；PL025 天气双通道；PL026 Barlow Medium 数字族；PL027 天气代理/冷启动缓存；PL028 世界时钟 hero/291 城 SQLite/搜索弹层；PL029 天气联动 hero/三列首块/自动刷新；PL030 天气并发/快速重试阶梯/失败文案；PL031 天气页高度跌落；PL032 设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪/天气错误行退役/设置页高度跌落；PL033 闹钟页对齐倒计时 + 一次性快速闹钟接线；PL034 闹钟卡两行盒子化 + 重复圆按钮 + 启动/睡眠补提醒；FIX013.01–38 审计修复收口；FIX014.01–34 观察项收口；FIX016.01–37 审计修复与观察项收口；FIX017.01–23 审计观察项收口；FIX018.01–24 审计观察项收口；PATCH001 前后端职责收口；PATCH002 时钟/世界/天气/设置/闹钟盒型收口 + 滚动条/矮高度跌落/toast 形式收口；PL035 应用图标管线与托盘/文件图标收口；PL036 星点背景（120 随机 + 每轮 5 六角星芒）；PL037 自动发版（tag 触发 + VERSIONINFO + 绿色 zip + Alpha Release）+ 全局热键暂停；PL038 多语言 + 金圈跨日立项）
 > 历史 UI 审核报告已于 2026-10-29 移除，原文见 git 历史；下文相关引用按历史记录理解。
-> 状态：**Rust 重构进行中**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**
+> 状态：**Rust 版 0.6.8.2 Alpha 已发布；当前 0.6.9.1 为 PL038 立项版**——工程地基/核心域/egui 外壳/五页功能已落地，PL015 已收口（系统集成，不做人工测试与定版仪式）；PL016 已收口提交（0e2252f）；PL017 已实施（0.6.3.1；G4/G8 按用户定案不做，勾选完成）；**PL018 已实施（0.6.3.2：N9 裁决 + #9 退出自愈 + #10 落点校准 + #11 首帧门控）**；**PL019 已收口（0.6.4.0：图标系统 + 读数成组 + 反馈动效）**；**PL020 已收口（0.6.5.1：12h 双半日四针 + 金圈 + 365 倍率）**；**PL021 已收口（0.6.5.3：五页盒模型 + 倒计时输入）**；**PL022 已实施（0.6.5.4：倒计时列表独立滚动）**；**PL023 已收口（0.6.5.5：文字盒统一 + 五页盒子对齐）**；**PL024 已实施（0.6.6.0：表盘 320 母版等比 + 窗口尺寸 + GLOW/INK 探针）**；**PL025 已实施（天气直连/系统代理双通道 + 10 分钟自动重试）**；**PL026 已实施（数字族 Barlow Medium 内嵌平替）**；**PL027 已实施（天气代理开关/地址 + 冷启动缓存首屏）**；**PL028 已实施（世界时钟 hero/共享滚动/城市搜索缓存）**；**PL029 已实施（天气城市跟随世界 hero/三列首块/30 分钟自动刷新）**；**PL030 已实施（天气双通道并发/快速重试阶梯/失败文案）**；**PL031 已实施（天气页高度跌落）**；**PL032 已实施（设置页减法/去滚动/开关/块盒子化/抽屉正文统一裁剪）**；**PL033 已实施（闹钟页对齐倒计时 + 一次性快速闹钟接线）**
 > 更新（2026-10-17）：项目已由 Python（PyQt6 + Fluent Widgets）重构为 Rust（egui + eframe/glow——UIR 定案 wgpu 废弃）；Python 版全量归档 `.archived/`（git 忽略），本文件自 PL011 起记录 RS 任务
 > 执行原则：每阶段完成后运行验证命令确认无回归，再进入下一阶段
 
@@ -53,7 +53,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ## 任务记录（2026-09-10 起按 DeepTransHub 工作流新规则记录）
 
-> 当前状态：943 项已完成，0 项待后续（FIX018 21/21 完成 + 条件豁免 2 + 永久豁免 1；FIX017 14/14 完成 + 条件豁免 9；FIX016 25/25 完成 + 条件豁免 11 + 撤回 1；FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A018 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24；PL035 6/6；PL036 7/7；PL037 10/10。
+> 当前状态：943 项已完成，13 项待后续（FIX018 21/21 完成 + 条件豁免 2 + 永久豁免 1；FIX017 14/14 完成 + 条件豁免 9；FIX016 25/25 完成 + 条件豁免 11 + 撤回 1；FIX015 已完成 32/32 + 条件豁免 8；FIX014 30/30 完成 + .1/.6 永久、.10/.19 条件（共 34 编号）；A009–A018 观察项已收口）；PL033 布局 4/4 + 接线 3/3 + 等宽修订 1/1 + 重置图标 1/1 + 7:3 分栏 1/1 全部完成；PATCH001 10/10 + PL034 布局 1/1 + 逻辑 1/1 + PATCH002 24/24；PL035 6/6；PL036 7/7；PL037 10/10；PL038 0/13。
 
 > 结构规则：已完成任务在上方历史区（S1-S10 重构期记录，原样保留）；任务组用 `### 编号: 标题 [来源]`，子任务格式 `- [ ]`（待办）或 `- [x]`（完成），均带 [P级]、做法与验证
 > 编号规则：现役功能/修复任务组 `PL{NNN}` 递增（历史 `T001` 保留）；审计修复任务组 `FIX{NNN}`（与 z.plan.md 附录 `A{NNN}` 一一对应），由 `.agents/skills/audit-report` 归档时生成；小修小改组 `PATCH{NNN}` 递增（用户日常提出、不源自审计，方案见 z.plan.md 附录 `PATCH{NNN}`）。
@@ -748,7 +748,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 ### PL019: UI 表现力迭代——图标系统、读数成组与反馈动效 [audit#§六]（2026-10-28 立项，V0.6.4.0，已收口）
 
 > 方案：`z.plan.md` 附录 PL019；审核依据：UI 审核报告 §六（2026-10-28 表现力复审）。
-> 用户定案：Tabler 字体子集 / A 克制仪表 / 限定范围（主仪读数 + 抽屉一致性 + 图标 + 反馈动效，不重排五页结构）/ V0.6.4.0；先落文档、**暂不开工**。
+> 用户定案：Tabler 字体子集 / A 克制仪表 / 限定范围（主仪读数 + 抽屉一致性 + 图标 + 反馈动效，不重排五页结构）/ V0.6.4.0；本组已收口。
 > 执行纪律：应用界面只做反馈动效，不做入场编排；不引玻璃/渐变/粒子；动效只动 transform/opacity 且空闲不新增重绘；AI 不执行 git。
 > 本组状态：已收口（14/14；2026-10-29，V0.6.4.0）。
 
@@ -1050,7 +1050,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 > 来源：`z.plan.md` 附录 A013（Rust 侧第 9 轮全量审计，2026-11-22）；范围 38 条（P1×1 / P2×16 / P3×19 + 收尾 2）。
 > 观察项 29 条经用户复核全部维持观察级，不进入本组；A013 报告仍保留回落理由。
 > 执行顺序：P1 → P2 → P3；每项先复现/写失败测试，再修，最后跑四关卡。
-> 2026-11-22 本轮完成 01–17（P1×1 + P2×16，含 10/13 最低成本防御；D 类残余登记 A013 永久豁免）；18–36 P3 与 37 收尾留待后续。
+> 2026-11-22 完成 01–17（P1×1 + P2×16，含 10/13 最低成本防御；D 类残余登记 A013 永久豁免）；18–36 P3 与 37 收尾随后续批次完成。
 
 - [x] FIX013.01 [P1] 最小化 logic 停摆 —— `logic` 末尾仅在 `viewport.visible()==Some(false)`（最小化/完全遮挡）补 `request_repaint_after(200ms)`，正常空闲仍走原 1s 节奏；`ShowWindow`、探针恢复与 `escalate_close` 补 `ViewportCommand::Minimized(false)`；验证：`logic_heartbeat_only_when_invisible` + 全量测试绿（2026-11-22）。
 - [x] FIX013.02 [P2] `year_chips` 农历年锚点 —— 轮次改 `[now.year()-1, now.year(), now.year()+1]`；除夕按每个农历年正月初一回退一天计算后由 horizon 过滤；验证：`year_chips(2026-01-04)` 含 2026-01-26 腊八与 2026-02-16 除夕，`year_chips_january_keeps_laba_and_eve` 通过（2026-11-22）。
@@ -1219,7 +1219,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 > FIX014.1 已定案永久豁免（2026-12-04）：产品不承认 4 位天数，倒计时写 3 年后属用户输入问题，不做兼容；代码不改。见 z.plan 永久豁免表。
 
 - [x] FIX014.2 [P2] toast 长串断行/裁剪 —— `widgets/toast.rs:112-123` 设 `body_job.wrap.break_anywhere = true`，或 `:173-188` 行绘制加内容宽水平裁剪（不裁下探）+ 省略；补长 URL/空正文/恰好一行测试；验证：长 URL toast 不出卡片。（2026-12-04 完成：`weather.rs` 网络/解析错误改分类短文案，`error_chain` 只留日志；`interface.rs` 增 `strip_urls` 防御并补 `user_reason_strips_urls`；`toast.rs` 已设 `break_anywhere`；cargo test 274 通过）
-- [x] FIX014.3 [P2] 非 Windows 热键桩补 has_quit —— `platform/mod.rs:52-62` 补 `pub fn has_quit(&self) -> bool { false }`；验证：非 Windows 目标 `cargo check/test` 通过（无工具链则代码审查 + 保持接口同形）。（2026-12-04 完成：桩已补 `has_quit` + `#[cfg(not(windows))]` 空能力测试；Windows 路径零改动；当前 Windows 构建/测试通过，跨平台目标留待后续 CI）
+- [x] FIX014.3 [P2] 非 Windows 热键桩补 has_quit —— `platform/mod.rs:52-62` 补 `pub fn has_quit(&self) -> bool { false }`；验证：非 Windows 目标 `cargo check/test` 通过（无工具链则代码审查 + 保持接口同形）。（2026-12-04 完成：桩已补 `has_quit` + `#[cfg(not(windows))]` 空能力测试；Windows 路径零改动；当前 Windows 构建/测试通过；跨平台目标按 FIX015.25 条件豁免（产品只发 Windows））
 - [x] FIX014.4 [P2] SaveNow 专用回执 —— `bus.rs:123-124,268-270` 增加 `save_now_ack`/命令序号；`window.rs:526-533` 只认 SaveNow 回执；补“仅几何 ConfigSaved 不放行”测试；验证：慢盘/正常退出均等 SaveNow 完成。（2026-12-04 完成：`SaveNow { request_id }` + `BackendEvent::SaveNowDone { request_id, ok }`；bus 只记 ID；window 退出用非 0 ID，热键用 0；新增 `save_now_done_keeps_request_id`、`exit_save_ack_requires_matching_request_id`；cargo test 274 通过）
 - [x] FIX014.5 [P2] 配置写互斥 —— `interface.rs:259-265` 增加 `config_io: Mutex<()>`，所有 load-modify-save 持锁（含 `save_config_now` 与各命令保存），或调度任务改发保存命令；`file_io.rs:109` tmp 名加自增 nonce；补“调度保存与用户写并发不丢字段”测试。（2026-12-04 完成：调度任务两处 `save_config_now` 改发 `SaveNow { request_id: 0 }` 命令，配置写全部归主循环；`rg` 确认生产调用只剩主循环 + 测试；cargo test 274 通过）
 
@@ -1260,7 +1260,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 
 ---
 
-## 未完成 ⏳
+## 审计修复收口归档（FIX015–FIX018，完成 / 豁免）
 
 ### FIX015: 第15轮审计修复 [audit#A015]
 
@@ -1484,7 +1484,7 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 ### PL037: 自动发版——tag 触发、VERSIONINFO 校验、绿色 zip 与 Alpha Release [plan#PL037]（版本 V0.6.8.2）
 
 > 方案：`z.plan.md` 附录 PL037；tag `v0.6.8`（三段）对应 `base.json` 0.6.8.2（四段），云端构建 `AccelWorld.exe` + README 绿色 zip，`gh release create --prerelease`。
-> 本组状态：9/10（实现全部完成；仅剩提交 / 推送 / 打 tag / 首次 Alpha Release）。
+> 本组状态：10/10 全部完成（v0.6.8 Alpha 已由 GitHub Actions 发布）。
 
 - [x] PL037.01 [P1] 方案归档 —— `z.plan.md` 附录 PL037 落版本 / tag 映射、发布资产、VERSIONINFO、workflow 步骤、安全与回退；`m.milestone.md` 后续版本节登记；`x.progress.md` 建组。验证：文档互相指向，tag / 版本映射无歧义。
 - [x] PL037.02 [P1] 发布资产三件套 —— 新增 `release/README.md`（中英双语：快速上手 / 日常使用 / 更新日志 / 系统要求）、`release/notes/v0.6.8.title.txt`（单行标题）、`release/notes/v0.6.8.md`（中英双语正文，不得含 H1）；资产名 `AccelWorld_v0.6.8_win_x64.zip`，zip 内 `AccelWorld.exe` + `README.md`。验证：标题单行无 `#`；正文无 H1；中英文整段分列。
@@ -1493,6 +1493,25 @@ $env:ACCELWORLD_UI_SHOT="<目录>"; cargo run -p accel-app
 - [x] PL037.05 [P0] CI 修复 —— `star_glow.rs` 第 5 行前加空 `//!`；同时把 `rs/Cargo.toml` workspace 版本从 `0.6.7` 同步到 `0.6.8`，修复 `cargo_version_matches_base_json`（Cargo 三段须等于 base.json 前三段）的潜在红灯。验证：`pwsh rs/ci.ps1` 四关卡 ALL_GREEN，319 通过（app 138 + bin 1 + core 180）。
 - [x] PL037.06 [P1] VERSIONINFO —— `build.rs` 从 `base.json` 拆四段，在 `OUT_DIR` 生成 `version.rc`（FILEVERSION / PRODUCTVERSION 0,6,8,2；FileVersion / ProductVersion `0.6.8.2`；OriginalFilename `AccelWorld.exe`；ASCII 字符串）；`app.rc` include `version.rc`，`embed_resource` include dirs 加 `OUT_DIR`。验证：`cargo build --release --locked -p accel-app` 后 `VersionInfo.FileVersion` / `ProductVersion` = `0.6.8.2`，`OriginalFilename` = `AccelWorld.exe`。
 - [x] PL037.07 [P1] release workflow —— 新增 `.github/workflows/release.yml`：`push.tags: v*` + `workflow_dispatch`；`contents: write`；`concurrency: release-<tag>`；windows-latest；checkout / cache 固定 SHA；tag 走 `RELEASE_TAG` 环境变量；校验 tag ↔ `base.json` 前三段、title / notes / release README；`pwsh -NoProfile -File ci.ps1`；`cargo build --release --locked -p accel-app`；校验 exe FileVersion；复制改名 `AccelWorld.exe`；zip + `.sha256.txt` + 两条目断言；`gh release create --verify-tag --prerelease`。验证：workflow 已落盘且 YAML 解析通过；本地以 ci.ps1 + release build + zip 模拟验证（根目录 `AccelWorld.exe` + `README.md` 两条目，SHA256 生成）；Actions 首跑待 tag。
-- [x] PL037.08 [P1] 首次 Alpha 发布 —— 提交并推送 main，打 annotated tag `v0.6.8` 并推送；Actions 自动构建、打包、创建 prerelease。验证：本次执行；`gh release view v0.6.8` 标题 / 正文 / `AccelWorld_v0.6.8_win_x64.zip` / SHA256 / Pre-release 标记由 Actions 产出后核对。
+- [x] PL037.08 [P1] 首次 Alpha 发布 —— 提交并推送 main，打 annotated tag `v0.6.8` 并推送；Actions 自动构建、打包、创建 prerelease。验证：`rs-ci` #47568926859 success；`Release` #47568940703 success（14m47s）；v0.6.8 为 prerelease；zip 27,036,401 bytes + SHA256；下载复核 SHA256 一致、zip 两条目、exe FileVersion 0.6.8.2。
 - [x] PL037.09 [P2] 文档 / 口径收口 —— `AGENTS.md` 增发布与自动发版节 + 全局热键暂停说明；根 README / `release/README.md` / `release/notes` 移除 `Ctrl+S` / `Ctrl+Q` 宣传并写暂停；`m.milestone.md` / `x.progress.md` / `z.plan.md` 状态回写。验证：版本 / tag / 资产名三处一致；`release/notes` 已写入并纳入本次提交清单，提交后 `git ls-files release/notes` 非空。
 - [x] PL037.10 [P0] 快捷键全部注销 —— `base.json` 的 `shortcuts` 置为空对象，`shortcut_specs()` 返回空，启动不注册任何全局热键；`platform/hotkey.rs` 注册/解析/轮询代码保留，未来加回 `save` / `quit` token 即可恢复；托盘菜单仍可退出。验证：`shortcut_specs_empty_while_hotkeys_paused` 通过；真窗启动无热键占用。
+
+### PL038: 金圈跨日颜色过渡与多语言界面 [plan#PL038]（立项 V0.6.9.1；实施版本待定）
+
+> 方案：`z.plan.md` 附录 PL038；顺序固定为 **#17 先做，再做多语言**；首发 `zh-CN` + `en-US`；首次启动检测并立即持久化，之后只读配置；不做日语；英文沿用中文 `InkKind::Cjk` 盒型、布局几何零变化；多语言前置 OpenSpec 单独列任务。
+> 本组状态：0/13（立项完成，未开工）。
+
+- [ ] PL038.01 [P1] 金圈跨日颜色过渡（#17）—— `pages/clock.rs` 增加 `RingColorState`（固定放 `ui.data`，`ClockPage` 仍 unit struct）：检测 `day_progress` 回绕，日界 1s 内用 `motion::lerp_color` 从上一帧颜色直接插值到 `ring_start`；复用 `clock_dial_ring_fade_ms`，按真实时间计，不反向扫过色谱；`reduce_motion` / 隐藏恢复 / 跳帧 >1s / 跨多天直接落色。验证：`ring_color_wraps_smoothly` / `ring_color_no_reverse_sweep` / `ring_color_stable_midday` / `ring_color_reduce_motion_snaps`；365× live 目测。
+- [ ] PL038.02 [P1] 多语言前置 OpenSpec/词条盘点/英文预算 —— 先补 OpenSpec 提案：盘点全部用户可见字符串、页面/控件归属、英文术语（产品名/农历标签/天气）、英文长度预算（Dock/页标题/闹钟圆钮/天气三列/设置行/输入占位符/时钟读数/倒计时标签/快捷闹钟/周标题/空态/错误/tooltip）；每个 key 标 `label/data/digit/tooltip/placeholder/error/empty`；英文沿用 `InkKind::Cjk` 盒型、布局零变化。输出提案与预算表后再开多语言实现。验证：提案通过；清单覆盖 pages/widgets/platform/window/notify/dock/page_header；预算表逐项有上限。
+- [ ] PL038.03 [P1] i18n JSON 词条表/build.rs `Keys`/加载器 —— 新增 `rs/config/static/i18n/zh-CN.json` / `en-US.json`；`accel-core/build.rs` 从 `zh-CN.json` 生成 `Keys` 枚举并检测重复 key；`accel-core/src/i18n.rs` `include_str!` 编译期嵌入 + `t!` 宏；选中语言缺 key → zh-CN，两边都缺 → key + warn；占位符统一 helper，英文复数走 `_one` / `_other`；补语法/覆盖率测试。验证：key 集合一致；缺 key 回退；重复/坏 JSON 可红。
+- [ ] PL038.04 [P1] 错误码/短文案/日志分级 —— core 用户可见错误改 `ErrorCode` + 参数；`BackendEvent::WeatherFailed.reason` / `WorldCitySearchFailed.error` 改为错误码 + 参数（原始错误只进日志），同步协议版本；UI 只显示短词条（保存失败 / 网络不可用 / 输入无效），不显示 path、URL、IO、`serde` / `reqwest` 原文；可恢复失败 `warn` 一条，完整 source chain 仅 `debug`（默认 INFO 时保留 warn 摘要）；盘点现有 `error!`，未预期才 `error`。验证：错误路径中英短句；日志无原始内容刷屏；协议测试。
+- [ ] PL038.05 [P1] 系统语言检测/持久化/设置入口 —— `Language` 枚举 `parse`/`as_str`；app `platform/locale.rs` 用 `windows` `Win32_Globalization`（不新增 `sys-locale`）：`zh-*`（含 `zh-TW` / `zh-HK`）→ `zh-CN`，`en-*` → `en-US`，其他 → `en-US`；`AppHandle` 先读配置，无有效 `language` 时检测并写回，再建 `UiState`/`get_ui_preferences()`；`UserConfigRaw` 旧档缺字段按首次启动，非法值回退 `en-US`，保存失败回滚并提示；`UiPreferences.language`；`FrontendCommand::SetLanguage` → `BackendEvent::LanguageChanged { language, saved }`；设置页语言行；之后只读配置，手动选择永久保存，切换即时生效。验证：映射 / 旧档 / 非法值 / 保存失败；重启保持；首帧不闪错语言；注入 locale 测试。
+- [ ] PL038.06 [P1] 时钟页文案 —— 页头标签 / 周数日期格式 / 盘下读数标签 / 倍率条端标 / tooltip 迁词条；`TimeInfo.chinese_date` / `lunar_info` / `lunar_shichen` / `lunar_yi` / `lunar_ji` / `lunar_jieqi` / `lunar_festival` 整串保留中文，只翻译“农历/节气/宜/忌/财神/第 N 天”等标签。验证：中英切换无残留硬编码中文；数据仍中文；截图对照。
+- [ ] PL038.07 [P1] 四抽屉页文案 —— 倒计时 / 世界 / 天气 / 闹钟：页头、hero、卡片、表单标签/占位符、空态、删除确认、页脚、toast 迁词条；错误使用 `.04` 的错误码/短句；用户输入数据不翻译。验证：逐页中英切换走查；错误路径英文也可读。
+- [ ] PL038.08 [P1] 世界/天气数据本地化 —— `zh-CN` 主名 `name` / 副名 `name_en`；`en-US` 主名 `name_en`（空回退 `name`）/ 副名 `name`；`geocode` 在 `en-US` 传 `language=en`；`WeatherData.weather_code` 与 `DailyPoint.weather_code` 作为本地化键，`weather_codes` 增英文标签；24h 无天气文字、七日行只用图标；星期/月份按语言格式化；农历/节气/节日/初几回退中文。验证：291 城抽样；空 `name_en`；英文 geocode；天气码全量；搜索仍中/英/拼音。
+- [ ] PL038.09 [P1] 导航壳层 + 设置/托盘/窗口/通知文案 —— dock 五页标签、设置齿轮/tooltip、抽屉页标题、页头关闭 tooltip、品牌尾签、设置页、托盘菜单/tooltip、窗口标题、关于页、保存失败通知、退出提示迁词条；`window.rs::sidebar_label` / `pages/mod.rs::page_title` 合并为 `PageId → { dock_key, title_key }` 单源（dock 可用短词 `Timer`，页标题用 `Countdown`）；产品名 `zh-CN` 天宫时计 / `en-US` AccelWorld；语言切换后重建托盘菜单、更新窗口标题、重绘全部页面；通知按当前语言。验证：托盘 / 标题 / 通知 / dock / 页头中英切换；失败短提示。
+- [ ] PL038.10 [P1] 英文文案审校（先于布局）—— 按 `z.plan` 长度预算逐项审校：Dock 五页/齿轮、页标题、闹钟 8 圆钮、天气三列、设置行/值、按钮、输入占位符、时钟读数、倒计时标签、快捷闹钟、周标题、空态/错误、城市长名；英文沿用 `InkKind::Cjk` 盒型；`text_ink` 实测宽度；主标签不得截断；不新增行/不加宽。验证：预算表逐项通过；中英对照无溢出、无长句；CJK 盒型下垂直观感记录待后续。
+- [ ] PL038.11 [P1] 布局/字体适配（几何零变化）—— 560×420、960×720、1200×720 六页截图；设置页新增语言行后的高度跌落；英文沿用 CJK 盒型/基线；不调盒高、行高、坞宽、圆钮、页头高；只查宽度/溢出；`text_fit` 只用于副文本/数据。验证：UI_SHOT 三套几何六页 ok；布局盒与中文版零变化；无横向溢出。
+- [ ] PL038.12 [P2] 测试/截图回归 —— key 覆盖、系统映射、语言持久化、布局回归；英文在 CJK 盒型下的溢出/截断；中英两套 UI_SHOT；`pwsh rs/ci.ps1` ALL_GREEN；OpenSpec 由 `.02` 完成。验证：测试全绿；三套几何六页截图 ok；中文版几何零变化。
+- [ ] PL038.13 [P2] 文档/版本 —— README / AGENTS / w.study / release README + notes / u 文档 / m.milestone / x.progress / z.plan 同步（README 路线图已加 PL038）；登记“英文沿用 CJK 盒型、垂直观感暂接受”；版本按 AGENTS bump；release notes 中英。验证：文档版本一致；release notes 与功能一致。
