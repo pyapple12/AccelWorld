@@ -2,6 +2,9 @@
 //! PL013.01/.12：tracing 初始化（级别/路径读 token）→ AppInterface + tokio 后台
 //! → eframe::run_native 装载 AppHandle；退出走 run_native 正常返回（exit 0）
 
+// 正式版按 GUI 子系统链接，双击/资源管理器启动不弹控制台；debug 保留控制台便于探针与日志。
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 fn main() {
     // 帧计数探针（PL013.13 零忙转验证）：ACCELWORLD_FPS_PROBE=<秒> 启动后静置
     // N 秒打印 repaint 次数并退出（预期 ≈ 1000ms/tick_ms × N，空闲 1s 兜底钳制）

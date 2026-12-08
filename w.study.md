@@ -161,6 +161,8 @@ pub async fn fetch_by_city(&self, city: &str, lat: f64, lon: f64, force: bool)
 - 时间戳 `ChronoLocal`，带本地偏移（如 `+08:00`）；不用 tracing-appender 的 UTC daily
 - panic hook → `.logs/crash-YYYY-MM-DD.log`（含本地时间 + location + backtrace）
 - 级别读 base.json `log_level` token；后台任务 spawn 统一 join 监控（panic 记 error 不静默）
+- 日志目录：exe 同目录 `.logs/`（绿色版解压目录；`cargo run` 落 `rs/target/<profile>/.logs/`）；配置 `config/user_config.json`、城市缓存 `world_cache.sqlite` 同基准
+- release 构建使用 Windows GUI 子系统（`windows_subsystem = "windows"`），双击无控制台；debug 仍保留控制台便于探针
 
 ### 3.9 世界时钟 — hero + 滚动组件 + 城市搜索缓存
 

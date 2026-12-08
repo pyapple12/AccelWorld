@@ -159,7 +159,7 @@ Rust 桌面应用：基于加速倍率的时间膨胀时钟（egui + eframe/glow
 - **Workflow**：`.github/workflows/release.yml`；push `v*` tag 或手动指定 tag；`contents: write`；checkout/cache 固定完整 SHA；tag 走 `RELEASE_TAG` 环境变量（不拼进 PowerShell 源码）；校验 tag ↔ `base.json` 前三段、title/notes/release README；`pwsh rs/ci.ps1`；`cargo build --release --locked -p accel-app`；校验 exe `VersionInfo.FileVersion`；复制改名 `AccelWorld.exe`；zip + SHA256 + 两条目断言；`gh release create --verify-tag`（正式版不标记 prerelease；同 tag 旧 Release 先删除重建）。
 - **VERSIONINFO**：`build.rs` 从 `base.json` 生成 `OUT_DIR/version.rc`（FILEVERSION/PRODUCTVERSION 四段、FileVersion/ProductVersion 字符串、OriginalFilename `AccelWorld.exe`）；`app.rc` include；ASCII 字符串避免 rc.exe 代码页问题。
 - **本机边界**：本机只负责代码 / 文档 / commit / tag；构建、压缩、建 Release 全在云端。手工回退用同一份 notes。
-- **当前 Alpha 暂停全局热键**：`base.json` `shortcuts` 为空，`platform/hotkey.rs` 保留但不注册；托盘菜单仍可退出；快捷键方案确定后向 `base.json` 加回 `save`/`quit` token 即可，无需改注册代码。
+- **当前 0.7.0 暂停全局热键**：`base.json` `shortcuts` 为空，`platform/hotkey.rs` 保留但不注册；托盘菜单仍可退出；快捷键方案确定后向 `base.json` 加回 `save`/`quit` token 即可，无需改注册代码。
 
 ## Commit 提交规范
 

@@ -74,6 +74,14 @@ Windows 10 / 11（64 位）。exe **未签名**，Windows SmartScreen 可能提�
 
 ## 更新日志
 
+### v0.7.0（2026-12-09）
+
+- **正式版无控制台**：release 构建使用 Windows GUI 子系统，双击 `AccelWorld.exe` 只显示主窗口；debug 仍保留控制台；
+- **绿色版目录**：日志写 exe 同目录 `.logs/`，配置 `config/user_config.json`，城市缓存 `world_cache.sqlite`；
+- **发布**：正式版不再标记 prerelease；版本代码 0.7.0.1 / Git tag `v0.7.0`；
+- **关闭项**：N8 无障碍与高 DPI（AccessKit / 200% / 多显示器 / 真实 hover）作废，不排期；
+- **已知**：exe 未签名；仅提供 Windows 10/11 64 位。
+
 ### v0.6.9（2026-12-06）
 
 - **中英双语**：新增 `zh-CN` / `en-US` 界面；设置页语言行三按钮「系统 / 中文 / 英文」（英文 `SYS / CN / EN`），系统模式每次启动跟随系统，中文/英文永久固定；
@@ -94,7 +102,7 @@ Windows 10 / 11（64 位）。exe **未签名**，Windows SmartScreen 可能提�
 
 ---
 
-天宫时计 V0.6.9（代码版本 0.6.9.2）· 仅用于学习与交流
+天宫时计 V0.7.0（代码版本 0.7.0.1）· 仅用于学习与交流
 
 ---
 
@@ -174,6 +182,14 @@ Windows 10 / 11 (64-bit). The exe is **unsigned**, so Windows SmartScreen may wa
 
 ## Changelog
 
+### v0.7.0 (2026-12-09)
+
+- **Console-free release**: the release build uses the Windows GUI subsystem and shows only the main window; the debug build keeps the console;
+- **Portable layout**: logs live in `.logs/` next to the exe, settings in `config/user_config.json`, and the world-city cache in `world_cache.sqlite`;
+- **Release**: stable releases are no longer marked prerelease; code 0.7.0.1 / Git tag `v0.7.0`;
+- **Closed**: N8 accessibility and high DPI (AccessKit / 200% / multi-monitor / real hover) is cancelled and unscheduled;
+- **Known**: the exe is unsigned; Windows 10/11 64-bit only.
+
 ### v0.6.9 (2026-12-06)
 
 - **Bilingual UI**: `zh-CN` / `en-US`; the Settings language row has System / Chinese / English (`SYS` / `CN` / `EN` in the English UI), System follows the OS on every launch while Chinese/English stay fixed;
@@ -194,4 +210,4 @@ Windows 10 / 11 (64-bit). The exe is **unsigned**, so Windows SmartScreen may wa
 
 ---
 
-AccelWorld V0.6.9 (code version 0.6.9.2) · For learning and exchange only
+AccelWorld V0.7.0 (code version 0.7.0.1) · For learning and exchange only

@@ -3,7 +3,7 @@
 **简体中文** | [English](#english)
 
 [![CI](https://github.com/pyapple12/AccelWorld/actions/workflows/rs-ci.yml/badge.svg)](../../actions/workflows/rs-ci.yml)
-[![Version](https://img.shields.io/badge/Version-0.6.9.2-blue.svg)](../../releases)
+[![Version](https://img.shields.io/badge/Version-0.7.0.1-blue.svg)](../../releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6.svg)](#下载)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rs/rust-toolchain.toml)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -35,12 +35,12 @@
 - ⏳ **倒计时** —— hero 与近期节日固定，目标卡独立滚动；支持 `2027` / `2027-2` / `2027-2-6` / `3-3` / 完整时分
 - ⏰ **闹钟** —— 多闹钟、单次 / 星期循环、快速一次性倒计时、系统通知、启动与睡眠补提醒、两步删除；时间支持 `12` / `930` / `0920` 与全角半角简写
 - 🛰 **托盘** —— 关闭隐藏到托盘；右键菜单 / 双击还原；本版暂不注册全局热键（快捷键方案未定），托盘菜单仍可退出
-- 🎒 **绿色便携** —— 设置 `config/user_config.json`、日志 `.logs/`、城市缓存 `world_cache.sqlite` 全部在 exe 同级
+- 🎒 **绿色便携** —— 设置 `config/user_config.json`、日志 `.logs/`、城市缓存 `world_cache.sqlite` 全部在 exe 同级；release 构建使用 Windows GUI 子系统，双击不弹控制台
 - 🎨 **视觉** —— 深色「子夜星图」、飞天背景 25% 透明、120 随机星点 + 每轮 5 颗六角星芒、三档字重、可一键减少动效
 
 ### 📥 下载
 
-从 [Releases](../../releases) 下载 `AccelWorld_v0.6.9_win_x64.zip`，解压到任意目录，双击 `AccelWorld.exe` 即用——绿色版、无需安装。首次运行会在 exe 同级创建 `config\` 与 `.logs\`，世界城市缓存写入 `world_cache.sqlite`。详见随包 `README.md`。
+从 [Releases](../../releases) 下载 `AccelWorld_v0.7.0_win_x64.zip`，解压到任意目录，双击 `AccelWorld.exe` 即用——绿色版、无需安装，release 版无控制台。首次运行会在 exe 同级创建 `config\` 与 `.logs\`，世界城市缓存写入 `world_cache.sqlite`。详见随包 `README.md`。
 
 > ⚠️ exe 未签名，Windows SmartScreen 可能提示；仅提供 Windows 10 / 11 64 位。
 
@@ -142,6 +142,8 @@ AccelWorld/
 - ✅ 0.6.9.1 —— PL038 立项：金圈跨日 + 多语言方案（13 任务，英文沿用 CJK 盒型）
 - ✅ 0.6.9.2 —— PL038 实施：中英双语（系统/中文/英文三按钮）、错误短文案、金圈跨日 1s 过渡、闹钟时间简写、公共节日短英文名
 - ✅ v0.6.9 —— 正式版：中英双语 + 金圈跨日
+- ✅ 0.7.0.1 —— release 构建切换 Windows GUI 子系统，双击不再弹控制台
+- ✅ v0.7.0 —— 正式版：中英双语 + 金圈跨日 + 无控制台绿色包
 - ⏳ 后续 —— 按 `m.milestone.md` 推进
 
 ### 📄 许可
@@ -174,12 +176,12 @@ An acceleration clock inspired by _Accel World_: real time is scaled by 1×–36
 - ⏳ **Countdown** — hero and upcoming festivals stay pinned, target cards scroll independently; accepts `2027` / `2027-2` / `2027-2-6` / `3-3` / full date-time
 - ⏰ **Alarms** — multiple alarms, once / weekday repeat, one-off quick countdown, system notifications, catch-up after launch or sleep, two-step delete; time accepts `12` / `930` / `0920` plus full-width/half-width shorthand
 - 🛰 **Tray** — closing hides to the tray; right-click menu / double-click restore; global hotkeys are paused in this release (shortcut scheme undecided), and the tray menu still quits
-- 🎒 **Portable** — `config/user_config.json`, `.logs/` and `world_cache.sqlite` all live next to the exe
+- 🎒 **Portable** — `config/user_config.json`, `.logs/` and `world_cache.sqlite` all live next to the exe; the release build uses the Windows GUI subsystem, so double-clicking shows no console
 - 🎨 **Visuals** — dark "midnight star map", 25%-opacity flying-apsara background, 120 random stars with 5 hexagonal sparkles per round, three font weights, one-switch reduced motion
 
 ### 📥 Download
 
-Grab `AccelWorld_v0.6.9_win_x64.zip` from [Releases](../../releases), unzip anywhere, and run `AccelWorld.exe` — portable, no installer. The first launch creates `config\` and `.logs\` next to the exe; the world-city cache is written to `world_cache.sqlite`. See the bundled `README.md` for details.
+Grab `AccelWorld_v0.7.0_win_x64.zip` from [Releases](../../releases), unzip anywhere, and run `AccelWorld.exe` — portable, no installer, and no console window in the release build. The first launch creates `config\` and `.logs\` next to the exe; the world-city cache is written to `world_cache.sqlite`. See the bundled `README.md` for details.
 
 > ⚠️ The exe is unsigned, so Windows SmartScreen may warn; Windows 10 / 11 64-bit only.
 
@@ -281,6 +283,8 @@ AccelWorld/
 - ✅ 0.6.9.1 — PL038 scoped: gold-ring midnight transition + localisation plan (13 tasks; English keeps CJK text boxes)
 - ✅ 0.6.9.2 — PL038 delivered: zh-CN/en-US UI (System / Chinese / English buttons), short error copy, 1s gold-ring midnight transition, flexible alarm time input, short English holiday names
 - ✅ v0.6.9 — full release: bilingual UI + gold-ring midnight transition
+- ✅ 0.7.0.1 — release build switches to the Windows GUI subsystem, no console on double-click
+- ✅ v0.7.0 — full release: bilingual UI + gold-ring midnight transition + console-free portable build
 - ⏳ Next — follow `m.milestone.md`
 
 ### 📄 License
